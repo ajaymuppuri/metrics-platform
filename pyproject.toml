@@ -1,0 +1,52 @@
+[project]
+name = "metrics-platform"
+version = "0.1.0"
+description = "Local open-source metrics platform: DuckLake, dbt, Dagster, MetricFlow, Metrics API and MCP"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+
+# Runtime stack. See docs/DESIGN.md §12 for why each pin is what it is.
+dependencies = [
+    # Storage: DuckDB 1.5 is the line dbt-duckdb and MetricFlow are both tested against
+    "duckdb==1.5.6",
+    "pyarrow>=26,<27",
+
+    # Transform + semantic layer: MetricFlow requires dbt-core >=1.11,<1.13
+    "dbt-core>=1.12,<1.13",
+    "dbt-duckdb>=1.11.1,<1.12",
+    "dbt-metricflow[dbt-duckdb]==0.16.0",
+    "metricflow==0.214.0",
+
+    # Orchestration
+    "dagster>=1.13.32,<1.14",
+    "dagster-webserver>=1.13.32,<1.14",
+    "dagster-dbt>=0.29.32,<0.30",
+
+    # Metrics API
+    "fastapi>=0.165,<0.166",
+    "uvicorn[standard]>=0.56,<0.57",
+    "pydantic>=2.14,<3",
+
+    # AI layer (MCP server for Claude)
+    "mcp>=2.3,<3",
+
+    # Synthetic data generator
+    "faker>=40.69",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2,<10",
+    "httpx>=0.28",
+    "ruff>=0.17.6,<0.18",
+]
+
+[tool.uv]
+# Root is a virtual project for now; PR 1 splits it into workspace members
+# (generator, orchestration, metrics_api, mcp_server).
+package = false
+default-groups = ["dev"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"

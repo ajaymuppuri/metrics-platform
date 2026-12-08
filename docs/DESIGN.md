@@ -225,21 +225,26 @@ metrics-platform/
 
 ## 12. Technology stack
 
-All versions are pinned in `uv.lock` in PR 1. Constraints known at design time:
+Pinned in `pyproject.toml` and locked in `uv.lock` (resolved 2026-12-08, 144 packages):
 
-| Package | Version | Constraint / reason |
+| Package | Locked | Constraint / reason |
 |---|---|---|
-| Python | 3.12 | Supported by all components |
-| dagster, dagster-webserver | 1.13.x | Latest line (1.13.29 at design time) |
-| dagster-dbt | 0.29.x | Library release paired with Dagster 1.13 |
-| dbt-core | 1.12.x | MetricFlow requires `>=1.11,<1.13` |
-| dbt-duckdb | latest supporting DuckLake attach | DuckLake via profile `attach` |
-| dbt-metricflow | ≥ 0.212 | Apache-2.0 since 0.209 |
-| duckdb | highest version supported by both dbt-duckdb and MetricFlow | Resolved in PR 1 |
-| DuckLake extension | matches DuckDB | SQLite catalog |
-| fastapi, uvicorn, pydantic | current 2.x line | Metrics API |
-| mcp | current | Official MCP Python SDK |
-| pytest, ruff | current | Quality gates |
+| Python | 3.12 | `.python-version`; supported by every component |
+| duckdb | 1.5.6 | dbt-metricflow and MetricFlow test against `>=1.5,<1.6`; DuckDB 2.0 deferred until they do |
+| dbt-core | 1.12.8 | MetricFlow requires `>=1.11,<1.13` |
+| dbt-duckdb | 1.11.1 | DuckLake via profile `attach` |
+| dbt-metricflow | 0.16.0 | `mf` CLI; pins metricflow 0.214.0 |
+| metricflow | 0.214.0 | Apache-2.0 (since 0.209) |
+| dagster, dagster-webserver | 1.13.32 | Latest 1.13 line |
+| dagster-dbt | 0.29.32 | Library release paired with Dagster 1.13.32 |
+| fastapi | 0.165.2 | Metrics API |
+| uvicorn | 0.56.0 | ASGI server |
+| pydantic | 2.14.4 | API models |
+| mcp | 2.3.0 | Official MCP Python SDK |
+| pyarrow | 26.0.1 | Parquet writing in the generator |
+| faker | 40.69.0 | Synthetic data |
+| pytest, ruff | 9.2.0, 0.17.6 | Quality gates |
+| DuckLake extension | matches DuckDB 1.5.6 | Installed once by `make setup` (`INSTALL ducklake; INSTALL sqlite;`); offline after that |
 
 ## 13. Quality gates (CI)
 
