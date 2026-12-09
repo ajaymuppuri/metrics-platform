@@ -35,6 +35,8 @@ DuckLake lake  (data/lake/**.parquet  +  data/catalog.sqlite)
                  Metrics API (FastAPI, localhost)
                            │
                  MCP server (stdio)  ──►  Claude (desktop app / Claude Code)
+
+agg.*  ──►  ClickHouse (local, optional)   analysis copy of the aggregated layer
 ```
 
 | Component | Package | Role |
@@ -45,6 +47,7 @@ DuckLake lake  (data/lake/**.parquet  +  data/catalog.sqlite)
 | `orchestration` | `packages/orchestration` | Dagster definitions: partitions, assets, sensor, automation, checks |
 | `metrics_api` | `packages/metrics_api` | Publishes definitions + lineage; compiles and runs metric queries |
 | `mcp_server` | `packages/mcp_server` | Exposes the Metrics API as tools to Claude |
+| `clickhouse` | local ClickHouse server + Dagster assets in `orchestration` | Optional analysis copy of the `agg_*` tables (§7a) |
 
 ## 3. Source data (synthetic SaaS)
 
@@ -154,6 +157,34 @@ Because the semantic models sit on a rollup, metrics can only be sliced by the r
 - **Asset checks**: dbt tests become asset checks, including the reconciliation check.
 - Local run: `dagster dev` with the SQLite instance under `data/dagster_home/`.
 
+## 7a. ClickHouse analysis sink (optional)
+
+A local ClickHouse server holds a copy of the **aggregated layer only**, for ad-hoc analysis. ClickHouse can't read DuckLake directly (it supports Iceberg, Delta Lake, Hudi and Paimon), so Dagster copies the data. See ADR-0007.
+
+- **Scope:** every `agg_*` fact table, currently `agg_daily_revenue`. `metricflow_time_spine` is not copied.
+- **Server:** open-source ClickHouse, installed and started with `clickhousectl` (`make clickhouse`). HTTP on `localhost:8123`. Host, port, user and password come from `CLICKHOUSE_*` env vars, so a ClickHouse Cloud trial can be targeted without code changes.
+- **Tables:** database `metrics`, one table per `agg_*` model:
+  ```sql
+  CREATE TABLE IF NOT EXISTS metrics.agg_daily_revenue (
+      event_date        Date,
+      plan_tier         LowCardinality(String),
+      billing_interval  LowCardinality(String),
+      country           LowCardinality(String),
+      gross_billed_eur  Decimal(18, 2),
+      discounts_eur     Decimal(18, 2),
+      credits_eur       Decimal(18, 2),
+      refunds_eur       Decimal(18, 2)
+  ) ENGINE = MergeTree
+  PARTITION BY event_date
+  ORDER BY (event_date, plan_tier, billing_interval, country);
+  ```
+  DDL lives as SQL files next to the assets and runs on first materialization.
+- **Assets:** `clickhouse/<table>`, downstream of the matching dbt asset, same daily partitions, `AutomationCondition.eager()`. A lake partition rebuilt by late data is rebuilt in ClickHouse too.
+- **Write path per partition:** DuckDB reads that `event_date` from a read-only lake attachment as Arrow → `clickhouse-connect` inserts into `metrics._stage_<table>` → `ALTER TABLE metrics.<table> REPLACE PARTITION '<date>' FROM metrics._stage_<table>` (atomic, idempotent). A date with no rows drops the partition.
+- **Asset check:** per partition, row count and the sum of every amount column match DuckLake; column lists must match the dbt model.
+- **Optional:** the ClickHouse assets load only when `CLICKHOUSE_ENABLED=1`. Without it, nothing else changes.
+- **Not a source of truth:** MetricFlow, the Metrics API and the MCP server read DuckLake only.
+
 ## 8. Metrics API
 
 FastAPI service on `localhost:8000`. It loads `semantic_manifest.json` (definitions) and `manifest.json` (model lineage) at startup and on change, and uses MetricFlow's Python engine to compile queries.
@@ -202,7 +233,7 @@ metrics-platform/
 │   ├── tests/
 │   └── profiles.yml
 ├── tests/                    # golden queries, end-to-end
-├── data/                     # gitignored: landing/, lake/, catalog.sqlite, dagster_home/
+├── data/                     # gitignored: landing/, lake/, catalog.sqlite, dagster_home/, clickhouse/
 ├── docs/
 │   ├── DESIGN.md
 │   ├── ROADMAP.md
@@ -222,10 +253,12 @@ metrics-platform/
 | `make test` | ruff, dbt build + tests on a tiny seeded lake, `mf validate-configs`, golden queries, pytest |
 | `make mcp` | Run the MCP server on stdio |
 | `make demo` | End-to-end: backfill, then answer "daily NR revenue" through the API |
+| `make clickhouse` | Start the local ClickHouse server (`clickhousectl`, data under `data/clickhouse/`) |
+| `make ch-client` | Open a ClickHouse SQL shell on the `metrics` database |
 
 ## 12. Technology stack
 
-Pinned in `pyproject.toml` and locked in `uv.lock` (resolved 2026-12-08, 144 packages):
+Pinned in `pyproject.toml` and locked in `uv.lock` (resolved 2026-12-09):
 
 | Package | Locked | Constraint / reason |
 |---|---|---|
@@ -243,7 +276,9 @@ Pinned in `pyproject.toml` and locked in `uv.lock` (resolved 2026-12-08, 144 pac
 | mcp | 2.3.0 | Official MCP Python SDK |
 | pyarrow | 26.0.1 | Parquet writing in the generator |
 | faker | 40.69.0 | Synthetic data |
+| clickhouse-connect | 1.14.0 | Python client for the ClickHouse sink (§7a) |
 | pytest, ruff | 9.2.0, 0.17.6 | Quality gates |
+| ClickHouse server | latest at implementation, pinned in the Makefile | Installed with `clickhousectl`; not a Python package |
 | DuckLake extension | matches DuckDB 1.5.6 | Installed once by `make setup` (`INSTALL ducklake; INSTALL sqlite;`); offline after that |
 
 ## 13. Quality gates (CI)
@@ -254,6 +289,7 @@ GitHub Actions on every PR, running the same Makefile targets:
 3. `dbt build` (models + tests)
 4. `mf validate-configs` + golden queries
 5. `pytest` (API contract tests, MCP tool tests, Dagster definitions load)
+6. ClickHouse sink tests against a `clickhouse/clickhouse-server` service container; locally they skip when no server is running
 
 ## 14. Risks and open items
 
@@ -264,6 +300,8 @@ GitHub Actions on every PR, running the same Makefile targets:
 | SQLite catalog write contention during heavy backfills | Dagster run concurrency limit of 1 for writer jobs; readers attach read-only |
 | MetricFlow's Python engine API is less documented than the CLI | Wrap it behind one adapter module; fall back to invoking `mf` if needed |
 | Rollup limits sliceable dimensions | Documented; new dimensions go into `agg_daily_revenue` first |
+| ClickHouse copy drifts from the lake | Partition-level REPLACE is idempotent; asset check compares counts and sums per partition |
+| `agg_*` schema changes break the ClickHouse table | DDL updated in the same PR; asset check fails on column mismatch |
 
 ## 15. Decision records
 
@@ -273,3 +311,4 @@ GitHub Actions on every PR, running the same Makefile targets:
 - [ADR-0004](adr/0004-metricflow-semantic-layer.md) — MetricFlow on the aggregated layer as the metrics source of truth
 - [ADR-0005](adr/0005-dagster-declarative-automation.md) — Dagster daily partitions with declarative automation and a late-data sensor
 - [ADR-0006](adr/0006-ai-layer-via-mcp.md) — AI layer as an MCP server for Claude; governed SQL only
+- [ADR-0007](adr/0007-clickhouse-analysis-sink.md) — Local ClickHouse as an analysis sink for the aggregated tables

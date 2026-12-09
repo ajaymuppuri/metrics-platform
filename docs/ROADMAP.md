@@ -1,6 +1,6 @@
 # Roadmap
 
-Implementation is split into eight PRs, each independently reviewable and green in CI. Trigger them in order; each lists its scope and acceptance criteria. See [DESIGN.md](DESIGN.md) for the architecture.
+Implementation is split into nine PRs, each independently reviewable and green in CI. Trigger them in order; each lists its scope and acceptance criteria. See [DESIGN.md](DESIGN.md) for the architecture.
 
 ---
 
@@ -93,3 +93,21 @@ Implementation is split into eight PRs, each independently reviewable and green 
 **Acceptance**
 - A fresh clone reaches a working demo with `make setup && make demo`.
 - CI green on the PR.
+
+## PR 9 — ClickHouse analysis sink (optional)
+
+Can start any time after PR 5. See DESIGN.md §7a and ADR-0007.
+
+**Scope**
+- `make clickhouse` / `make ch-client` using `clickhousectl`, data under `data/clickhouse/`; ClickHouse version pinned in the Makefile.
+- DDL for `metrics.agg_daily_revenue` and its staging table.
+- Dagster asset `clickhouse/agg_daily_revenue`: daily partitions, eager automation, DuckDB → Arrow → `clickhouse-connect` → `REPLACE PARTITION`.
+- Asset check: row count and amount sums per partition match DuckLake; column lists match.
+- `CLICKHOUSE_ENABLED` and `CLICKHOUSE_*` connection settings; assets excluded when disabled.
+- CI job with a `clickhouse/clickhouse-server` service container.
+
+**Acceptance**
+- With ClickHouse running, `make backfill` fills `metrics.agg_daily_revenue` and every asset check passes.
+- Landing late refunds for date D re-materializes D in ClickHouse, and only D.
+- With `CLICKHOUSE_ENABLED` unset, Dagster loads and runs without ClickHouse installed.
+

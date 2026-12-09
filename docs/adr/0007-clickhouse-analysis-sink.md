@@ -1,0 +1,27 @@
+# ADR-0007: Local ClickHouse as an analysis sink for the aggregated tables
+
+Status: Accepted (2026-12-09)
+
+## Context
+ClickHouse is wanted for ad-hoc analysis next to the platform, running locally so the "no remote calls" rule still holds. ClickHouse reads Iceberg, Delta Lake, Hudi and Paimon but not DuckLake, so it cannot query the lake in place; the data has to be copied.
+
+## Decision
+- Run open-source ClickHouse locally, installed and started with `clickhousectl`. It is not a Python dependency.
+- Copy **only the aggregated layer** (`agg_*` fact tables; `metricflow_time_spine` excluded) into a ClickHouse database `metrics`.
+- Each `agg_*` table gets a Dagster asset `clickhouse/<table>` downstream of it, sharing the daily partitions definition and using `AutomationCondition.eager()`. A rebuilt `event_date` in the lake therefore rebuilds the same date in ClickHouse, including late data.
+- Each partition is written idempotently: DuckDB reads that `event_date` from a read-only lake attachment as Arrow, `clickhouse-connect` inserts it into a staging table, and `ALTER TABLE … REPLACE PARTITION` swaps it in atomically. A date with no rows drops the partition.
+- An asset check compares row count and the sum of every amount column per partition between DuckLake and ClickHouse.
+- The sink is optional: the ClickHouse assets are only loaded when `CLICKHOUSE_ENABLED=1`, so the platform runs without ClickHouse installed.
+- MetricFlow, the Metrics API and the MCP server keep reading DuckLake. ClickHouse is for analysis only and is not a source of truth.
+
+## Alternatives considered
+- All layers, or base tables: more freedom to slice, but more data to copy and a second copy of row-level data. Rejected; aggregated only.
+- Pointing ClickHouse at DuckLake's Parquet files: without the catalog it cannot tell live files from old snapshot files.
+- DuckDB's `clickhouse_scanner` community extension: cleaner SQL, but a community extension whose support for DuckDB 1.5.6 is not confirmed. Can replace the Python client later.
+- ClickHouse Cloud: a free trial exists, but it is remote. The host is configurable, so it remains possible without a code change.
+- ClickHouse as a second MetricFlow engine: bigger change with two possible sources of truth. Deferred.
+
+## Consequences
+- One new Python dependency (`clickhouse-connect`) and one external local service.
+- ClickHouse can only be sliced by the rollup's dimensions, the same limit the metrics have.
+- Adding a column to an `agg_*` model means updating its ClickHouse DDL in the same PR; the asset check fails on column mismatch.

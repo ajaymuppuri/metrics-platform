@@ -30,6 +30,9 @@ dependencies = [
     # AI layer (MCP server for Claude)
     "mcp>=2.3,<3",
 
+    # Optional analysis sink (local ClickHouse server, see ADR-0007)
+    "clickhouse-connect>=1.14,<2",
+
     # Synthetic data generator
     "faker>=40.69",
 ]
