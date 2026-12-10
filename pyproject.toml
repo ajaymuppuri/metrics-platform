@@ -50,3 +50,25 @@ default-groups = ["dev"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+
+# "Used for" column of the package table in README.md.
+# Add an entry here when you add a dependency; scripts/update_readme_packages.py renders it.
+[tool.readme-packages.purpose]
+duckdb = "Query engine for the lake"
+pyarrow = "Writing Parquet files in the generator"
+dbt-core = "Data modelling"
+dbt-duckdb = "Connects dbt to DuckDB and DuckLake"
+dbt-metricflow = "The `mf` command for metrics"
+metricflow = "Metric definitions and SQL generation"
+dagster = "Orchestration"
+dagster-webserver = "Dagster UI"
+dagster-dbt = "Runs dbt models as Dagster assets"
+fastapi = "Metrics API"
+uvicorn = "Web server for the API"
+pydantic = "API request and response models"
+mcp = "MCP server for Claude"
+clickhouse-connect = "Copying aggregated tables to ClickHouse"
+faker = "Synthetic data generation"
+pytest = "Tests"
+httpx = "Calling the API in tests"
+ruff = "Linting and formatting"
