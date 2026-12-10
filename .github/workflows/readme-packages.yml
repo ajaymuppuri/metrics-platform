@@ -1,0 +1,44 @@
+name: README package table
+
+# Regenerates the package table in README.md from uv.lock and commits it back
+# whenever dependencies change, on pull requests and on main.
+on:
+  pull_request:
+    paths: [uv.lock, pyproject.toml, .python-version, README.md, scripts/update_readme_packages.py]
+  push:
+    branches: [main]
+    paths: [uv.lock, pyproject.toml, .python-version, README.md, scripts/update_readme_packages.py]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: readme-packages-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+
+      - uses: astral-sh/setup-uv@v7
+
+      # Only needs the standard library, so no uv sync is required.
+      - name: Regenerate the table
+        run: uv run --no-project --python 3.12 python scripts/update_readme_packages.py
+
+      - name: Commit if changed
+        run: |
+          if git diff --quiet README.md; then
+            echo "README.md is up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          git commit -m "docs: update README package table from uv.lock"
+          git push
