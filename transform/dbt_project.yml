@@ -1,0 +1,31 @@
+name: metrics_platform
+version: "0.1.0"
+config-version: 2
+profile: metrics_platform
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages", "logs"]
+
+vars:
+  # First date in the lake. Microbatch models build one batch per day from here.
+  lake_start_date: "2026-11-01"
+
+flags:
+  # Don't phone home: keep everything local.
+  send_anonymous_usage_stats: false
+
+models:
+  metrics_platform:
+    +materialized: table
+    spike:
+      +schema: spike
+    agg:
+      +schema: agg
+
+seeds:
+  metrics_platform:
+    +schema: spike

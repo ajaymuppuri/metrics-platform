@@ -84,7 +84,23 @@ A service that fails to start gets a red ✗ with the last lines of its log, and
 
 DuckDB isn't a server, so there's nothing to start: Dagster, dbt and the Metrics API open the lake directly through the DuckDB library. The Metrics API joins `make run` once it's built (roadmap PR 6). The MCP server isn't started by `make run`: Claude starts it when it needs it (PR 7).
 
-Dagster keeps its run history, schedules and sensor state in `data/dagster_home`. Everything under `data/` is local state, ignored by git. Telemetry is off for both Dagster (`data/dagster_home/dagster.yaml`) and `clickhousectl` (`DO_NOT_TRACK=1`).
+## Where the data lives
+
+Everything the platform creates is in `data/` inside the repo, ignored by git:
+
+```
+data/
+├── landing/          raw files from the generator, one folder per table and day
+├── lake/             DuckLake data files (Parquet, partitioned by event_date)
+├── catalog.sqlite    DuckLake catalog
+├── dagster_home/     Dagster run history, schedules, sensor state
+├── clickhouse/       ClickHouse server config and data
+└── logs/             service logs from make run
+```
+
+`make lake-reset` and `make reset` tear it down; installed tools are never touched.
+
+Telemetry is off for both Dagster (`data/dagster_home/dagster.yaml`) and `clickhousectl` (`DO_NOT_TRACK=1`).
 
 ## Other commands
 
@@ -98,6 +114,10 @@ Dagster keeps its run history, schedules and sensor state in `data/dagster_home`
 | `make test` | Lint, check the README package table, run tests |
 | `make lint` / `make format` | Check or fix formatting and lint rules |
 | `make readme` | Regenerate the package table from `uv.lock` |
+| `make dbt` | Run dbt against the lake (`make dbt ARGS="build --select spike_daily_revenue"`; default `build`) |
+| `make mf` | Run MetricFlow (`make mf ARGS="query --metrics spike_revenue --group-by metric_time__day"`) |
+| `make lake-reset` | Delete the lake (landing files, DuckLake tables, catalog); refuses while services are running |
+| `make reset` | `lake-reset`, plus Dagster history, logs and dbt build files: back to just-installed |
 
 ## Check the install
 

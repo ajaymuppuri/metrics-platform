@@ -5,6 +5,7 @@
 #   scripts/services.sh status    print the summary for whatever is running now
 #   scripts/services.sh stop      stop everything started by `run`
 #   scripts/services.sh installed print the summary of what `make install` installed
+#   scripts/services.sh running   exit 0 if any service is running (used by make reset)
 #
 # Called by the Makefile, which sets the variables below.
 
@@ -227,5 +228,6 @@ case "${1:-}" in
   status) cmd_status ;;
   stop) cmd_stop ;;
   installed) cmd_installed ;;
-  *) echo "usage: $0 run|status|stop|installed" >&2; exit 2 ;;
+  running) clickhouse_up || dagster_up ;;
+  *) echo "usage: $0 run|status|stop|installed|running" >&2; exit 2 ;;
 esac
