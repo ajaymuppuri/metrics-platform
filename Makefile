@@ -59,6 +59,10 @@ install-duckdb: ## Download the DuckLake and SQLite extensions for DuckDB
 	@mkdir -p $(DATA) $(DAGSTER_HOME)
 	$(UV) run --frozen python -c "import duckdb; duckdb.sql('INSTALL ducklake; INSTALL sqlite;'); print('DuckDB', duckdb.__version__, 'extensions installed')"
 
+# The ClickHouse server isn't available as a Python package, so uv can't install it;
+# `clickhousectl local use` downloads it from builds.clickhouse.com. The management tool,
+# clickhousectl, is on PyPI, but we install it with ClickHouse's official curl script
+# instead, so the server and the tool that manages it come from the same place.
 install-clickhouse: ## Install clickhousectl and the ClickHouse server
 	@if [ ! -x "$(CLICKHOUSECTL)" ]; then \
 		echo "Installing clickhousectl into $(LOCAL_BIN)..."; \
