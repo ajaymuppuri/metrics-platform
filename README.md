@@ -23,7 +23,7 @@ Run `make` on its own to list every command.
 
 ## Install
 
-`make install` does everything below. You can run it as often as you like.
+`make install` does everything below, then prints a ✓ / ✗ summary of what's installed. You can run it as often as you like; if a step fails, the others still run and the summary shows which one needs attention.
 
 | Step | What it does | Where it goes |
 |---|---|---|
@@ -69,25 +69,31 @@ This table is generated from `uv.lock`. A GitHub Action regenerates it and commi
 
 ## Run
 
-`make run` starts:
+`make run` starts ClickHouse and Dagster in the background, waits until each one answers, and ends with a summary:
 
-| Service | How it runs | Address |
-|---|---|---|
-| ClickHouse | Background server | http://localhost:8123 (native protocol on 9000) |
-| Dagster | Foreground; web UI plus the daemon that runs schedules, sensors and automation | http://localhost:3000 |
+```
+Services
+  ✓ DuckDB       1.5.6 with DuckLake (embedded, nothing to start)
+  ✓ ClickHouse   http://localhost:8123   (SQL shell: make ch-client)
+  ✓ Dagster      http://localhost:3000
 
-Ctrl-C stops Dagster and then ClickHouse. If something is left running, `make stop` stops it and `make status` shows what's up.
+  Logs: make logs        Stop: Ctrl-C
+```
+
+A service that fails to start gets a red ✗ with the last lines of its log, and `make run` stops the rest. Leave the terminal running while you work; Ctrl-C stops everything. `make status` prints the same summary from another terminal, and `make logs` follows the service logs, which are written to `data/logs/`.
 
 DuckDB isn't a server, so there's nothing to start: Dagster, dbt and the Metrics API open the lake directly through the DuckDB library. The Metrics API joins `make run` once it's built (roadmap PR 6). The MCP server isn't started by `make run`: Claude starts it when it needs it (PR 7).
 
-Dagster keeps its run history, schedules and sensor state in `data/dagster_home`. Everything under `data/` is local state, ignored by git.
+Dagster keeps its run history, schedules and sensor state in `data/dagster_home`. Everything under `data/` is local state, ignored by git. Telemetry is off for both Dagster (`data/dagster_home/dagster.yaml`) and `clickhousectl` (`DO_NOT_TRACK=1`).
 
 ## Other commands
 
 | Command | What it does |
 |---|---|
-| `make stop` | Stop background services (ClickHouse) |
-| `make status` | Show what's running |
+| `make stop` | Stop everything `make run` started |
+| `make status` | Print the ✓ / ✗ summary of what's running |
+| `make logs` | Follow the Dagster and ClickHouse logs |
+| `make dagster` | Run only Dagster, in the foreground with its logs (for debugging) |
 | `make ch-client` | Open a ClickHouse SQL shell |
 | `make test` | Lint, check the README package table, run tests |
 | `make lint` / `make format` | Check or fix formatting and lint rules |

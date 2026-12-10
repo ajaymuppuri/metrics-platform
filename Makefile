@@ -1,8 +1,9 @@
 # Metrics platform: one-command install and run.
 #
 #   make install   install everything (uv, Python packages, DuckDB extensions, ClickHouse)
-#   make run       start everything (ClickHouse in the background, Dagster in the foreground)
-#   make stop      stop the background services
+#   make run       start everything and print a ✓ / ✗ summary; Ctrl-C stops it all
+#   make status    print the ✓ / ✗ summary for what's running
+#   make stop      stop everything
 #
 # Skip ClickHouse with CLICKHOUSE=0, e.g. `make install CLICKHOUSE=0`.
 
@@ -27,8 +28,14 @@ export DAGSTER_HOME := $(DATA)/dagster_home
 DAGSTER_DEFS := packages/orchestration/definitions.py
 DAGSTER_PORT ?= 3000
 
-.PHONY: help install install-uv install-python install-duckdb install-clickhouse \
-        run dagster clickhouse stop status ch-client test lint format readme
+# Passed to scripts/services.sh, which starts, stops and checks the services.
+SERVICES := scripts/services.sh
+export UV CLICKHOUSECTL CLICKHOUSE DAGSTER_DEFS DAGSTER_PORT
+# Keep everything local: opt clickhousectl out of telemetry (Dagster's is off in dagster.yaml).
+export DO_NOT_TRACK := 1
+
+.PHONY: help install install-uv install-python install-duckdb install-clickhouse dagster-config \
+        run dagster clickhouse stop status logs ch-client test lint format readme
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -37,12 +44,17 @@ help: ## Show this help
 # Install
 # ---------------------------------------------------------------------------
 
-install: install-uv install-python install-duckdb ## Install everything
+# Each step runs even if an earlier one failed, so the summary shows every ✓ / ✗.
+INSTALL_STEPS := install-uv install-python install-duckdb dagster-config
 ifeq ($(CLICKHOUSE),1)
-	@$(MAKE) --no-print-directory install-clickhouse
+INSTALL_STEPS += install-clickhouse
 endif
-	@echo ""
-	@echo "Installed. Start everything with: make run"
+
+install: ## Install everything, then print a ✓ / ✗ summary
+	@for step in $(INSTALL_STEPS); do \
+		$(MAKE) --no-print-directory $$step || echo "$$step failed; continuing"; \
+	done
+	@$(SERVICES) installed
 
 install-uv: ## Install uv if it's missing
 	@if [ -x "$(UV)" ]; then \
@@ -58,6 +70,13 @@ install-python: ## Create .venv and install the locked Python packages
 install-duckdb: ## Download the DuckLake and SQLite extensions for DuckDB
 	@mkdir -p $(DATA) $(DAGSTER_HOME)
 	$(UV) run --frozen python -c "import duckdb; duckdb.sql('INSTALL ducklake; INSTALL sqlite;'); print('DuckDB', duckdb.__version__, 'extensions installed')"
+
+dagster-config: ## Create data/dagster_home/dagster.yaml with telemetry off
+	@mkdir -p $(DAGSTER_HOME)
+	@if [ ! -f $(DAGSTER_HOME)/dagster.yaml ]; then \
+		printf 'telemetry:\n  enabled: false\n' > $(DAGSTER_HOME)/dagster.yaml; \
+		echo "Created $(DAGSTER_HOME)/dagster.yaml (telemetry off)"; \
+	fi
 
 # The ClickHouse server isn't available as a Python package, so uv can't install it;
 # `clickhousectl local use` downloads it from builds.clickhouse.com. The management tool,
@@ -78,16 +97,10 @@ install-clickhouse: ## Install clickhousectl and the ClickHouse server
 # Run
 # ---------------------------------------------------------------------------
 
-run: ## Start everything; Ctrl-C stops it all
-ifeq ($(CLICKHOUSE),1)
-	@$(MAKE) --no-print-directory clickhouse
-	@trap '$(MAKE) --no-print-directory stop' EXIT; \
-	 CLICKHOUSE_ENABLED=1 $(MAKE) --no-print-directory dagster
-else
-	@$(MAKE) --no-print-directory dagster
-endif
+run: dagster-config ## Start everything and print a ✓ / ✗ summary; Ctrl-C stops it all
+	@$(SERVICES) run
 
-dagster: ## Start Dagster (UI on http://localhost:3000)
+dagster: dagster-config ## Start only Dagster, in the foreground with its logs (for debugging)
 	@mkdir -p $(DAGSTER_HOME)
 	@echo "Dagster UI: http://localhost:$(DAGSTER_PORT)  (Ctrl-C to stop)"
 	$(UV) run --frozen dagster dev -f $(DAGSTER_DEFS) -p $(DAGSTER_PORT)
@@ -99,18 +112,15 @@ clickhouse: ## Start the ClickHouse server in the background
 	@cd $(CLICKHOUSE_DIR) && $(CLICKHOUSECTL) local clickhouse start
 	@echo "ClickHouse: http://localhost:8123"
 
-stop: ## Stop background services (ClickHouse)
-	@if [ -f $(CLICKHOUSE_DIR)/.initialised ]; then \
-		cd $(CLICKHOUSE_DIR) && $(CLICKHOUSECTL) local clickhouse stop || true; \
-	fi
+stop: ## Stop everything started by make run
+	@$(SERVICES) stop
 
-status: ## Show what is running
-	@if [ -f $(CLICKHOUSE_DIR)/.initialised ]; then \
-		cd $(CLICKHOUSE_DIR) && $(CLICKHOUSECTL) local clickhouse list; \
-	else echo "ClickHouse: not installed"; fi
-	@if curl -fs -o /dev/null http://localhost:$(DAGSTER_PORT)/server_info; then \
-		echo "Dagster: running on http://localhost:$(DAGSTER_PORT)"; \
-	else echo "Dagster: not running"; fi
+status: ## Print the ✓ / ✗ summary for what's running
+	@$(SERVICES) status
+
+logs: ## Follow the service logs
+	@mkdir -p $(DATA)/logs && touch $(DATA)/logs/{dagster,clickhouse}.log
+	tail -n 20 -f $(DATA)/logs/dagster.log $(DATA)/logs/clickhouse.log
 
 ch-client: ## Open a ClickHouse SQL shell
 	@cd $(CLICKHOUSE_DIR) && $(CLICKHOUSECTL) local client
