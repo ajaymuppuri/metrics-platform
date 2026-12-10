@@ -215,13 +215,19 @@ metrics-platform/
 
 | Command | Does |
 |---|---|
-| `make setup` | `uv sync`, install DuckDB extensions (ducklake, sqlite), `dbt deps` |
-| `make backfill` | Generate N days and materialize all partitions |
-| `make dev` | `dagster dev` + Metrics API |
-| `make land` | Simulate one new day (including late data) |
-| `make test` | ruff, dbt build + tests on a tiny seeded lake, `mf validate-configs`, golden queries, pytest |
-| `make mcp` | Run the MCP server on stdio |
-| `make demo` | End-to-end: backfill, then answer "daily NR revenue" through the API |
+| `make install` | Install uv if missing, `uv sync --frozen`, DuckDB extensions (ducklake, sqlite), `clickhousectl` + ClickHouse server; `CLICKHOUSE=0` skips ClickHouse |
+| `make run` | Start ClickHouse in the background and `dagster dev` in the foreground (plus the Metrics API from PR 6); Ctrl-C stops everything |
+| `make stop` / `make status` | Stop / show background services |
+| `make ch-client` | ClickHouse SQL shell |
+| `make test` | ruff, README package table check, pytest; later dbt build + tests on a tiny seeded lake, `mf validate-configs`, golden queries |
+| `make lint` / `make format` | Check / fix formatting and lint rules |
+| `make readme` | Regenerate the README package table from `uv.lock` |
+| `make backfill` | (PR 5) Generate N days and materialize all partitions |
+| `make land` | (PR 5) Simulate one new day (including late data) |
+| `make mcp` | (PR 7) Run the MCP server on stdio |
+| `make demo` | (PR 8) End-to-end: backfill, then answer "daily NR revenue" through the API |
+
+DuckDB is embedded, so `make run` has nothing to start for it. `DAGSTER_HOME` is `data/dagster_home`, so run history survives restarts.
 
 ## 12. Technology stack
 
@@ -244,7 +250,7 @@ Pinned in `pyproject.toml` and locked in `uv.lock` (resolved 2026-12-08, 144 pac
 | pyarrow | 26.0.1 | Parquet writing in the generator |
 | faker | 40.69.0 | Synthetic data |
 | pytest, ruff | 9.2.0, 0.17.6 | Quality gates |
-| DuckLake extension | matches DuckDB 1.5.6 | Installed once by `make setup` (`INSTALL ducklake; INSTALL sqlite;`); offline after that |
+| DuckLake extension | matches DuckDB 1.5.6 | Installed once by `make install` (`INSTALL ducklake; INSTALL sqlite;`); offline after that |
 
 ## 13. Quality gates (CI)
 

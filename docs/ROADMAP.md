@@ -14,7 +14,7 @@ Implementation is split into eight PRs, each independently reviewable and green 
 - Makefile (`setup`, `test`), ruff config, `.gitignore` for `data/`, CI skeleton.
 
 **Acceptance**
-- `make setup && make test` passes on a clean clone with no network calls after install.
+- `make install && make test` passes on a clean clone with no network calls after install.
 - Spike proves dbt-duckdb + MetricFlow + DuckLake (SQLite catalog) work together; pinned versions recorded in DESIGN.md §12.
 - If the spike fails, stop and revise ADR-0002/0003 before PR 2.
 
@@ -57,7 +57,7 @@ Implementation is split into eight PRs, each independently reviewable and green 
 - Late-data sensor over the landing zone with a cursor.
 - Raw ingestion assets; `@dbt_assets` with partition vars; unpartitioned dimension assets.
 - `AutomationCondition.eager()` on dbt assets; dbt tests as asset checks; writer concurrency limit 1.
-- `make backfill`, `make dev`, `make land`.
+- `make backfill`, `make land`; `make run` loads the real Dagster definitions.
 
 **Acceptance**
 - Landing late refunds for date D re-materializes D (and only D) through raw → base → agg → presentation.
@@ -91,5 +91,5 @@ Implementation is split into eight PRs, each independently reviewable and green 
 - README with quick start and architecture diagram.
 
 **Acceptance**
-- A fresh clone reaches a working demo with `make setup && make demo`.
+- A fresh clone reaches a working demo with `make install && make demo`.
 - CI green on the PR.
