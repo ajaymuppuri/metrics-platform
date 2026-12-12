@@ -7,6 +7,9 @@ docs/ROADMAP.md, PR 1:
 2. Rebuilding one day leaves the other days untouched.
 3. dbt and MetricFlow return the expected numbers.
 4. Another process can read the lake while dbt writes to it.
+
+The spike flows through all four layers: raw.spike_events -> base.spike_events ->
+core_metrics.spike_daily_revenue -> presentation.spike_daily_revenue.
 """
 
 from __future__ import annotations
@@ -27,7 +30,7 @@ DBT_PROJECT = ROOT / "dbt"
 BIN = Path(sys.executable).parent
 DATES = ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05"]
 
-# Expected results, worked out by hand from dbt/seeds/spike_events.csv.
+# Expected results, worked out by hand from dbt/seeds/raw/spike_events.csv.
 # They are fixed on purpose: if the seed changes, these must be updated too.
 EXPECTED_BY_DAY_AND_TIER = {
     ("2026-11-01", "starter"): Decimal("10.00"),
@@ -109,8 +112,77 @@ def test_build_writes_table_partitioned_by_event_date(lake: Path):
         assert list((table_dir / partition).glob("*.parquet")), f"no Parquet files in {partition}"
 
 
+def test_each_layer_builds_its_table(lake: Path):
+    with connect(lake) as con:
+        tables = {
+            f"{schema}.{table}"
+            for schema, table in con.sql(
+                "SELECT schema_name, table_name FROM duckdb_tables() WHERE database_name = 'lake'"
+            ).fetchall()
+        }
+    assert tables == {
+        "raw.spike_events",
+        "base.spike_events",
+        "core_metrics.spike_daily_revenue",
+        "core_metrics.metricflow_time_spine",
+        "presentation.spike_daily_revenue",
+    }
+
+
+def test_base_cleans_raw(lake: Path):
+    with connect(lake) as con:
+        raw_count, raw_tiers = con.sql(
+            "SELECT count(*), list(DISTINCT plan_tier ORDER BY plan_tier) FROM lake.raw.spike_events"
+        ).fetchone()
+        base_count, base_tiers, distinct_ids = con.sql(
+            "SELECT count(*), list(DISTINCT plan_tier ORDER BY plan_tier), count(DISTINCT event_id) "
+            "FROM lake.base.spike_events"
+        ).fetchone()
+        amount_type = con.sql(
+            "SELECT data_type FROM duckdb_columns() WHERE database_name = 'lake' "
+            "AND schema_name = 'base' AND table_name = 'spike_events' AND column_name = 'amount_eur'"
+        ).fetchone()[0]
+
+    # raw keeps what arrived: event 3 twice, plan names as written.
+    assert raw_count == 16
+    assert raw_tiers == [
+        " Starter",
+        "ENTERPRISE",
+        "Enterprise",
+        "Pro",
+        "enterprise",
+        "pro",
+        "pro ",
+        "starter",
+    ]
+    # base: the duplicate is gone, names are normalised, amounts are numbers.
+    assert base_count == distinct_ids == 15
+    assert base_tiers == ["enterprise", "pro", "starter"]
+    assert amount_type == "DECIMAL(18,2)"
+
+
 def test_dbt_model_has_expected_values(lake: Path):
     assert lake_revenue(lake) == EXPECTED_BY_DAY_AND_TIER
+
+
+def test_presentation_has_one_row_per_day_with_a_column_per_tier(lake: Path):
+    with connect(lake) as con:
+        rows = con.sql(
+            "SELECT event_date::varchar, starter_eur, pro_eur, enterprise_eur, total_eur "
+            "FROM lake.presentation.spike_daily_revenue ORDER BY 1"
+        ).fetchall()
+    zero = Decimal("0.00")
+    expected = [
+        (
+            day,
+            EXPECTED_BY_DAY_AND_TIER.get((day, "starter"), zero),
+            EXPECTED_BY_DAY_AND_TIER.get((day, "pro"), zero),
+            EXPECTED_BY_DAY_AND_TIER.get((day, "enterprise"), zero),
+            EXPECTED_DAILY_TOTALS[day],
+        )
+        for day in DATES
+    ]
+    assert rows == expected
 
 
 def test_metricflow_returns_expected_daily_totals(lake: Path, tmp_path: Path):

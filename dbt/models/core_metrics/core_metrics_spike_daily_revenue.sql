@@ -19,5 +19,5 @@ select
     plan_tier,
     sum(amount_eur)::decimal(18, 2) as revenue_eur,
     count(*) as events
-from {{ ref('spike_events') }}
+from {{ ref('base_spike_events') }}
 group by event_date, plan_tier

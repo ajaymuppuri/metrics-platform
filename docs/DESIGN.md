@@ -245,10 +245,13 @@ metrics-platform/
 │   ├── orchestration/        # Dagster definitions
 │   ├── metrics_api/
 │   └── mcp_server/
-├── dbt/                      # dbt project
-│   ├── models/{base,core_metrics,presentation}/
-│   ├── semantic_models/
-│   ├── tests/
+├── dbt/                      # dbt project: one folder per layer, each with a README
+│   ├── seeds/raw/            #   raw input loaded as-is (spike); later raw is loaded by Dagster
+│   ├── models/raw/           #   raw tables declared as dbt sources
+│   ├── models/base/          #   cleaned and typed
+│   ├── models/core_metrics/  #   rollups + MetricFlow semantic models and metrics (YAML)
+│   ├── models/presentation/  #   report-ready
+│   ├── macros/               #   schema and table naming
 │   └── profiles.yml
 ├── tests/                    # golden queries, end-to-end
 ├── data/                     # gitignored: landing/, lake/, catalog.sqlite, dagster_home/, clickhouse/, logs/
