@@ -1,0 +1,17 @@
+version: 2
+
+models:
+  - name: base_spike_events
+    description: Spike events, typed and cleaned. Table base.spike_events.
+    config:
+      event_time: event_date
+    columns:
+      - name: event_id
+        data_tests: [unique, not_null]
+      - name: event_date
+        data_tests: [not_null]
+      - name: plan_tier
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [starter, pro, enterprise]

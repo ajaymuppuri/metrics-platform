@@ -1,67 +1,63 @@
 # Roadmap
 
-Implementation is split into eight PRs, each independently reviewable and green in CI. Trigger them in order; each lists its scope and acceptance criteria. See [DESIGN.md](DESIGN.md) for the architecture.
+Implementation is split into PRs, each independently reviewable and green in CI. Trigger them in order; each lists its scope and acceptance criteria. See [DESIGN.md](DESIGN.md) for the architecture.
+
+Dagster arrives early (PR 3) so the refresh loop can be watched from then on: drop synthetic files with `make drop`, and watch Dagster rebuild only the affected dates.
 
 ---
 
-## PR 1 — Scaffold and compatibility spike
+## PR 1 — Scaffold and compatibility spike ✅
+
+**Done**
+- Pinned stack in `uv.lock`; Makefile (`install`, `run`, `test`, `dbt`, `mf`, `lake-reset`, `reset`); CI workflow.
+- `dbt/` dbt project with DuckLake (SQLite catalog) attached in `profiles.yml`.
+- Spike model, semantic model and metric; `tests/test_dbt_ducklake.py` proves partitioned writes, single-day rebuilds (dbt microbatch), MetricFlow queries and concurrent reads.
+- Finding: the SQLite catalog allows one writer at a time, so dbt uses one thread and Dagster must serialize lake writes (DESIGN.md §5).
+
+## PR 2 — Synthetic data generator and `make drop`
 
 **Scope**
-- uv workspace (Python 3.12), packages `generator`, `orchestration`, `metrics_api`, `mcp_server`; `transform/` dbt project skeleton.
-- Resolve and pin: dagster 1.13.x, dagster-dbt 0.29.x, dbt-core 1.12.x, dbt-duckdb, dbt-metricflow ≥ 0.212, one DuckDB version compatible with all of them.
-- `profiles.yml` attaching DuckLake with a SQLite catalog.
-- Spike: one toy model + one semantic model + one metric; `dbt build` writes a partitioned DuckLake table; `mf query --explain` compiles and runs against it; a second process reads concurrently.
-- Makefile (`setup`, `test`), ruff config, `.gitignore` for `data/`, CI skeleton.
+- Seeded generator for plans, accounts, subscriptions, invoice lines (with discounts), refunds and credits, starting at `lake_start_date`.
+- Writes Parquet batches to `data/landing/<table>/event_date=YYYY-MM-DD/batch-NNNN.parquet`; CSVs with the same columns are accepted too.
+- `make generate`: the initial history (default 30 days, 1,000 accounts, fixed seed).
+- `make drop`: one batch for the next day plus a few late refunds/credits for earlier dates; prints what changed. Options `DATE=`, `DAYS=`, `LATE=0`.
+- `make undrop`: delete the last batch.
+- `examples/landing/` CSV template for hand-written rows.
 
 **Acceptance**
-- `make install && make test` passes on a clean clone with no network calls after install.
-- Spike proves dbt-duckdb + MetricFlow + DuckLake (SQLite catalog) work together; pinned versions recorded in DESIGN.md §12.
-- If the spike fails, stop and revise ADR-0002/0003 before PR 2.
+- Same seed and same sequence of drops → identical files.
+- Unit tests for referential integrity and the late-data share.
 
-## PR 2 — Synthetic data generator
+## PR 3 — Dagster, raw loading and the dbt base layer
 
 **Scope**
-- Seeded generator for accounts, plans, subscriptions, invoice lines (with discounts), refunds and credits.
-- Parameters `--days` (30), `--accounts` (1000), `--seed`, `--as-of`; writes Hive-partitioned Parquet to `data/landing/<table>/event_date=…/`.
-- `land` mode: one new day plus late refunds/credits written into past partitions.
+- Shared daily partitions from `lake_start_date`.
+- Raw ingestion assets: load one landing date into DuckLake `raw.*`, replacing that date (all files currently there).
+- Landing sensor (on by default, every 30 s): new, changed or deleted files → materialize the matching raw partitions.
+- dbt `base.*` microbatch models as `@dbt_assets`, partitioned, `AutomationCondition.eager()`, dbt tests as asset checks.
+- Lake writes share a concurrency pool of 1.
+- `make lake` (generate + materialize everything), `make lake-rebuild`; `make run` loads the real definitions. Spike model removed.
 
 **Acceptance**
-- Same seed → byte-identical output.
-- Unit tests for referential integrity and late-data share.
+- `make drop` → within about a minute, only the touched dates rerun through raw → base, visible in the Dagster UI.
+- `make undrop` → those dates rerun and the base rows go back.
 
-## PR 3 — Raw ingestion and dbt base layer
-
-**Scope**
-- Ingestion logic that loads one landing partition into DuckLake `raw.*` (delete+insert per event_date).
-- dbt `base_*` models, partitioned by event_date, implementing the `min_date`/`max_date` partition contract.
-- Generic tests (unique, not_null, relationships, accepted_values).
-
-**Acceptance**
-- `dbt build` over a seeded 5-day dataset passes; rebuilding one date leaves other dates untouched.
-
-## PR 4 — Aggregated layer, semantic layer and presentation
+## PR 4 — Core metrics layer, semantic layer and presentation
 
 **Scope**
-- `agg_daily_revenue` (event_date × plan_tier × billing_interval × country), `metricflow_time_spine`.
+- `core_metrics.daily_revenue` (event_date × plan_tier × billing_interval × country), `core_metrics.metricflow_time_spine`.
 - Semantic model and metrics: `gross_billed_revenue`, `discounts`, `credits`, `refunds`, `net_revenue` (derived) with governance `meta`.
-- `rpt_daily_revenue` presentation model.
-- Reconciliation test (agg vs base); golden queries comparing MetricFlow output to hand-written SQL.
+- `presentation.daily_revenue`. All join the Dagster cascade automatically.
+- Reconciliation test (core_metrics vs base); golden queries comparing MetricFlow output to hand-written SQL.
+- `make metrics`: daily net revenue in the terminal.
 
 **Acceptance**
 - `mf validate-configs` passes; golden queries match exactly on the seeded dataset.
+- A late refund from `make drop` changes that date's `net_revenue` and nothing else.
 
 ## PR 5 — Dagster orchestration
 
-**Scope**
-- Shared `DailyPartitionsDefinition`; landing asset on a daily cron (Europe/Berlin).
-- Late-data sensor over the landing zone with a cursor.
-- Raw ingestion assets; `@dbt_assets` with partition vars; unpartitioned dimension assets.
-- `AutomationCondition.eager()` on dbt assets; dbt tests as asset checks; writer concurrency limit 1.
-- `make backfill`, `make land`; `make run` loads the real Dagster definitions.
-
-**Acceptance**
-- Landing late refunds for date D re-materializes D (and only D) through raw → base → agg → presentation.
-- Definitions load test in pytest; lineage visible in the Dagster UI.
+Folded into PR 3 and PR 4. The daily schedule (off by default) arrives with PR 3.
 
 ## PR 6 — Metrics API
 
@@ -92,4 +88,20 @@ Implementation is split into eight PRs, each independently reviewable and green 
 
 **Acceptance**
 - A fresh clone reaches a working demo with `make install && make demo`.
+
+## PR 9 — ClickHouse analysis sink (optional)
+
+Can start any time after PR 4, once `core_metrics.daily_revenue` exists. See DESIGN.md §7a and ADR-0007.
+
+**Scope**
+- DDL for `core_metrics.daily_revenue` in ClickHouse and its staging table.
+- Dagster asset `clickhouse/core_metrics/daily_revenue`: daily partitions, eager automation, DuckDB → Arrow → `clickhouse-connect` → `REPLACE PARTITION`.
+- Asset check: row count and amount sums per partition match DuckLake; column lists match.
+- `CLICKHOUSE_ENABLED` and `CLICKHOUSE_*` connection settings; assets excluded when disabled.
+- CI job with a `clickhouse/clickhouse-server` service container.
+
+**Acceptance**
+- With ClickHouse running, `make lake` fills `core_metrics.daily_revenue` in ClickHouse and every asset check passes.
+- A late refund from `make drop` for date D re-materializes D in ClickHouse, and only D.
+- With `CLICKHOUSE=0`, Dagster loads and runs without ClickHouse installed.
 - CI green on the PR.

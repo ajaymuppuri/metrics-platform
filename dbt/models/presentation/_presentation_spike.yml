@@ -1,0 +1,10 @@
+version: 2
+
+models:
+  - name: presentation_spike_daily_revenue
+    description: Daily spike revenue with one column per plan tier. Table presentation.spike_daily_revenue.
+    config:
+      event_time: event_date
+    columns:
+      - name: event_date
+        data_tests: [unique, not_null]

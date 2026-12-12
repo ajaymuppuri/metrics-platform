@@ -28,6 +28,12 @@ export DAGSTER_HOME := $(DATA)/dagster_home
 DAGSTER_DEFS := packages/orchestration/definitions.py
 DAGSTER_PORT ?= 3000
 
+# dbt and MetricFlow always run from the dbt project folder, against the lake in data/.
+DBT_PROJECT := $(ROOT)/dbt
+export METRICS_DATA_DIR := $(DATA)
+export DBT_PROFILES_DIR := $(DBT_PROJECT)
+ARGS ?=
+
 # Passed to scripts/services.sh, which starts, stops and checks the services.
 SERVICES := scripts/services.sh
 export UV CLICKHOUSECTL CLICKHOUSE DAGSTER_DEFS DAGSTER_PORT
@@ -35,7 +41,8 @@ export UV CLICKHOUSECTL CLICKHOUSE DAGSTER_DEFS DAGSTER_PORT
 export DO_NOT_TRACK := 1
 
 .PHONY: help install install-uv install-python install-duckdb install-clickhouse dagster-config \
-        run dagster clickhouse stop status logs ch-client test lint format readme
+        run dagster clickhouse stop status logs ch-client dbt mf lake-reset reset \
+        test lint format readme
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -126,12 +133,41 @@ ch-client: ## Open a ClickHouse SQL shell
 	@cd $(CLICKHOUSE_DIR) && $(CLICKHOUSECTL) local client
 
 # ---------------------------------------------------------------------------
+# Data
+# ---------------------------------------------------------------------------
+
+dbt: ## Run dbt against the lake, e.g. make dbt ARGS="build" (default: build)
+	@mkdir -p $(DATA)
+	cd $(DBT_PROJECT) && $(UV) run --frozen dbt $(or $(ARGS),build)
+
+mf: ## Run MetricFlow, e.g. make mf ARGS="query --metrics spike_revenue --group-by metric_time__day"
+	cd $(DBT_PROJECT) && $(UV) run --frozen mf $(or $(ARGS),list metrics)
+
+# Refuse to delete files that a running Dagster or ClickHouse may be using.
+define require_stopped
+	@if $(SERVICES) running; then \
+		echo "Services are running. Stop them first (Ctrl-C in the make run terminal, or make stop)."; \
+		exit 1; \
+	fi
+endef
+
+lake-reset: ## Delete the lake: landing files, DuckLake tables and catalog
+	$(require_stopped)
+	rm -rf $(DATA)/landing $(DATA)/lake $(DATA)/catalog.sqlite $(DATA)/catalog.sqlite-*
+	@echo "Lake deleted. Tools stay installed."
+
+reset: lake-reset ## Back to just-installed: also clears Dagster history, logs and dbt build files
+	rm -rf $(DAGSTER_HOME) $(DATA)/logs $(DBT_PROJECT)/target $(DBT_PROJECT)/logs
+	@$(MAKE) --no-print-directory dagster-config
+	@echo "Reset done. Tools stay installed."
+
+# ---------------------------------------------------------------------------
 # Develop
 # ---------------------------------------------------------------------------
 
-test: lint ## Lint, check the README table, run tests
+test: lint ## Lint, check the README table, run tests (including the dbt + DuckLake + MetricFlow checks)
 	$(UV) run --frozen python scripts/update_readme_packages.py --check
-	@$(UV) run --frozen pytest -q || [ $$? -eq 5 ]   # 5 = no tests collected yet
+	$(UV) run --frozen pytest -q
 
 lint: ## Check formatting and lint rules
 	$(UV) run --frozen ruff check .

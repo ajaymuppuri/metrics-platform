@@ -1,0 +1,15 @@
+version: 2
+seeds:
+  - name: spike_events
+    description: >
+      Toy events for the spike, kept exactly as they "arrived": plan names in mixed case
+      with stray spaces, amounts as text, and event 3 sent twice (batches 1 and 2).
+      base.spike_events cleans this up. Replaced by generated data in later PRs.
+    config:
+      event_time: event_date
+      column_types:
+        event_id: varchar
+        event_date: date
+        plan_tier: varchar
+        amount_eur: varchar
+        _batch: integer

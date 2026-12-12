@@ -1,0 +1,41 @@
+version: 2
+
+models:
+  - name: core_metrics_spike_daily_revenue
+    description: Daily revenue by plan tier from the spike seed. Table core_metrics.spike_daily_revenue.
+    config:
+      event_time: event_date
+    columns:
+      - name: event_date
+        data_tests: [not_null]
+      - name: plan_tier
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [starter, pro, enterprise]
+
+semantic_models:
+  - name: core_metrics_spike_daily_revenue
+    description: Spike semantic model over core_metrics.spike_daily_revenue.
+    model: ref('core_metrics_spike_daily_revenue')
+    primary_entity: spike_revenue_row
+    defaults:
+      agg_time_dimension: event_date
+    dimensions:
+      - name: event_date
+        type: time
+        type_params:
+          time_granularity: day
+      - name: plan_tier
+        type: categorical
+    measures:
+      - name: revenue_eur
+        agg: sum
+
+metrics:
+  - name: spike_revenue
+    label: Spike revenue
+    description: Sum of spike revenue in EUR.
+    type: simple
+    type_params:
+      measure: revenue_eur

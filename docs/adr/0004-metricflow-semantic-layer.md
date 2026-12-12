@@ -1,4 +1,4 @@
-# ADR-0004: MetricFlow on the aggregated layer as the metrics source of truth
+# ADR-0004: MetricFlow on the core metrics layer as the metrics source of truth
 
 Status: Accepted (2026-12-08)
 
@@ -7,7 +7,7 @@ Metric definitions must be the single source of truth, published by an API and u
 
 ## Decision
 - Define semantic models and metrics in dbt YAML with **MetricFlow** (Apache-2.0 since 0.209).
-- Semantic models sit on the **aggregated layer** (`agg_daily_revenue`, grain event_date × plan_tier × billing_interval × country).
+- Semantic models sit on the **core metrics layer** (`core_metrics.daily_revenue`, grain event_date × plan_tier × billing_interval × country).
 - Governance fields (owner, certified, synonyms, currency, revenue timing) live in each metric's `meta`.
 - A thin FastAPI service publishes `semantic_manifest.json` plus lineage from `manifest.json` and compiles requests through MetricFlow's Python engine.
 
@@ -18,5 +18,5 @@ Metric definitions must be the single source of truth, published by an API and u
 
 ## Consequences
 - SQL is deterministic and governed; the AI layer never hand-writes SQL.
-- Only rollup dimensions are sliceable; new dimensions require changing `agg_daily_revenue`.
+- Only rollup dimensions are sliceable; new dimensions require changing `core_metrics.daily_revenue`.
 - The dbt open-source stack has no Semantic Layer HTTP API (that is dbt platform only), so we build our own.
