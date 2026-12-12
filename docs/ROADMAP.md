@@ -88,4 +88,20 @@ Folded into PR 3 and PR 4. The daily schedule (off by default) arrives with PR 3
 
 **Acceptance**
 - A fresh clone reaches a working demo with `make install && make demo`.
+
+## PR 9 — ClickHouse analysis sink (optional)
+
+Can start any time after PR 4, once `core_metrics.daily_revenue` exists. See DESIGN.md §7a and ADR-0007.
+
+**Scope**
+- DDL for `core_metrics.daily_revenue` in ClickHouse and its staging table.
+- Dagster asset `clickhouse/core_metrics/daily_revenue`: daily partitions, eager automation, DuckDB → Arrow → `clickhouse-connect` → `REPLACE PARTITION`.
+- Asset check: row count and amount sums per partition match DuckLake; column lists match.
+- `CLICKHOUSE_ENABLED` and `CLICKHOUSE_*` connection settings; assets excluded when disabled.
+- CI job with a `clickhouse/clickhouse-server` service container.
+
+**Acceptance**
+- With ClickHouse running, `make lake` fills `core_metrics.daily_revenue` in ClickHouse and every asset check passes.
+- A late refund from `make drop` for date D re-materializes D in ClickHouse, and only D.
+- With `CLICKHOUSE=0`, Dagster loads and runs without ClickHouse installed.
 - CI green on the PR.

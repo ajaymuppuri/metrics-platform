@@ -30,6 +30,9 @@ dependencies = [
     # AI layer (MCP server for Claude)
     "mcp>=2.3,<3",
 
+    # Optional analysis sink (local ClickHouse server, see ADR-0007)
+    "clickhouse-connect>=1.14,<2",
+
     # Synthetic data generator
     "faker>=40.69",
 ]
@@ -67,7 +70,7 @@ fastapi = "Metrics API"
 uvicorn = "Web server for the API"
 pydantic = "API request and response models"
 mcp = "MCP server for Claude"
-clickhouse-connect = "Copying aggregated tables to ClickHouse"
+clickhouse-connect = "Copying core metrics tables to ClickHouse"
 faker = "Synthetic data generation"
 pytest = "Tests"
 httpx = "Calling the API in tests"
