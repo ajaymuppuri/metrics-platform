@@ -105,16 +105,22 @@ Findings from the PR 1 spike (`tests/test_dbt_ducklake.py`):
 - **One writer at a time.** Two processes writing to the lake at once fail with `database is locked` from SQLite, and DuckLake doesn't retry it. dbt runs with one thread, and Dagster must run lake writes one at a time. Readers are unaffected: reads keep working while dbt rewrites tables.
 - Replaced partitions keep their old Parquet files until DuckLake snapshots are expired and cleaned up (to be added as a maintenance command).
 
+### Naming
+
+**The schema is the layer, the table is the entity:** `raw.invoice_lines`, `base.invoice_lines`, `core_metrics.daily_revenue`, `presentation.daily_revenue`. Table names carry no layer prefix.
+
+dbt needs unique model names, so model files are prefixed with their layer (`base_invoice_lines.sql`, `core_metrics_daily_revenue.sql`, `presentation_daily_revenue.sql`). The `generate_alias_name` macro strips that prefix when it creates the table. In dbt commands and `ref()` use the model name; in SQL use `schema.table`.
+
 ### Layers
 
-| Layer | Models | Grain | Materialization |
-|---|---|---|---|
-| raw | `raw_invoice_lines`, `raw_refunds`, `raw_credits`, `raw_subscriptions`, `raw_accounts`, `raw_plans` | as landed | Loaded by Dagster ingestion assets (not dbt) |
-| base | `base_accounts`, `base_plans`, `base_subscriptions`, `base_invoice_lines`, `base_refunds`, `base_credits` | one row per entity / event | Incremental, `delete+insert` on `event_date` range; dims as tables |
-| core_metrics (**metrics layer**) | `agg_daily_revenue`, `metricflow_time_spine` | event_date × plan_tier × billing_interval × country | Incremental, `delete+insert` on `event_date` range |
-| presentation | `rpt_daily_revenue` | event_date (+ the same dims) | Incremental; month-to-date, week-over-week, net revenue breakdown |
+| Layer | Tables | dbt models | Grain | Materialization |
+|---|---|---|---|---|
+| raw | `raw.invoice_lines`, `raw.refunds`, `raw.credits`, `raw.subscriptions`, `raw.accounts`, `raw.plans` | none (dbt sources) | as landed | Loaded by Dagster ingestion assets (not dbt) |
+| base | `base.accounts`, `base.plans`, `base.subscriptions`, `base.invoice_lines`, `base.refunds`, `base.credits` | `base_<table>` | one row per entity / event | Microbatch on `event_date`; dimensions as tables |
+| core_metrics (**metrics layer**) | `core_metrics.daily_revenue`, `core_metrics.metricflow_time_spine` | `core_metrics_<table>` | event_date × plan_tier × billing_interval × country | Microbatch on `event_date` |
+| presentation | `presentation.daily_revenue` | `presentation_<table>` | event_date (+ the same dims) | Microbatch; month-to-date, week-over-week, net revenue breakdown |
 
-`agg_daily_revenue` columns: `event_date, plan_tier, billing_interval, country, gross_billed_eur, discounts_eur, credits_eur, refunds_eur`.
+`core_metrics.daily_revenue` columns: `event_date, plan_tier, billing_interval, country, gross_billed_eur, discounts_eur, credits_eur, refunds_eur`.
 
 ### Partition contract
 Partitioned models use dbt's **microbatch** incremental strategy: `event_time='event_date'`, `batch_size='day'`, `begin=var('lake_start_date')`, `lookback=0`. dbt rebuilds whole days: for each day it deletes that day's rows and inserts the recomputed ones, so a day whose source rows were all removed ends up empty. Dagster passes a partition as `--event-time-start <day> --event-time-end <day + 1>`. A full rebuild is `dbt build --full-refresh`.
@@ -128,7 +134,7 @@ Upstream models and seeds declare `event_time` too, so dbt only reads the matchi
 
 ## 6. Metrics layer: MetricFlow
 
-Semantic models sit on the **core metrics layer** (`core_metrics.agg_daily_revenue`), with `metric_time` mapped to `event_date` and `metricflow_time_spine` as the time spine.
+Semantic models sit on the **core metrics layer** (`core_metrics.daily_revenue`), with `metric_time` mapped to `event_date` and `core_metrics.metricflow_time_spine` as the time spine.
 
 | Metric | Type | Definition |
 |---|---|---|
@@ -152,15 +158,15 @@ meta:
 
 Validation: `mf validate-configs` plus **golden queries**, where MetricFlow output is compared with hand-written SQL on the seeded dataset.
 
-Because the semantic models sit on a rollup, metrics can only be sliced by the rollup's dimensions. Adding a dimension means adding it to `agg_daily_revenue` first.
+Because the semantic models sit on a rollup, metrics can only be sliced by the rollup's dimensions. Adding a dimension means adding it to `core_metrics.daily_revenue` first.
 
 ## 7. Orchestration: Dagster
 
 - `DailyPartitionsDefinition(start_date=<backfill start>)`, shared by every event-dated asset.
 - **Landing asset** (`generator`): partitioned, `AutomationCondition.on_cron("0 6 * * *")` (Europe/Berlin), lands the new day.
-- **Late-data sensor**: watches the landing zone (file manifest + mtimes), finds `event_date` partitions whose files changed since the last cursor and requests materialization of the matching `raw_*` partitions.
+- **Late-data sensor**: watches the landing zone (file manifest + mtimes), finds `event_date` partitions whose files changed since the last cursor and requests materialization of the matching `raw.*` partitions.
 - **Raw ingestion assets**: load one landing partition into the DuckLake `raw` table (delete+insert for that `event_date`).
-- **dbt assets**: `@dbt_assets` over the dbt manifest with the daily partitions definition; each run passes `--event-time-start` / `--event-time-end` from `context.partition_time_window` (dbt microbatch, §5). Unpartitioned dimensions (`base_plans`, `base_accounts`) are a separate unpartitioned asset selection.
+- **dbt assets**: `@dbt_assets` over the dbt manifest with the daily partitions definition; each run passes `--event-time-start` / `--event-time-end` from `context.partition_time_window` (dbt microbatch, §5). Unpartitioned dimensions (`base.plans`, `base.accounts`) are a separate unpartitioned asset selection.
 - **Declarative automation**: dbt assets use `AutomationCondition.eager()`, so a changed upstream partition cascades through base → core_metrics → presentation for those dates only.
 - **Asset checks**: dbt tests become asset checks, including the reconciliation check.
 - **One lake writer at a time:** runs that write to DuckLake share a concurrency pool of 1 (see §5 findings); read-only work is not limited.
@@ -174,7 +180,7 @@ FastAPI service on `localhost:8000`. It loads `semantic_manifest.json` (definiti
 |---|---|
 | `GET /health` | Liveness, manifest versions, lake snapshot id |
 | `GET /metrics` | All metrics with type, description and `meta` (owner, certified, synonyms) |
-| `GET /metrics/{name}` | Full definition, dimensions, and **lineage**: metric → semantic model → `agg_*` → `base_*` → `raw_*` |
+| `GET /metrics/{name}` | Full definition, dimensions, and **lineage**: metric → semantic model → `core_metrics.*` → `base.*` → `raw.*` |
 | `GET /dimensions` | Dimensions and the metrics they apply to |
 | `POST /query/compile` | `{metrics, group_by, where, start, end, order, limit}` → SQL (no execution) |
 | `POST /query/run` | Compile + execute on a **read-only** DuckLake attachment; row limit (default 1000) and timeout |
@@ -192,7 +198,7 @@ A Python MCP server (official MCP Python SDK, stdio transport) that wraps the Me
 | `compile_metric_query(...)` | `POST /query/compile` |
 | `run_metric_query(...)` | `POST /query/run` |
 
-Flow for *"what is my daily NR revenue?"*: `list_metrics("NR")` → resolves to `net_revenue` → `describe_metric` explains it is gross − discounts − credits − refunds from `agg_daily_revenue` → `run_metric_query(metrics=[net_revenue], group_by=[metric_time__day])` → Claude shows the SQL, the result and the definition used.
+Flow for *"what is my daily NR revenue?"*: `list_metrics("NR")` → resolves to `net_revenue` → `describe_metric` explains it is gross − discounts − credits − refunds from `core_metrics.daily_revenue` → `run_metric_query(metrics=[net_revenue], group_by=[metric_time__day])` → Claude shows the SQL, the result and the definition used.
 
 Claude never writes free-form SQL against the lake; all SQL comes from MetricFlow. `docs/claude-setup.md` documents registering the server in the Claude desktop app and Claude Code.
 
@@ -284,7 +290,7 @@ GitHub Actions on every PR, running the same Makefile targets:
 | DuckDB version conflicts between dbt-duckdb and MetricFlow | Pin one DuckDB version in PR 1; record it |
 | SQLite catalog allows only one writer (confirmed in PR 1) | dbt `threads: 1`; Dagster concurrency pool of 1 for lake writes; readers attach read-only. Postgres catalog is the escape hatch if this becomes a bottleneck |
 | MetricFlow's Python engine API is less documented than the CLI | Wrap it behind one adapter module; fall back to invoking `mf` if needed |
-| Rollup limits sliceable dimensions | Documented; new dimensions go into `agg_daily_revenue` first |
+| Rollup limits sliceable dimensions | Documented; new dimensions go into `core_metrics.daily_revenue` first |
 
 ## 15. Decision records
 

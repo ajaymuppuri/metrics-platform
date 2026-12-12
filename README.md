@@ -114,7 +114,7 @@ Telemetry is off for both Dagster (`data/dagster_home/dagster.yaml`) and `clickh
 | `make test` | Lint, check the README package table, run tests |
 | `make lint` / `make format` | Check or fix formatting and lint rules |
 | `make readme` | Regenerate the package table from `uv.lock` |
-| `make dbt` | Run dbt against the lake (`make dbt ARGS="build --select spike_daily_revenue"`; default `build`) |
+| `make dbt` | Run dbt against the lake (`make dbt ARGS="build --select core_metrics_spike_daily_revenue"`; default `build`) |
 | `make mf` | Run MetricFlow (`make mf ARGS="query --metrics spike_revenue --group-by metric_time__day"`) |
 | `make lake-reset` | Delete the lake (landing files, DuckLake tables, catalog); refuses while services are running |
 | `make reset` | `lake-reset`, plus Dagster history, logs and dbt build files: back to just-installed |

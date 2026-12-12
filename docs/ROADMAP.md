@@ -34,7 +34,7 @@ Dagster arrives early (PR 3) so the refresh loop can be watched from then on: dr
 - Shared daily partitions from `lake_start_date`.
 - Raw ingestion assets: load one landing date into DuckLake `raw.*`, replacing that date (all files currently there).
 - Landing sensor (on by default, every 30 s): new, changed or deleted files → materialize the matching raw partitions.
-- dbt `base_*` microbatch models as `@dbt_assets`, partitioned, `AutomationCondition.eager()`, dbt tests as asset checks.
+- dbt `base.*` microbatch models as `@dbt_assets`, partitioned, `AutomationCondition.eager()`, dbt tests as asset checks.
 - Lake writes share a concurrency pool of 1.
 - `make lake` (generate + materialize everything), `make lake-rebuild`; `make run` loads the real definitions. Spike model removed.
 
@@ -45,9 +45,9 @@ Dagster arrives early (PR 3) so the refresh loop can be watched from then on: dr
 ## PR 4 — Core metrics layer, semantic layer and presentation
 
 **Scope**
-- `agg_daily_revenue` (event_date × plan_tier × billing_interval × country), `metricflow_time_spine`.
+- `core_metrics.daily_revenue` (event_date × plan_tier × billing_interval × country), `core_metrics.metricflow_time_spine`.
 - Semantic model and metrics: `gross_billed_revenue`, `discounts`, `credits`, `refunds`, `net_revenue` (derived) with governance `meta`.
-- `rpt_daily_revenue` presentation model. All join the Dagster cascade automatically.
+- `presentation.daily_revenue`. All join the Dagster cascade automatically.
 - Reconciliation test (core_metrics vs base); golden queries comparing MetricFlow output to hand-written SQL.
 - `make metrics`: daily net revenue in the terminal.
 

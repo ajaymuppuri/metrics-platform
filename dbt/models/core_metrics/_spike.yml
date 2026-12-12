@@ -1,8 +1,8 @@
 version: 2
 
 models:
-  - name: spike_daily_revenue
-    description: Daily revenue by plan tier from the spike seed.
+  - name: core_metrics_spike_daily_revenue
+    description: Daily revenue by plan tier from the spike seed. Table core_metrics.spike_daily_revenue.
     config:
       event_time: event_date
     columns:
@@ -15,9 +15,9 @@ models:
                 values: [starter, pro, enterprise]
 
 semantic_models:
-  - name: spike_daily_revenue
-    description: Spike semantic model over spike_daily_revenue.
-    model: ref('spike_daily_revenue')
+  - name: core_metrics_spike_daily_revenue
+    description: Spike semantic model over core_metrics.spike_daily_revenue.
+    model: ref('core_metrics_spike_daily_revenue')
     primary_entity: spike_revenue_row
     defaults:
       agg_time_dimension: event_date

@@ -146,7 +146,7 @@ def test_rebuilding_one_day_leaves_other_days_untouched(lake: Path):
         "dbt",
         "run",
         "--select",
-        "spike_daily_revenue",
+        "core_metrics_spike_daily_revenue",
         "--event-time-start",
         "2026-11-03",
         "--event-time-end",

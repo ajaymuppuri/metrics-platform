@@ -1,8 +1,8 @@
 version: 2
 
 models:
-  - name: metricflow_time_spine
-    description: Daily time spine for MetricFlow.
+  - name: core_metrics_metricflow_time_spine
+    description: Daily time spine for MetricFlow. Table core_metrics.metricflow_time_spine.
     time_spine:
       standard_granularity_column: date_day
     columns:
