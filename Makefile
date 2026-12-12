@@ -29,9 +29,9 @@ DAGSTER_DEFS := packages/orchestration/definitions.py
 DAGSTER_PORT ?= 3000
 
 # dbt and MetricFlow always run from the dbt project folder, against the lake in data/.
-TRANSFORM := $(ROOT)/transform
+DBT_PROJECT := $(ROOT)/dbt
 export METRICS_DATA_DIR := $(DATA)
-export DBT_PROFILES_DIR := $(TRANSFORM)
+export DBT_PROFILES_DIR := $(DBT_PROJECT)
 ARGS ?=
 
 # Passed to scripts/services.sh, which starts, stops and checks the services.
@@ -138,10 +138,10 @@ ch-client: ## Open a ClickHouse SQL shell
 
 dbt: ## Run dbt against the lake, e.g. make dbt ARGS="build" (default: build)
 	@mkdir -p $(DATA)
-	cd $(TRANSFORM) && $(UV) run --frozen dbt $(or $(ARGS),build)
+	cd $(DBT_PROJECT) && $(UV) run --frozen dbt $(or $(ARGS),build)
 
 mf: ## Run MetricFlow, e.g. make mf ARGS="query --metrics spike_revenue --group-by metric_time__day"
-	cd $(TRANSFORM) && $(UV) run --frozen mf $(or $(ARGS),list metrics)
+	cd $(DBT_PROJECT) && $(UV) run --frozen mf $(or $(ARGS),list metrics)
 
 # Refuse to delete files that a running Dagster or ClickHouse may be using.
 define require_stopped
@@ -157,7 +157,7 @@ lake-reset: ## Delete the lake: landing files, DuckLake tables and catalog
 	@echo "Lake deleted. Tools stay installed."
 
 reset: lake-reset ## Back to just-installed: also clears Dagster history, logs and dbt build files
-	rm -rf $(DAGSTER_HOME) $(DATA)/logs $(TRANSFORM)/target $(TRANSFORM)/logs
+	rm -rf $(DAGSTER_HOME) $(DATA)/logs $(DBT_PROJECT)/target $(DBT_PROJECT)/logs
 	@$(MAKE) --no-print-directory dagster-config
 	@echo "Reset done. Tools stay installed."
 

@@ -10,7 +10,7 @@ Dagster arrives early (PR 3) so the refresh loop can be watched from then on: dr
 
 **Done**
 - Pinned stack in `uv.lock`; Makefile (`install`, `run`, `test`, `dbt`, `mf`, `lake-reset`, `reset`); CI workflow.
-- `transform/` dbt project with DuckLake (SQLite catalog) attached in `profiles.yml`.
+- `dbt/` dbt project with DuckLake (SQLite catalog) attached in `profiles.yml`.
 - Spike model, semantic model and metric; `tests/test_dbt_ducklake.py` proves partitioned writes, single-day rebuilds (dbt microbatch), MetricFlow queries and concurrent reads.
 - Finding: the SQLite catalog allows one writer at a time, so dbt uses one thread and Dagster must serialize lake writes (DESIGN.md §5).
 
@@ -42,13 +42,13 @@ Dagster arrives early (PR 3) so the refresh loop can be watched from then on: dr
 - `make drop` → within about a minute, only the touched dates rerun through raw → base, visible in the Dagster UI.
 - `make undrop` → those dates rerun and the base rows go back.
 
-## PR 4 — Aggregated layer, semantic layer and presentation
+## PR 4 — Core metrics layer, semantic layer and presentation
 
 **Scope**
 - `agg_daily_revenue` (event_date × plan_tier × billing_interval × country), `metricflow_time_spine`.
 - Semantic model and metrics: `gross_billed_revenue`, `discounts`, `credits`, `refunds`, `net_revenue` (derived) with governance `meta`.
 - `rpt_daily_revenue` presentation model. All join the Dagster cascade automatically.
-- Reconciliation test (agg vs base); golden queries comparing MetricFlow output to hand-written SQL.
+- Reconciliation test (core_metrics vs base); golden queries comparing MetricFlow output to hand-written SQL.
 - `make metrics`: daily net revenue in the terminal.
 
 **Acceptance**

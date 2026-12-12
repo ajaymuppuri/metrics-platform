@@ -21,11 +21,11 @@ flags:
 models:
   metrics_platform:
     +materialized: table
-    spike:
-      +schema: spike
-    agg:
-      +schema: agg
+    core_metrics:
+      # The metrics layer: tables that metric definitions sit on.
+      +schema: core_metrics
 
 seeds:
   metrics_platform:
-    +schema: spike
+    # Seeds are input data, loaded as-is.
+    +schema: raw

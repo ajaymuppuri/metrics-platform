@@ -226,7 +226,7 @@ __marimo__/
 data/
 
 # dbt
-transform/target/
-transform/dbt_packages/
-transform/logs/
+dbt/target/
+dbt/dbt_packages/
+dbt/logs/
 logs/

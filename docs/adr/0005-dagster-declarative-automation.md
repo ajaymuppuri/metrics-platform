@@ -10,7 +10,7 @@ When a base partition changes (a new day or late refunds for an older day), exac
 - The landing asset runs on a daily cron (Europe/Berlin).
 - A sensor detects landing partitions whose files changed and requests materialization of those raw partitions.
 - dbt models are Dagster assets (`@dbt_assets`); each run passes the partition window as `--event-time-start` / `--event-time-end` to dbt microbatch models.
-- dbt assets use `AutomationCondition.eager()` so changes cascade base → agg → presentation for the affected dates only.
+- dbt assets use `AutomationCondition.eager()` so changes cascade base → core_metrics → presentation for the affected dates only.
 - dbt tests surface as asset checks.
 
 ## Alternatives considered

@@ -23,11 +23,11 @@ import duckdb
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-TRANSFORM = ROOT / "transform"
+DBT_PROJECT = ROOT / "dbt"
 BIN = Path(sys.executable).parent
 DATES = ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05"]
 
-# Expected results, worked out by hand from transform/seeds/spike_events.csv.
+# Expected results, worked out by hand from dbt/seeds/spike_events.csv.
 # They are fixed on purpose: if the seed changes, these must be updated too.
 EXPECTED_BY_DAY_AND_TIER = {
     ("2026-11-01", "starter"): Decimal("10.00"),
@@ -58,12 +58,12 @@ def run(tool: str, *args: str, data_dir: Path, check: bool = True) -> subprocess
     env = {
         **os.environ,
         "METRICS_DATA_DIR": str(data_dir),
-        "DBT_PROFILES_DIR": str(TRANSFORM),
+        "DBT_PROFILES_DIR": str(DBT_PROJECT),
         "DO_NOT_TRACK": "1",
     }
     result = subprocess.run(
         [str(BIN / tool), *args],
-        cwd=TRANSFORM,
+        cwd=DBT_PROJECT,
         env=env,
         capture_output=True,
         text=True,
@@ -89,7 +89,7 @@ def connect(data_dir: Path, read_only: bool = True) -> duckdb.DuckDBPyConnection
 def lake_revenue(data_dir: Path) -> dict[tuple[str, str], Decimal]:
     with connect(data_dir) as con:
         rows = con.sql(
-            "SELECT event_date::varchar, plan_tier, revenue_eur FROM lake.spike.spike_daily_revenue"
+            "SELECT event_date::varchar, plan_tier, revenue_eur FROM lake.core_metrics.spike_daily_revenue"
         ).fetchall()
     return {(d, t): v for d, t, v in rows}
 
@@ -102,7 +102,7 @@ def lake(tmp_path_factory) -> Path:
 
 
 def test_build_writes_table_partitioned_by_event_date(lake: Path):
-    table_dir = lake / "lake" / "spike" / "spike_daily_revenue"
+    table_dir = lake / "lake" / "core_metrics" / "spike_daily_revenue"
     partitions = sorted(p.name for p in table_dir.iterdir() if p.is_dir())
     assert partitions == [f"event_date={d}" for d in DATES]
     for partition in partitions:
@@ -137,7 +137,7 @@ def test_rebuilding_one_day_leaves_other_days_untouched(lake: Path):
     # Corrupt two days directly in the lake.
     with connect(lake, read_only=False) as con:
         con.sql(
-            "UPDATE lake.spike.spike_daily_revenue SET revenue_eur = -1 "
+            "UPDATE lake.core_metrics.spike_daily_revenue SET revenue_eur = -1 "
             "WHERE event_date IN ('2026-11-02', '2026-11-03')"
         )
 
@@ -184,7 +184,7 @@ def test_another_process_can_read_while_dbt_writes(lake: Path, tmp_path: Path):
                     con = duckdb.connect()
                     con.sql("ATTACH 'ducklake:sqlite:{lake}/catalog.sqlite' AS lake "
                             "(DATA_PATH '{lake}/lake/', READ_ONLY)")
-                    con.sql("SELECT sum(revenue_eur) FROM lake.spike.spike_daily_revenue").fetchall()
+                    con.sql("SELECT sum(revenue_eur) FROM lake.core_metrics.spike_daily_revenue").fetchall()
                     con.close()
                     ok += 1
                 except Exception as e:
