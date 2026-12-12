@@ -5,7 +5,7 @@ docs/ROADMAP.md, PR 1:
 
 1. `dbt build` writes a DuckLake table partitioned by event_date.
 2. Rebuilding one day leaves the other days untouched.
-3. MetricFlow returns the same numbers as hand-written SQL.
+3. dbt and MetricFlow return the expected numbers.
 4. Another process can read the lake while dbt writes to it.
 """
 
@@ -24,9 +24,33 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 TRANSFORM = ROOT / "transform"
-SEED = TRANSFORM / "seeds" / "spike_events.csv"
 BIN = Path(sys.executable).parent
 DATES = ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05"]
+
+# Expected results, worked out by hand from transform/seeds/spike_events.csv.
+# They are fixed on purpose: if the seed changes, these must be updated too.
+EXPECTED_BY_DAY_AND_TIER = {
+    ("2026-11-01", "starter"): Decimal("10.00"),
+    ("2026-11-01", "pro"): Decimal("98.00"),  # 49 + 49
+    ("2026-11-02", "starter"): Decimal("10.00"),
+    ("2026-11-02", "pro"): Decimal("-49.00"),
+    ("2026-11-02", "enterprise"): Decimal("499.00"),
+    ("2026-11-03", "starter"): Decimal("20.00"),  # 10 + 10
+    ("2026-11-03", "pro"): Decimal("49.00"),
+    ("2026-11-03", "enterprise"): Decimal("499.00"),
+    ("2026-11-04", "starter"): Decimal("-10.00"),
+    ("2026-11-04", "pro"): Decimal("49.00"),
+    ("2026-11-05", "starter"): Decimal("10.00"),
+    ("2026-11-05", "pro"): Decimal("49.00"),
+    ("2026-11-05", "enterprise"): Decimal("499.00"),
+}
+EXPECTED_DAILY_TOTALS = {
+    "2026-11-01": Decimal("108.00"),  # 10 + 49 + 49
+    "2026-11-02": Decimal("460.00"),  # 10 + 499 - 49
+    "2026-11-03": Decimal("568.00"),  # 10 + 10 + 49 + 499
+    "2026-11-04": Decimal("39.00"),  # 49 - 10
+    "2026-11-05": Decimal("558.00"),  # 499 + 49 + 10
+}
 
 
 def run(tool: str, *args: str, data_dir: Path, check: bool = True) -> subprocess.CompletedProcess:
@@ -70,15 +94,6 @@ def lake_revenue(data_dir: Path) -> dict[tuple[str, str], Decimal]:
     return {(d, t): v for d, t, v in rows}
 
 
-def expected_daily_totals() -> dict[str, Decimal]:
-    """Hand-written SQL over the seed file, independent of dbt and the lake."""
-    rows = duckdb.sql(
-        f"SELECT event_date::varchar, sum(amount_eur::decimal(18, 2)) "
-        f"FROM read_csv('{SEED}') GROUP BY 1"
-    ).fetchall()
-    return dict(rows)
-
-
 @pytest.fixture(scope="module")
 def lake(tmp_path_factory) -> Path:
     data_dir = tmp_path_factory.mktemp("data")
@@ -94,7 +109,11 @@ def test_build_writes_table_partitioned_by_event_date(lake: Path):
         assert list((table_dir / partition).glob("*.parquet")), f"no Parquet files in {partition}"
 
 
-def test_metricflow_matches_hand_written_sql(lake: Path, tmp_path: Path):
+def test_dbt_model_has_expected_values(lake: Path):
+    assert lake_revenue(lake) == EXPECTED_BY_DAY_AND_TIER
+
+
+def test_metricflow_returns_expected_daily_totals(lake: Path, tmp_path: Path):
     out = tmp_path / "mf.csv"
     run(
         "mf",
@@ -111,12 +130,10 @@ def test_metricflow_matches_hand_written_sql(lake: Path, tmp_path: Path):
         from_mf = {
             row["metric_time__day"][:10]: Decimal(row["spike_revenue"]) for row in csv.DictReader(f)
         }
-    assert from_mf == expected_daily_totals()
+    assert from_mf == EXPECTED_DAILY_TOTALS
 
 
 def test_rebuilding_one_day_leaves_other_days_untouched(lake: Path):
-    before = lake_revenue(lake)
-
     # Corrupt two days directly in the lake.
     with connect(lake, read_only=False) as con:
         con.sql(
@@ -138,7 +155,7 @@ def test_rebuilding_one_day_leaves_other_days_untouched(lake: Path):
     )
     after = lake_revenue(lake)
 
-    for (day, tier), value in before.items():
+    for (day, tier), value in EXPECTED_BY_DAY_AND_TIER.items():
         if day == "2026-11-03":
             assert after[(day, tier)] == value, "the rebuilt day should be restored"
         elif day == "2026-11-02":
@@ -150,7 +167,7 @@ def test_rebuilding_one_day_leaves_other_days_untouched(lake: Path):
 
     # Put the lake back for any later tests.
     run("dbt", "build", "--full-refresh", data_dir=lake)
-    assert lake_revenue(lake) == before
+    assert lake_revenue(lake) == EXPECTED_BY_DAY_AND_TIER
 
 
 def test_another_process_can_read_while_dbt_writes(lake: Path, tmp_path: Path):
