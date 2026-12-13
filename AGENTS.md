@@ -40,6 +40,14 @@ Always go through `make`; run `make` alone to list targets.
 - **Event tables are microbatch on `event_date`:** copy the `config(...)` block documented in the layer README (`incremental`, `microbatch`, `event_time='event_date'`, `batch_size='day'`, `begin=var('lake_start_date')`, `lookback=0`, `partitioned_by=['event_date']`) and set `config: event_time: event_date` in the model's YAML. Dimension tables (accounts, plans) are plain tables.
 - **Metric definitions** live in YAML next to the `core_metrics` table they describe. A new dimension must exist in that table first.
 
+## Dagster rules
+
+- dbt seeds and models become Dagster assets automatically (`packages/orchestration/definitions.py`), keyed `layer/table` and grouped by layer. Don't define dbt assets by hand.
+- Microbatch models are partitioned by day; everything else is unpartitioned. A new event model needs no Dagster change if it follows the microbatch config.
+- **Any asset that writes to the lake uses `pool="lake_writer"`** (limited to 1): the SQLite catalog allows one writer.
+- Instance settings go in `packages/orchestration/dagster.yaml`; `make` copies it to `data/dagster_home/`. Never edit the copy.
+- Until roadmap PR 3, nothing runs on its own: no sensors, schedules or automation conditions without a roadmap entry.
+
 ## Lake constraints (don't change without a decision record)
 
 - **One writer at a time.** The SQLite DuckLake catalog fails concurrent writes with `database is locked`. Keep dbt `threads: 1`; Dagster runs lake writes one at a time. Readers are fine.
@@ -59,6 +67,7 @@ Always go through `make`; run `make` alone to list targets.
 |---|---|
 | A model's `config(...)` or YAML settings | That layer's README, "Configuration" section. The microbatch section is identical in `base`, `core_metrics` and `presentation`: change all three. |
 | `dbt_project.yml`, `profiles.yml` or a macro | `dbt/README.md` |
+| Dagster definitions or `dagster.yaml` | DESIGN.md §7, `docs/STRUCTURE.md` |
 | A folder, or where something lives | `docs/STRUCTURE.md` |
 | An architectural decision | `docs/DESIGN.md` and a new or updated ADR in `docs/adr/` |
 | Scope or order of upcoming work | `docs/ROADMAP.md` |

@@ -165,6 +165,17 @@ Because the semantic models sit on a rollup, metrics can only be sliced by the r
 
 ## 7. Orchestration: Dagster
 
+Code: `packages/orchestration/definitions.py`; instance settings: `packages/orchestration/dagster.yaml` (copied to `data/dagster_home/` by `make install` / `make run`).
+
+**In place now (dbt lineage):**
+- Every dbt seed and model is a Dagster asset keyed **`[layer, table]`** (`base/spike_events`), mirroring the lake's naming, and grouped by layer, so the lineage graph shows `raw → base → core_metrics → presentation`.
+- Microbatch models share `DailyPartitionsDefinition(start_date=lake_start_date)`, read from `dbt_project.yml`. A partition run passes its window to dbt as `--event-time-start` / `--event-time-end`. Ranges use `BackfillPolicy.single_run()`: one dbt invocation for the whole range, and dbt loops the days.
+- Seeds and the time spine are unpartitioned assets, rebuilt whole.
+- dbt tests are asset checks.
+- Every lake-writing asset is in the `lake_writer` pool; `dagster.yaml` sets `concurrency.pools.default_limit: 1`, so only one write runs at a time. Telemetry is off.
+- Nothing runs on its own yet: materializations are started from the UI.
+
+**Planned (roadmap PR 3):**
 - `DailyPartitionsDefinition(start_date=<backfill start>)`, shared by every event-dated asset.
 - **Landing asset** (`generator`): partitioned, `AutomationCondition.on_cron("0 6 * * *")` (Europe/Berlin), lands the new day.
 - **Late-data sensor**: watches the landing zone (file manifest + mtimes), finds `event_date` partitions whose files changed since the last cursor and requests materialization of the matching `raw.*` partitions.
@@ -172,7 +183,7 @@ Because the semantic models sit on a rollup, metrics can only be sliced by the r
 - **dbt assets**: `@dbt_assets` over the dbt manifest with the daily partitions definition; each run passes `--event-time-start` / `--event-time-end` from `context.partition_time_window` (dbt microbatch, §5). Unpartitioned dimensions (`base.plans`, `base.accounts`) are a separate unpartitioned asset selection.
 - **Declarative automation**: dbt assets use `AutomationCondition.eager()`, so a changed upstream partition cascades through base → core_metrics → presentation for those dates only.
 - **Asset checks**: dbt tests become asset checks, including the reconciliation check.
-- **One lake writer at a time:** runs that write to DuckLake share a concurrency pool of 1 (see §5 findings); read-only work is not limited.
+- **One lake writer at a time:** runs that write to DuckLake share the `lake_writer` pool, limited to 1 (see §5 findings); read-only work is not limited. In place now.
 - Local run: `dagster dev` with the SQLite instance under `data/dagster_home/`.
 
 ## 7a. ClickHouse analysis sink (optional)

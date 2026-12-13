@@ -78,12 +78,12 @@ install-duckdb: ## Download the DuckLake and SQLite extensions for DuckDB
 	@mkdir -p $(DATA) $(DAGSTER_HOME)
 	$(UV) run --frozen python -c "import duckdb; duckdb.sql('INSTALL ducklake; INSTALL sqlite;'); print('DuckDB', duckdb.__version__, 'extensions installed')"
 
-dagster-config: ## Create data/dagster_home/dagster.yaml with telemetry off
+dagster-config: ## Copy packages/orchestration/dagster.yaml to data/dagster_home (telemetry off, one lake writer)
 	@mkdir -p $(DAGSTER_HOME)
-	@if [ ! -f $(DAGSTER_HOME)/dagster.yaml ]; then \
-		printf 'telemetry:\n  enabled: false\n' > $(DAGSTER_HOME)/dagster.yaml; \
-		echo "Created $(DAGSTER_HOME)/dagster.yaml (telemetry off)"; \
-	fi
+	@cmp -s packages/orchestration/dagster.yaml $(DAGSTER_HOME)/dagster.yaml || { \
+		cp packages/orchestration/dagster.yaml $(DAGSTER_HOME)/dagster.yaml; \
+		echo "Updated $(DAGSTER_HOME)/dagster.yaml"; \
+	}
 
 # The ClickHouse server isn't available as a Python package, so uv can't install it;
 # `clickhousectl local use` downloads it from builds.clickhouse.com. The management tool,

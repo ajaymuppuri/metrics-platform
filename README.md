@@ -87,6 +87,21 @@ A service that fails to start gets a red ✗ with the last lines of its log, and
 
 DuckDB isn't a server, so there's nothing to start: Dagster, dbt and the Metrics API open the lake directly through the DuckDB library. The Metrics API joins `make run` once it's built (roadmap PR 6). The MCP server isn't started by `make run`: Claude starts it when it needs it (PR 7).
 
+## See the lineage in Dagster
+
+`make run` starts Dagster at http://localhost:3000. Every dbt seed and model is an asset named `layer/table` and grouped by layer:
+
+```
+raw/spike_events → base/spike_events → core_metrics/spike_daily_revenue → presentation/spike_daily_revenue
+                                        core_metrics/metricflow_time_spine
+```
+
+- **Lineage** (left menu) shows the graph. Groups start collapsed: right-click one and choose **Expand all groups** to see each asset.
+- **Materialize** from the graph or an asset's page. Event tables are partitioned by day from `lake_start_date`: pick one day, a range or all of them. A range runs as one dbt invocation. `raw/spike_events` and the time spine aren't partitioned and are rebuilt whole.
+- dbt tests show up as **checks** on each asset.
+- Only one run writes to the lake at a time (the `lake_writer` pool); others queue.
+- Nothing runs on its own yet. The landing sensor and automatic refresh arrive with roadmap PR 3.
+
 ## Query the lake
 
 Every layer can be queried with plain SQL. Tables are named `layer.table`, and the lake is opened read-only, so these commands can't change anything and are safe while dbt or Dagster is running.
