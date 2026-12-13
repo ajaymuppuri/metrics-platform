@@ -59,7 +59,13 @@ Dagster arrives early (PR 3) so the refresh loop can be watched from then on: dr
 
 Folded into PR 3 and PR 4. The daily schedule (off by default) arrives with PR 3.
 
-## PR 6 — Metrics API
+## PR 6 — Metrics API ✅ (on the spike metric)
+
+**Done**
+- `packages/metrics_api/`: `service.py` (MetricFlow adapter) and `app.py` (FastAPI) with every endpoint below; `make api`.
+- Execution on its own DuckDB connection: lake attached read-only, one SELECT only, file access limited to `data/`, row cap and timeout. Structured errors.
+- `tests/test_metrics_api.py` against the spike lake; governance `meta` (owner, synonyms, …) on `spike_revenue`.
+- Not yet: starting the API from `make run`; golden query for `net_revenue` (arrives with PR 4).
 
 **Scope**
 - FastAPI: `/health`, `/metrics`, `/metrics/{name}` (with lineage), `/dimensions`, `/query/compile`, `/query/run`.

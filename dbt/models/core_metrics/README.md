@@ -86,3 +86,4 @@ MetricFlow's definitions sit next to the tables they describe.
 | `metrics[].type` | `simple` | A metric that is exactly one measure. |
 | `metrics[].type_params.measure` | `revenue_eur` | The measure behind `spike_revenue`. |
 | `metrics[].label`, `description` | text | Shown to people and to the Metrics API / Claude. |
+| `metrics[].config.meta` | `owner`, `certified`, `synonyms`, `currency`, `revenue_timing` | Governance fields (DESIGN.md §6). The Metrics API publishes them; `synonyms` let `/metrics?search=` (and Claude) find a metric by the names people use. |

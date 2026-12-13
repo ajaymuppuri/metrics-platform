@@ -27,6 +27,7 @@ CLICKHOUSE_DIR := $(DATA)/clickhouse
 export DAGSTER_HOME := $(DATA)/dagster_home
 DAGSTER_DEFS := packages/orchestration/definitions.py
 DAGSTER_PORT ?= 3000
+API_PORT ?= 8000
 # How often Dagster's sensors check for changes, in seconds (e.g. make run SENSOR_INTERVAL=1).
 SENSOR_INTERVAL ?= 5
 
@@ -43,7 +44,7 @@ export UV CLICKHOUSECTL CLICKHOUSE DAGSTER_DEFS DAGSTER_PORT SENSOR_INTERVAL
 export DO_NOT_TRACK := 1
 
 .PHONY: help install install-uv install-python install-duckdb install-clickhouse dagster-config \
-        run dagster clickhouse stop status logs ch-client dbt mf tables show sql \
+        run dagster clickhouse api stop status logs ch-client dbt mf tables show sql \
         lake drop undrop landing lake-reset reset \
         test lint format readme
 
@@ -121,6 +122,12 @@ clickhouse: ## Start the ClickHouse server in the background
 	fi
 	@cd $(CLICKHOUSE_DIR) && $(CLICKHOUSECTL) local clickhouse start
 	@echo "ClickHouse: http://localhost:8123"
+
+# The API reads dbt's semantic_manifest.json and manifest.json; parse once if they're missing.
+api: ## Run the Metrics API on http://localhost:8000 in the foreground (API_PORT=...); docs at /docs
+	@[ -f $(DBT_PROJECT)/target/semantic_manifest.json ] || (cd $(DBT_PROJECT) && $(UV) run --frozen dbt parse)
+	@echo "Metrics API: http://localhost:$(API_PORT)  (docs: /docs, Ctrl-C to stop)"
+	$(UV) run --frozen uvicorn --app-dir packages metrics_api.app:app --port $(API_PORT)
 
 stop: ## Stop everything started by make run
 	@$(SERVICES) stop

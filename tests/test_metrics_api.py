@@ -1,0 +1,219 @@
+"""Metrics API: contract tests for every endpoint on the spike lake.
+
+The lake is the starting history (examples/landing) built through every layer, the
+same as test_dbt_ducklake.py. Expected numbers are the hand-worked values from there.
+"""
+
+from __future__ import annotations
+
+import sys
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from test_dbt_ducklake import (
+    EXPECTED_BY_DAY_AND_TIER,
+    EXPECTED_DAILY_TOTALS,
+    run,
+    write_landing_and_load_raw,
+)
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "packages"))
+
+from metrics_api.app import create_app
+from metrics_api.service import MetricsService, Settings
+
+DBT_TARGET = ROOT / "dbt" / "target"
+TIER = "spike_revenue_row__plan_tier"
+
+
+@pytest.fixture(scope="module")
+def lake(tmp_path_factory) -> Path:
+    data_dir = tmp_path_factory.mktemp("data")
+    write_landing_and_load_raw(data_dir)
+    run("dbt", "build", "--full-refresh", data_dir=data_dir)
+    return data_dir
+
+
+@pytest.fixture(scope="module")
+def client(lake: Path) -> TestClient:
+    service = MetricsService(Settings(data_dir=lake, dbt_target=DBT_TARGET, max_rows=100))
+    return TestClient(create_app(service))
+
+
+def daily(rows: list[list]) -> dict[str, Decimal]:
+    """[[day, value], ...] -> {day: Decimal}; values go through str to compare exactly."""
+    return {day[:10]: Decimal(str(value)).quantize(Decimal("0.01")) for day, value in rows}
+
+
+# -- definitions -------------------------------------------------------------
+
+
+def test_health_reports_artifacts_and_lake_snapshot(client: TestClient):
+    body = client.get("/health").json()
+    assert body["status"] == "ok"
+    assert body["metrics"] == 1
+    assert body["lake"]["exists"] is True
+    assert isinstance(body["lake"]["snapshot_id"], int)
+    assert body["limits"]["max_rows"] == 100
+
+
+def test_metrics_lists_definitions_with_governance_meta(client: TestClient):
+    [metric] = client.get("/metrics").json()
+    assert metric["name"] == "spike_revenue"
+    assert metric["type"] == "simple"
+    assert metric["synonyms"] == ["SR", "spike rev"]
+    assert metric["meta"]["owner"] == "ajay"
+    assert metric["meta"]["currency"] == "EUR"
+
+
+@pytest.mark.parametrize("search", ["SR", "sr", "spike rev", "revenue", "Spike revenue"])
+def test_metrics_search_matches_names_labels_and_synonyms(client: TestClient, search: str):
+    assert [m["name"] for m in client.get("/metrics", params={"search": search}).json()] == [
+        "spike_revenue"
+    ]
+
+
+def test_metrics_search_with_no_match_is_empty(client: TestClient):
+    assert client.get("/metrics", params={"search": "churn"}).json() == []
+
+
+def test_metric_has_definition_dimensions_and_lineage_to_raw(client: TestClient):
+    body = client.get("/metrics/spike_revenue").json()
+    assert body["definition"]["measures"] == [
+        {
+            "semantic_model": "core_metrics_spike_daily_revenue",
+            "name": "revenue_eur",
+            "agg": "sum",
+            "expr": "revenue_eur",
+        }
+    ]
+    assert {d["name"] for d in body["dimensions"]} >= {"metric_time__day", TIER}
+    assert [(t["table"], t["reads"]) for t in body["lineage"]] == [
+        ("core_metrics.spike_daily_revenue", ["base.spike_events"]),
+        ("base.spike_events", ["raw.spike_events"]),
+        ("raw.spike_events", []),
+    ]
+
+
+def test_unknown_metric_is_a_structured_404_with_suggestions(client: TestClient):
+    response = client.get("/metrics/spike")
+    assert response.status_code == 404
+    error = response.json()["error"]
+    assert error["code"] == "unknown_metric"
+    assert error["suggestions"] == ["spike_revenue"]
+
+
+def test_dimensions_list_the_metrics_they_apply_to(client: TestClient):
+    dims = {d["name"]: d for d in client.get("/dimensions").json()}
+    assert dims[TIER]["type"] == "categorical"
+    assert dims[TIER]["metrics"] == ["spike_revenue"]
+    assert dims["metric_time__day"]["granularity"] == "day"
+
+
+# -- queries -----------------------------------------------------------------
+
+
+def test_compile_returns_metricflow_sql_on_the_lake(client: TestClient):
+    response = client.post(
+        "/query/compile", json={"metrics": ["spike_revenue"], "group_by": ["metric_time__day"]}
+    )
+    assert response.status_code == 200
+    sql = response.json()["sql"]
+    assert '"lake"."core_metrics"."spike_daily_revenue"' in sql
+    assert "SUM(revenue_eur)" in sql
+
+
+def test_run_daily_totals_match_the_golden_values(client: TestClient):
+    body = client.post(
+        "/query/run",
+        json={
+            "metrics": ["spike_revenue"],
+            "group_by": ["metric_time__day"],
+            "order_by": ["metric_time__day"],
+        },
+    ).json()
+    assert body["columns"] == ["metric_time__day", "spike_revenue"]
+    assert daily(body["rows"]) == EXPECTED_DAILY_TOTALS
+    assert body["truncated"] is False
+
+
+def test_run_with_filter_and_inclusive_date_range(client: TestClient):
+    body = client.post(
+        "/query/run",
+        json={
+            "metrics": ["spike_revenue"],
+            "group_by": ["metric_time__day"],
+            "where": [f"{{{{ Dimension('{TIER}') }}}} = 'pro'"],
+            "start": "2026-11-02",
+            "end": "2026-11-04",
+            "order_by": ["metric_time__day"],
+        },
+    ).json()
+    # pro on 2026-11-02, -03, -04: -49, 49, 49 (start and end are both included).
+    assert daily(body["rows"]) == {
+        day: EXPECTED_BY_DAY_AND_TIER[(day, "pro")]
+        for day in ["2026-11-02", "2026-11-03", "2026-11-04"]
+    }
+
+
+def test_run_cuts_rows_at_the_limit_and_says_so(client: TestClient):
+    body = client.post(
+        "/query/run",
+        json={"metrics": ["spike_revenue"], "group_by": ["metric_time__day"], "limit": 2},
+    ).json()
+    assert body["row_count"] == 2
+    assert body["truncated"] is True  # 5 days exist
+
+
+def test_server_row_cap_wins_over_a_larger_limit(lake: Path):
+    service = MetricsService(Settings(data_dir=lake, dbt_target=DBT_TARGET, max_rows=3))
+    body = (
+        TestClient(create_app(service))
+        .post(
+            "/query/run",
+            json={"metrics": ["spike_revenue"], "group_by": ["metric_time__day"], "limit": 50},
+        )
+        .json()
+    )
+    assert (body["row_count"], body["row_limit"], body["truncated"]) == (3, 3, True)
+
+
+def test_unknown_group_by_is_a_structured_400(client: TestClient):
+    response = client.post(
+        "/query/compile", json={"metrics": ["spike_revenue"], "group_by": ["plan_tier"]}
+    )
+    assert response.status_code == 400
+    error = response.json()["error"]
+    assert error["code"] == "invalid_query"
+    assert TIER in error["message"]  # MetricFlow suggests the right name
+
+
+def test_a_filter_cannot_add_a_second_statement(client: TestClient):
+    response = client.post(
+        "/query/run",
+        json={"metrics": ["spike_revenue"], "where": ["1=1; COPY (SELECT 1) TO '/tmp/x.csv'"]},
+    )
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "not_a_select"
+
+
+def test_a_filter_cannot_read_files_outside_the_lake(client: TestClient):
+    response = client.post(
+        "/query/run",
+        json={
+            "metrics": ["spike_revenue"],
+            "where": ["1=1 OR EXISTS (SELECT * FROM read_csv('/etc/passwd'))"],
+        },
+    )
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "execution_error"
+
+
+def test_missing_dbt_artifacts_is_a_structured_503(lake: Path, tmp_path: Path):
+    service = MetricsService(Settings(data_dir=lake, dbt_target=tmp_path))
+    response = TestClient(create_app(service)).get("/metrics")
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "dbt_artifacts_missing"

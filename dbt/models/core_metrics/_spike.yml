@@ -39,3 +39,12 @@ metrics:
     type: simple
     type_params:
       measure: revenue_eur
+    config:
+      # Governance fields (DESIGN.md §6), published by the Metrics API.
+      # Synonyms let the API and Claude find the metric by the names people use.
+      meta:
+        owner: ajay
+        certified: false
+        synonyms: ["SR", "spike rev"]
+        currency: EUR
+        revenue_timing: event_date
