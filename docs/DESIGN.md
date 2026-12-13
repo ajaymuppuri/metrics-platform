@@ -168,9 +168,10 @@ Because the semantic models sit on a rollup, metrics can only be sliced by the r
 Code: `packages/orchestration/definitions.py`; instance settings: `packages/orchestration/dagster.yaml` (copied to `data/dagster_home/` by `make install` / `make run`).
 
 **In place now (dbt lineage):**
-- Every dbt seed and model is a Dagster asset keyed **`[layer, table]`** (`base/spike_events`), mirroring the lake's naming, and grouped by layer, so the lineage graph shows `raw → base → core_metrics → presentation`.
+- `raw/spike_events` is a Python asset: each selected day is reloaded from its landing files (`raw_loader.py`). `make drop` / `make undrop` add or remove landing batches; `make lake` loads every day without Dagster.
+- Every dbt model is a Dagster asset keyed **`[layer, table]`** (`base/spike_events`), mirroring the lake's naming, and grouped by layer, so the lineage graph shows `raw → base → core_metrics → presentation`.
 - Microbatch models share `DailyPartitionsDefinition(start_date=lake_start_date)`, read from `dbt_project.yml`. A partition run passes its window to dbt as `--event-time-start` / `--event-time-end`. Ranges use `BackfillPolicy.single_run()`: one dbt invocation for the whole range, and dbt loops the days.
-- Seeds and the time spine are unpartitioned assets, rebuilt whole.
+- The time spine is an unpartitioned asset, rebuilt whole. Daily partitions run up to today (`end_offset=1`).
 - dbt tests are asset checks.
 - Every lake-writing asset is in the `lake_writer` pool; `dagster.yaml` sets `concurrency.pools.default_limit: 1`, so only one write runs at a time. Telemetry is off.
 - Nothing runs on its own yet: materializations are started from the UI.
@@ -257,8 +258,7 @@ metrics-platform/
 │   ├── metrics_api/
 │   └── mcp_server/
 ├── dbt/                      # dbt project: one folder per layer, each with a README
-│   ├── seeds/raw/            #   raw input loaded as-is (spike); later raw is loaded by Dagster
-│   ├── models/raw/           #   raw tables declared as dbt sources
+│   ├── models/raw/           #   raw declared as dbt sources; loaded from data/landing by the raw loader
 │   ├── models/base/          #   cleaned and typed
 │   ├── models/core_metrics/  #   rollups + MetricFlow semantic models and metrics (YAML)
 │   ├── models/presentation/  #   report-ready

@@ -4,7 +4,7 @@ Transforms the lake through four layers, one folder each. Every folder has a REA
 
 | Layer | Folder | Reads | Does |
 |---|---|---|---|
-| `raw` | [`seeds/raw/`](seeds/raw), [`models/raw/`](models/raw/README.md) | landing files / seeds | Data as it arrived, never transformed |
+| `raw` | [`models/raw/`](models/raw/README.md) (sources) | landing files, via the raw loader | Data as it arrived, never transformed by dbt |
 | `base` | [`models/base/`](models/base/README.md) | `raw` | Typed, cleaned, deduplicated |
 | `core_metrics` | [`models/core_metrics/`](models/core_metrics/README.md) | `base` | Daily rollups + MetricFlow metric definitions (the source of truth) |
 | `presentation` | [`models/presentation/`](models/presentation/README.md) | `core_metrics` | Report-ready tables |
@@ -21,7 +21,9 @@ make mf ARGS="query --metrics spike_revenue --group-by metric_time__day"
 make tables / make show T=base.spike_events / make sql Q="select ..."
 ```
 
-Don't `cd dbt && dbt ...` by hand: the lake's catalog stores the absolute path of its data folder, and the Makefile always passes exactly that path (`METRICS_DATA_DIR`). It also sets `DBT_PROFILES_DIR` and runs dbt from this folder, which seeds need.
+Don't `cd dbt && dbt ...` by hand: the lake's catalog stores the absolute path of its data folder, and the Makefile always passes exactly that path (`METRICS_DATA_DIR`). It also sets `DBT_PROFILES_DIR` and runs dbt from this folder.
+
+`raw` must be loaded before dbt can build anything: `make lake` does both.
 
 ## Project settings (`dbt_project.yml`)
 
@@ -36,7 +38,6 @@ Don't `cd dbt && dbt ...` by hand: the lake's catalog stores the absolute path o
 | `flags.send_anonymous_usage_stats` | `false` | Turns off dbt's usage tracking. | Nothing in the platform makes remote calls. |
 | `models: +materialized` | `table` | Default for every model. | Event models override it with `incremental` (microbatch); see the layer READMEs. |
 | `models: <layer>: +schema` | `base`, `core_metrics`, `presentation` | The folder decides the schema. | The schema is the layer. |
-| `seeds: raw: +schema` | `raw` | Seeds in `seeds/raw/` load into `raw`. | |
 
 ## Connection (`profiles.yml`)
 

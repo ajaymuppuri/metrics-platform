@@ -2,28 +2,21 @@
 
 Data exactly as it arrived: same columns and values, no cleaning. dbt never transforms data in this layer.
 
-- Today: `raw.spike_events`, loaded from `dbt/seeds/raw/`. It is deliberately messy (mixed-case plan names, amounts as text, one event sent twice) so you can see what `base` cleans up.
-- From roadmap PR 3: Dagster's loader copies each landing date into `raw.<table>` (`raw.invoice_lines`, `raw.refunds`, …). Those tables are declared here as dbt sources, so `base` models read them with `source('raw', '<table>')`.
+- `raw.spike_events` is loaded from the landing folder, `data/landing/spike_events/event_date=<day>/batch-NNNN.csv`, by `packages/orchestration/raw_loader.py` (Dagster asset `raw/spike_events`, or `make lake`). Loading a day replaces it with the rows in all of that day's files.
+- The files come from the synthetic source (`make lake`, `make drop`, `make undrop`). They're deliberately messy: mixed-case plan names, amounts written differently, events sometimes re-sent in a later batch. `base` cleans that up.
+- Values are kept as text, as delivered. `event_date` comes from the day, `_batch` is the delivery, and `_file` is the landing file each row came from.
 
 Only `base` models read from `raw`.
 
 ## Configuration
 
-Today `raw` is filled from seeds (CSV files in `dbt/seeds/raw/`). There are no dbt models here: raw is never transformed.
-
-### Folder settings (in `dbt_project.yml`)
-
-| Setting | Value | What it does |
-|---|---|---|
-| `seeds: … raw: +schema` | `raw` | Seeds in `dbt/seeds/raw/` load into the `raw` schema, e.g. `raw.spike_events`. |
-
-### Seed settings (`dbt/seeds/raw/_raw_seeds.yml`)
+`raw` tables are built by the loader, not dbt. dbt only declares them as **sources** in `_raw_sources.yml`, so `base` models read them with `source('raw', '<table>')` and lineage shows where they come from.
 
 | Setting | Value | What it does | Why |
 |---|---|---|---|
-| `event_time` | `event_date` | Tells dbt which column dates each row. | `base` microbatch models read only the batch's day from this seed. |
-| `column_types` | `event_id`, `plan_tier`, `amount_eur`: `varchar`; `event_date`: `date`; `_batch`: `integer` | Fixes each column's type instead of letting dbt guess from the CSV. | Raw keeps values as they arrived, so text stays text (`' Starter'`, `'10.0'`); casting is `base`'s job. `event_date` is a real date because microbatch compares it with timestamps, and text dates would compare wrongly. |
+| `sources[].name` | `raw` | The source name used in `source('raw', …)`. | Matches the layer. |
+| `sources[].schema` | `raw` | The schema the tables live in. | |
+| `tables[].name` | `spike_events` | One raw table. | |
+| `tables[].config.event_time` | `event_date` | Tells dbt which column dates each row. | `base` microbatch models then read only the batch's day from this table. |
 
-### From roadmap PR 3
-
-Raw tables will be loaded by Dagster, not dbt, and declared here as dbt **sources** (`_raw_sources.yml`), with `event_time` set on each source table for the same reason as above.
+The raw table itself is created by the loader with `PARTITIONED BY (event_date)`, so each day is its own folder like every other layer.

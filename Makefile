@@ -41,7 +41,8 @@ export UV CLICKHOUSECTL CLICKHOUSE DAGSTER_DEFS DAGSTER_PORT
 export DO_NOT_TRACK := 1
 
 .PHONY: help install install-uv install-python install-duckdb install-clickhouse dagster-config \
-        run dagster clickhouse stop status logs ch-client dbt mf tables show sql lake-reset reset \
+        run dagster clickhouse stop status logs ch-client dbt mf tables show sql \
+        lake drop undrop landing lake-reset reset \
         test lint format readme
 
 help: ## Show this help
@@ -163,6 +164,25 @@ define require_stopped
 		exit 1; \
 	fi
 endef
+
+# Synthetic source data: batches of files in data/landing/ (packages/generator/landing.py).
+GENERATOR := packages/generator/landing.py
+
+lake: ## Build the lake: starting history into data/landing (if empty), load raw, build every layer
+	$(require_stopped)
+	@mkdir -p $(DATA)
+	@$(UV) run --frozen python $(GENERATOR) init
+	@$(UV) run --frozen python packages/orchestration/raw_loader.py load-all
+	cd $(DBT_PROJECT) && $(UV) run --frozen dbt build --full-refresh
+
+drop: ## Drop the next batch into data/landing (DATE=YYYY-MM-DD, DAYS=n, LATE=n)
+	@$(UV) run --frozen python $(GENERATOR) drop $(if $(DATE),--date $(DATE)) $(if $(DAYS),--days $(DAYS)) $(if $(LATE),--late $(LATE))
+
+undrop: ## Delete the last batch from data/landing
+	@$(UV) run --frozen python $(GENERATOR) undrop
+
+landing: ## List the files in data/landing by day
+	@$(UV) run --frozen python $(GENERATOR) status
 
 lake-reset: ## Delete the lake: landing files, DuckLake tables and catalog
 	$(require_stopped)

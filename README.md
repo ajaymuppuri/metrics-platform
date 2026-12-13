@@ -92,15 +92,15 @@ DuckDB isn't a server, so there's nothing to start: Dagster, dbt and the Metrics
 `make run` starts Dagster at http://localhost:3000. Every dbt seed and model is an asset named `layer/table` and grouped by layer:
 
 ```
-raw/spike_events → base/spike_events → core_metrics/spike_daily_revenue → presentation/spike_daily_revenue
+landing files → raw/spike_events → base/spike_events → core_metrics/spike_daily_revenue → presentation/spike_daily_revenue
                                         core_metrics/metricflow_time_spine
 ```
 
 - **Lineage** (left menu) shows the graph. Groups start collapsed: right-click one and choose **Expand all groups** to see each asset.
-- **Materialize** from the graph or an asset's page. Event tables are partitioned by day from `lake_start_date`: pick one day, a range or all of them. A range runs as one dbt invocation. `raw/spike_events` and the time spine aren't partitioned and are rebuilt whole.
+- **Materialize** from the graph or an asset's page. Event tables are partitioned by day from `lake_start_date`: pick one day, a range or all of them. A range runs as one dbt invocation. `raw/spike_events` reloads each selected day from its landing files; the time spine isn't partitioned and is rebuilt whole.
 - dbt tests show up as **checks** on each asset.
 - Only one run writes to the lake at a time (the `lake_writer` pool); others queue.
-- Nothing runs on its own yet. The landing sensor and automatic refresh arrive with roadmap PR 3.
+- Nothing runs on its own yet. The landing sensor and automatic refresh come next.
 
 ## Query the lake
 
@@ -115,7 +115,7 @@ make sql Q="select * from presentation.spike_daily_revenue"
 make mf ARGS="query --metrics spike_revenue --group-by metric_time__day"   # metrics
 ```
 
-Build the lake first with `make dbt`.
+Build the lake first with `make lake`. After `make drop` or `make undrop`, run `make lake` again (or materialize those days in Dagster) to refresh it.
 
 ## Where the data lives
 
@@ -149,6 +149,10 @@ Telemetry is off for both Dagster (`data/dagster_home/dagster.yaml`) and `clickh
 | `make readme` | Regenerate the package table from `uv.lock` |
 | `make dbt` | Run dbt against the lake (`make dbt ARGS="build --select core_metrics_spike_daily_revenue"`; default `build`) |
 | `make mf` | Run MetricFlow (`make mf ARGS="query --metrics spike_revenue --group-by metric_time__day"`) |
+| `make lake` | Build the lake: starting history into `data/landing/` (if empty), load `raw`, build every layer |
+| `make drop` | Drop the next batch of synthetic files: a new day plus late rows (`DATE=`, `DAYS=`, `LATE=0`) |
+| `make undrop` | Delete the last batch |
+| `make landing` | List the landing files by day |
 | `make tables` | List every table in each layer, with row counts |
 | `make show T=base.spike_events` | Preview a table (`LIMIT=50` for more rows) |
 | `make sql Q="select …"` | Run SQL against the lake; tables are `layer.table` |
