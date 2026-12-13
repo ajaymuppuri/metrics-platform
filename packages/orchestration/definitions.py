@@ -13,8 +13,9 @@
 - Every lake write uses the "lake_writer" pool, limited to 1 in dagster.yaml:
   the SQLite DuckLake catalog allows one writer at a time (DESIGN.md §5).
 - landing_sensor (on by default, every SENSOR_INTERVAL seconds) reloads raw/spike_events
-  for every day whose landing files were added, changed or deleted. Downstream tables are
-  still materialized by hand; automatic refresh comes next.
+  for every day whose landing files were added, changed or deleted.
+- automation (on by default, same interval): when a day of an upstream table changes,
+  the same day of base, core_metrics and presentation is rebuilt, layer by layer.
 """
 
 # No `from __future__ import annotations`: Dagster inspects the `context` type hint at load time.
@@ -31,6 +32,9 @@ import yaml
 from dagster import (
     AssetExecutionContext,
     AssetKey,
+    AssetSelection,
+    AutomationCondition,
+    AutomationConditionSensorDefinition,
     BackfillPolicy,
     DailyPartitionsDefinition,
     DefaultSensorStatus,
@@ -71,6 +75,15 @@ daily_partitions = DailyPartitionsDefinition(start_date=LAKE_START_DATE, end_off
 # Microbatch models are the partitioned ones; everything else (the time spine) is rebuilt whole.
 PARTITIONED = "config.incremental_strategy:microbatch"
 
+# Dagster's eager() only acts on the latest partition (today). Late rows land in earlier days,
+# so drop that limit: any day whose upstream day was updated is rebuilt, once its upstream
+# days exist and nothing upstream is still running.
+REFRESH_CHANGED_DAYS = (
+    AutomationCondition.eager()
+    .without(AutomationCondition.in_latest_time_window())
+    .with_label("eager_any_day")
+)
+
 dbt_project = DbtProject(project_dir=DBT_DIR, profiles_dir=DBT_DIR)
 
 
@@ -103,6 +116,14 @@ class LayerTranslator(DagsterDbtTranslator):
 
     def get_group_name(self, dbt_resource_props: Mapping[str, Any]) -> str | None:
         return dbt_resource_props.get("schema") or super().get_group_name(dbt_resource_props)
+
+    def get_automation_condition(
+        self, dbt_resource_props: Mapping[str, Any]
+    ) -> AutomationCondition | None:
+        """Daily tables rebuild a day as soon as an upstream table changes for that day."""
+        if dbt_resource_props.get("config", {}).get("incremental_strategy") == "microbatch":
+            return REFRESH_CHANGED_DAYS
+        return None
 
 
 translator = LayerTranslator()
@@ -184,6 +205,17 @@ def landing_sensor(context: SensorEvaluationContext) -> SensorResult:
     )
 
 
+# Evaluates the automation conditions on the daily dbt tables. Dagster's built-in sensor for
+# this starts stopped, so define one that's on by default and uses the same interval.
+automation_sensor = AutomationConditionSensorDefinition(
+    "automation",
+    target=AssetSelection.all(),
+    default_status=DefaultSensorStatus.RUNNING,
+    minimum_interval_seconds=SENSOR_INTERVAL,
+    description="Rebuilds a day in base, core_metrics and presentation when its upstream day changes.",
+)
+
+
 @dbt_assets(
     manifest=dbt_project.manifest_path,
     select=PARTITIONED,
@@ -220,6 +252,6 @@ def dbt_whole_tables(context: AssetExecutionContext, dbt: DbtCliResource):
 
 defs = Definitions(
     assets=[raw_spike_events, dbt_daily_tables, dbt_whole_tables],
-    sensors=[landing_sensor],
+    sensors=[landing_sensor, automation_sensor],
     resources={"dbt": DbtCliResource(project_dir=dbt_project, profiles_dir=DBT_DIR)},
 )
