@@ -11,6 +11,9 @@ The AI layer must answer questions like "what is my daily NR revenue?" by lookin
 - Claude maps the question to a structured metric request; MetricFlow generates the SQL; execution is read-only with a row limit.
 - No free-form SQL tool.
 
+## Update (PR 7)
+The MCP server calls the Metrics API's service module in-process instead of the API over HTTP. It shares every rule (MetricFlow-only SQL, read-only lake, limits) and removes the need for the API to be running when Claude starts the server.
+
 ## Alternatives considered
 - A bundled local LLM (Ollama etc.): more moving parts and weaker reasoning on a laptop.
 - Letting the LLM write SQL from definitions: flexible, but ungoverned and harder to trust.

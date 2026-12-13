@@ -1,0 +1,141 @@
+"""MCP server: the tools Claude calls, through the MCP SDK client.
+
+Most tests connect to the server in-process; one launches it over stdio the way Claude
+does, which also proves nothing but the protocol is written to stdout.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import anyio
+import pytest
+from mcp import Client, StdioServerParameters
+from test_dbt_ducklake import EXPECTED_DAILY_TOTALS, run, write_landing_and_load_raw
+
+ROOT = Path(__file__).resolve().parent.parent
+SERVER = ROOT / "packages" / "mcp_server" / "server.py"
+sys.path.insert(0, str(SERVER.parent))
+sys.path.insert(0, str(ROOT / "packages"))
+
+from metrics_api.service import MetricsService, Settings
+from server import create_server
+
+TOOLS = {"list_metrics", "describe_metric", "compile_metric_query", "run_metric_query"}
+
+
+@pytest.fixture(scope="module")
+def lake(tmp_path_factory) -> Path:
+    data_dir = tmp_path_factory.mktemp("data")
+    write_landing_and_load_raw(data_dir)
+    run("dbt", "build", "--full-refresh", data_dir=data_dir)
+    return data_dir
+
+
+@pytest.fixture(scope="module")
+def server(lake: Path):
+    return create_server(
+        MetricsService(Settings(data_dir=lake, dbt_target=ROOT / "dbt" / "target"))
+    )
+
+
+def call(server, tool: str, **arguments: Any):
+    async def go():
+        async with Client(server) as client:
+            return await client.call_tool(tool, arguments)
+
+    return anyio.run(go)
+
+
+def error_of(result) -> dict[str, Any]:
+    assert result.is_error
+    text = result.content[0].text
+    return json.loads(text[text.index("{") :])["error"]
+
+
+def test_server_offers_the_four_read_only_tools(server):
+    async def go():
+        async with Client(server) as client:
+            return (await client.list_tools()).tools
+
+    tools = anyio.run(go)
+    assert {t.name for t in tools} == TOOLS
+    assert all(t.annotations.read_only_hint for t in tools)
+
+
+def test_list_metrics_resolves_a_synonym(server):
+    result = call(server, "list_metrics", search="SR")
+    assert not result.is_error
+    assert [m["name"] for m in result.structured_content["metrics"]] == ["spike_revenue"]
+
+
+def test_list_metrics_says_when_no_metric_matches(server):
+    content = call(server, "list_metrics", search="NR").structured_content
+    assert content["metrics"] == []
+    assert content["message"].startswith("No matching metric")
+    assert content["available"] == ["spike_revenue"]
+
+
+def test_describe_metric_includes_lineage(server):
+    content = call(server, "describe_metric", name="spike_revenue").structured_content
+    assert [t["table"] for t in content["lineage"]] == [
+        "core_metrics.spike_daily_revenue",
+        "base.spike_events",
+        "raw.spike_events",
+    ]
+
+
+def test_unknown_metric_is_a_structured_tool_error(server):
+    error = error_of(call(server, "describe_metric", name="net_revenue"))
+    assert error["code"] == "unknown_metric"
+    assert error["available"] == ["spike_revenue"]
+
+
+def test_compile_returns_sql_without_running(server):
+    content = call(
+        server, "compile_metric_query", metrics=["spike_revenue"], group_by=["metric_time__day"]
+    ).structured_content
+    assert '"lake"."core_metrics"."spike_daily_revenue"' in content["sql"]
+
+
+def test_run_returns_the_golden_daily_totals_and_the_sql(server):
+    content = call(
+        server,
+        "run_metric_query",
+        metrics=["spike_revenue"],
+        group_by=["metric_time__day"],
+        order_by=["metric_time__day"],
+    ).structured_content
+    assert {
+        day[:10]: Decimal(str(value)).quantize(Decimal("0.01")) for day, value in content["rows"]
+    } == EXPECTED_DAILY_TOTALS
+    assert content["sql"].lstrip().startswith(("--", "SELECT"))
+
+
+def test_bad_date_is_a_structured_tool_error(server):
+    error = error_of(call(server, "run_metric_query", metrics=["spike_revenue"], start="11/02"))
+    assert error["code"] == "invalid_date"
+
+
+def test_server_runs_over_stdio_like_claude_starts_it(lake: Path):
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=[str(SERVER)],
+        env={**os.environ, "METRICS_DATA_DIR": str(lake)},
+    )
+
+    async def go():
+        async with Client(params) as client:
+            return await client.call_tool(
+                "run_metric_query",
+                {"metrics": ["spike_revenue"], "start": "2026-11-01", "end": "2026-11-01"},
+            )
+
+    result = anyio.run(go)
+    assert not result.is_error
+    assert result.structured_content["rows"] == [[108.0]]  # 10 + 49 + 49 on 2026-11-01
