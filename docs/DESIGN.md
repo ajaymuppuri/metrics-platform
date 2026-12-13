@@ -275,6 +275,7 @@ metrics-platform/
 | `make lint` / `make format` | Check / fix formatting and lint rules |
 | `make readme` | Regenerate the README package table from `uv.lock` |
 | `make dbt` / `make mf` | Run dbt / MetricFlow from `dbt/` against the lake; `ARGS="..."` passes arguments |
+| `make tables` / `make show T=` / `make sql Q=` | Read-only SQL on every layer with `layer.table` names (`scripts/lake.py`) |
 | `make lake-reset` | Delete landing files, DuckLake tables and catalog; refuses while services run |
 | `make reset` | `lake-reset` plus Dagster history, logs and dbt build files |
 | `make backfill` | (PR 5) Generate N days and materialize all partitions |

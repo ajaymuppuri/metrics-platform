@@ -85,6 +85,21 @@ A service that fails to start gets a red ✗ with the last lines of its log, and
 
 DuckDB isn't a server, so there's nothing to start: Dagster, dbt and the Metrics API open the lake directly through the DuckDB library. The Metrics API joins `make run` once it's built (roadmap PR 6). The MCP server isn't started by `make run`: Claude starts it when it needs it (PR 7).
 
+## Query the lake
+
+Every layer can be queried with plain SQL. Tables are named `layer.table`, and the lake is opened read-only, so these commands can't change anything and are safe while dbt or Dagster is running.
+
+```bash
+make tables                                                  # what's in each layer
+make show T=raw.spike_events                                 # as it arrived
+make show T=base.spike_events                                # cleaned and typed
+make sql Q="select * from core_metrics.spike_daily_revenue where plan_tier = 'pro'"
+make sql Q="select * from presentation.spike_daily_revenue"
+make mf ARGS="query --metrics spike_revenue --group-by metric_time__day"   # metrics
+```
+
+Build the lake first with `make dbt`.
+
 ## Where the data lives
 
 Everything the platform creates is in `data/` inside the repo, ignored by git:
@@ -117,6 +132,9 @@ Telemetry is off for both Dagster (`data/dagster_home/dagster.yaml`) and `clickh
 | `make readme` | Regenerate the package table from `uv.lock` |
 | `make dbt` | Run dbt against the lake (`make dbt ARGS="build --select core_metrics_spike_daily_revenue"`; default `build`) |
 | `make mf` | Run MetricFlow (`make mf ARGS="query --metrics spike_revenue --group-by metric_time__day"`) |
+| `make tables` | List every table in each layer, with row counts |
+| `make show T=base.spike_events` | Preview a table (`LIMIT=50` for more rows) |
+| `make sql Q="select …"` | Run SQL against the lake; tables are `layer.table` |
 | `make lake-reset` | Delete the lake (landing files, DuckLake tables, catalog); refuses while services are running |
 | `make reset` | `lake-reset`, plus Dagster history, logs and dbt build files: back to just-installed |
 

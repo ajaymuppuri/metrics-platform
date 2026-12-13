@@ -285,3 +285,39 @@ def test_another_process_can_read_while_dbt_writes(lake: Path, tmp_path: Path):
 def test_metricflow_validates_semantic_layer_against_the_lake(lake: Path):
     result = run("mf", "validate-configs", data_dir=lake)
     assert "ERRORS: 0" in result.stdout + result.stderr
+
+
+def test_lake_commands_query_every_layer_read_only(lake: Path):
+    """`make tables` / `make sql` (scripts/lake.py) see every layer and can't write."""
+    script = [sys.executable, str(ROOT / "scripts" / "lake.py")]
+    env = {**os.environ, "METRICS_DATA_DIR": str(lake)}
+
+    listing = subprocess.run(
+        [*script, "tables"], env=env, capture_output=True, text=True, check=True
+    )
+    for table in [
+        "raw.spike_events",
+        "base.spike_events",
+        "core_metrics.spike_daily_revenue",
+        "presentation.spike_daily_revenue",
+    ]:
+        assert table in listing.stdout
+
+    query = subprocess.run(
+        [*script, "sql", "select sum(total_eur) as total from presentation.spike_daily_revenue"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "1733.00" in query.stdout  # 108 + 460 + 568 + 39 + 558
+
+    write = subprocess.run(
+        [*script, "sql", "delete from raw.spike_events"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert write.returncode != 0
+    assert "read-only" in write.stderr
