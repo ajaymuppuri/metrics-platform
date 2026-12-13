@@ -47,8 +47,8 @@ TIER_SPELLINGS = {
 PRICES = {"starter": 10, "pro": 49, "enterprise": 499}
 BATCH_FILE = re.compile(r"batch-(\d+)\.csv$")
 REFRESH_HINT = (
-    "Refresh the lake: make lake, or in Dagster materialize raw/spike_events and the daily\n"
-    "tables for those days (http://localhost:3000)."
+    "With `make run`, Dagster reloads those days into raw/spike_events within seconds.\n"
+    "Then materialize the daily tables for those days (http://localhost:3000), or run make lake."
 )
 
 
@@ -88,10 +88,14 @@ def write_batch(batch: int, rows: list[dict[str, str]]) -> list[tuple[date, int,
         if path.exists():
             sys.exit(f"{path} already exists; refusing to overwrite a delivered batch")
         path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("w", newline="") as f:
+        # Write under a temporary name, then rename: the landing sensor only reads
+        # batch-*.csv, so it never sees a half-written file.
+        tmp = path.with_name(f".{path.name}.tmp")
+        with tmp.open("w", newline="") as f:
             writer = csv.DictWriter(f, fieldnames=COLUMNS)
             writer.writeheader()
             writer.writerows(day_rows)
+        os.replace(tmp, path)
         written.append((day, len(day_rows), path))
     return written
 

@@ -30,7 +30,7 @@ metrics-platform/
 │   ├── generator/
 │   │   └── landing.py        Synthetic source: make lake / drop / undrop / landing
 │   └── orchestration/        Dagster
-│       ├── definitions.py    raw asset + dbt models as assets (layer/table), daily partitions, lake_writer pool
+│       ├── definitions.py    raw asset + dbt models as assets (layer/table), daily partitions, landing sensor, lake_writer pool
 │       ├── raw_loader.py     Loads a day of landing files into raw (Dagster asset and make lake)
 │       └── dagster.yaml      Instance settings, copied to data/dagster_home/ (telemetry off, one lake writer)
 │
@@ -94,7 +94,7 @@ Don't create these early or somewhere else; they belong to the roadmap PR shown.
 | Path | Roadmap PR |
 |---|---|
 | SaaS tables in `packages/generator/` (accounts, plans, invoices, refunds, credits) | PR 2: synthetic SaaS data |
-| Landing sensor, automation, schedule (in `packages/orchestration/`) | Next PRs: landing sensor, then automatic refresh |
+| Automation for the daily dbt tables; raw assets for every declared source table (in `packages/orchestration/`) | Next PRs: automatic refresh, then generic raw tables |
 | `core_metrics.daily_revenue`, `presentation.daily_revenue` | PR 4: core metrics and presentation |
 | `packages/metrics_api/` | PR 6: Metrics API |
 | `packages/mcp_server/`, `docs/claude-setup.md` | PR 7: MCP server |
