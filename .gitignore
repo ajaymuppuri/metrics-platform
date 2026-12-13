@@ -224,3 +224,9 @@ __marimo__/
 
 # Local lake, landing zone, Dagster and ClickHouse state
 data/
+
+# dbt
+dbt/target/
+dbt/dbt_packages/
+dbt/logs/
+logs/

@@ -9,8 +9,8 @@ When a base partition changes (a new day or late refunds for an older day), exac
 - One `DailyPartitionsDefinition` shared by all event-dated assets.
 - The landing asset runs on a daily cron (Europe/Berlin).
 - A sensor detects landing partitions whose files changed and requests materialization of those raw partitions.
-- dbt models are Dagster assets (`@dbt_assets`); each run passes the partition window as `min_date`/`max_date` vars.
-- dbt assets use `AutomationCondition.eager()` so changes cascade base → agg → presentation for the affected dates only.
+- dbt models are Dagster assets (`@dbt_assets`); each run passes the partition window as `--event-time-start` / `--event-time-end` to dbt microbatch models.
+- dbt assets use `AutomationCondition.eager()` so changes cascade base → core_metrics → presentation for the affected dates only.
 - dbt tests surface as asset checks.
 
 ## Alternatives considered
@@ -19,4 +19,5 @@ When a base partition changes (a new day or late refunds for an older day), exac
 
 ## Consequences
 - Rebuilds are minimal and auditable per partition.
-- Requires the dbt partition contract: every partitioned model rewrites exactly the `[min_date, max_date)` range.
+- Requires the dbt partition contract: every partitioned model is a dbt microbatch model that rewrites exactly the days in the window.
+- The SQLite DuckLake catalog allows one writer at a time (found in the PR 1 spike), so lake-writing runs share a concurrency pool of 1.
