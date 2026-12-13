@@ -291,7 +291,7 @@ metrics-platform/
 | Command | Does |
 |---|---|
 | `make install` | Install uv if missing, `uv sync --frozen`, DuckDB extensions (ducklake, sqlite), `clickhousectl` + ClickHouse server; `CLICKHOUSE=0` skips ClickHouse |
-| `make run` | Start ClickHouse and `dagster dev` in the background (plus the Metrics API from PR 6), wait for each to answer, print a ✓ / ✗ summary with links; Ctrl-C stops everything |
+| `make run` | Start ClickHouse and `dagster dev` in the background (and the Metrics API), wait for each to answer, print a ✓ / ✗ summary with links; Ctrl-C stops everything |
 | `make stop` / `make status` / `make logs` | Stop services / print the ✓ / ✗ summary / follow `data/logs/` |
 | `make ch-client` | ClickHouse SQL shell |
 | `make test` | ruff, README package table check, pytest; later dbt build + tests on a tiny seeded lake, `mf validate-configs`, golden queries |
@@ -306,7 +306,7 @@ metrics-platform/
 | `make mcp` | (PR 7) Run the MCP server on stdio |
 | `make demo` | (PR 8) End-to-end: backfill, then answer "daily NR revenue" through the API |
 
-DuckDB is embedded, so `make run` has nothing to start for it; the summary checks that DuckDB and its extensions load. `DAGSTER_HOME` is `data/dagster_home`, so run history survives restarts. Start, stop and health checks live in `scripts/services.sh`. Telemetry is off: `dagster.yaml` for Dagster, `DO_NOT_TRACK=1` for `clickhousectl`.
+DuckDB is embedded, so `make run` has nothing to start for it; the summary checks that DuckDB and its extensions load. `DAGSTER_HOME` is `data/dagster_home`, so run history survives restarts. Start, stop and health checks live in `scripts/services.sh`; the Metrics API (`uvicorn`, port `API_PORT`, default 8000) runs in its own process group like Dagster, is healthy when `/health` answers, and logs to `data/logs/api.log`. Telemetry is off: `dagster.yaml` for Dagster, `DO_NOT_TRACK=1` for `clickhousectl`.
 
 ## 12. Technology stack
 

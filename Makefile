@@ -39,7 +39,7 @@ ARGS ?=
 
 # Passed to scripts/services.sh, which starts, stops and checks the services.
 SERVICES := scripts/services.sh
-export UV CLICKHOUSECTL CLICKHOUSE DAGSTER_DEFS DAGSTER_PORT SENSOR_INTERVAL
+export UV CLICKHOUSECTL CLICKHOUSE DAGSTER_DEFS DAGSTER_PORT API_PORT SENSOR_INTERVAL
 # Keep everything local: opt clickhousectl out of telemetry (Dagster's is off in dagster.yaml).
 export DO_NOT_TRACK := 1
 
@@ -108,7 +108,7 @@ install-clickhouse: ## Install clickhousectl and the ClickHouse server
 # Run
 # ---------------------------------------------------------------------------
 
-run: dagster-config ## Start everything and print a ✓ / ✗ summary; Ctrl-C stops it all
+run: dagster-config ## Start ClickHouse, Dagster and the Metrics API; print a ✓ / ✗ summary; Ctrl-C stops it all
 	@$(SERVICES) run
 
 dagster: dagster-config ## Start only Dagster, in the foreground with its logs (for debugging)
@@ -124,7 +124,7 @@ clickhouse: ## Start the ClickHouse server in the background
 	@echo "ClickHouse: http://localhost:8123"
 
 # The API reads dbt's semantic_manifest.json and manifest.json; parse once if they're missing.
-api: ## Run the Metrics API on http://localhost:8000 in the foreground (API_PORT=...); docs at /docs
+api: ## Run only the Metrics API, in the foreground (API_PORT=...); make run starts it too
 	@[ -f $(DBT_PROJECT)/target/semantic_manifest.json ] || (cd $(DBT_PROJECT) && $(UV) run --frozen dbt parse)
 	@echo "Metrics API: http://localhost:$(API_PORT)  (docs: /docs, Ctrl-C to stop)"
 	$(UV) run --frozen uvicorn --app-dir packages metrics_api.app:app --port $(API_PORT)
@@ -154,8 +154,8 @@ status: ## Print the ✓ / ✗ summary for what's running
 	@$(SERVICES) status
 
 logs: ## Follow the service logs
-	@mkdir -p $(DATA)/logs && touch $(DATA)/logs/{dagster,clickhouse}.log
-	tail -n 20 -f $(DATA)/logs/dagster.log $(DATA)/logs/clickhouse.log
+	@mkdir -p $(DATA)/logs && touch $(DATA)/logs/{dagster,clickhouse,api}.log
+	tail -n 20 -f $(DATA)/logs/dagster.log $(DATA)/logs/clickhouse.log $(DATA)/logs/api.log
 
 ch-client: ## Open a ClickHouse SQL shell
 	@cd $(CLICKHOUSE_DIR) && $(CLICKHOUSECTL) local client

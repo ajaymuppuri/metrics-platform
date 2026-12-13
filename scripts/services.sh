@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Start, stop and check the local services, ending with a ✓ / ✗ summary.
 #
-#   scripts/services.sh run       start ClickHouse and Dagster, print the summary, wait for Ctrl-C
+#   scripts/services.sh run       start ClickHouse, Dagster and the Metrics API, print the summary, wait for Ctrl-C
 #   scripts/services.sh status    print the summary for whatever is running now
 #   scripts/services.sh stop      stop everything started by `run`
 #   scripts/services.sh installed print the summary of what `make install` installed
@@ -22,6 +22,8 @@ CLICKHOUSE_HTTP_PORT="${CLICKHOUSE_HTTP_PORT:-8123}"
 DAGSTER_DEFS="${DAGSTER_DEFS:-packages/orchestration/definitions.py}"
 DAGSTER_PORT="${DAGSTER_PORT:-3000}"
 DAGSTER_PID_FILE="$LOGS/dagster.pid"
+API_PORT="${API_PORT:-8000}"
+API_PID_FILE="$LOGS/api.pid"
 export DAGSTER_HOME="${DAGSTER_HOME:-$DATA/dagster_home}"
 export DO_NOT_TRACK=1   # opt clickhousectl out of telemetry
 cd "$ROOT"
@@ -47,6 +49,8 @@ show_log() {
 clickhouse_up() { curl -fs --max-time 2 "http://localhost:$CLICKHOUSE_HTTP_PORT/ping" >/dev/null 2>&1; }
 dagster_up()    { curl -fs --max-time 2 "http://localhost:$DAGSTER_PORT/server_info" >/dev/null 2>&1; }
 dagster_pid()   { [[ -f "$DAGSTER_PID_FILE" ]] && cat "$DAGSTER_PID_FILE"; }
+api_up()        { curl -fs --max-time 2 "http://localhost:$API_PORT/health" >/dev/null 2>&1; }
+api_pid()       { [[ -f "$API_PID_FILE" ]] && cat "$API_PID_FILE"; }
 
 # wait_for <check> <seconds> [pid]: poll until the check passes; stop early if pid dies.
 wait_for() {
@@ -90,11 +94,21 @@ dagster_line() {
   fi
 }
 
+api_line() {
+  if api_up; then
+    ok "Metrics API" "http://localhost:$API_PORT   (docs: /docs)"
+  else
+    fail "Metrics API" "not responding on port $API_PORT"
+    show_log "$LOGS/api.log"
+  fi
+}
+
 summary() {
   heading "Services"
   duckdb_line
   clickhouse_line
   dagster_line
+  api_line
 }
 
 start_clickhouse() {
@@ -144,9 +158,42 @@ stop_dagster() {
   rm -f "$DAGSTER_PID_FILE"
 }
 
+# The API reads dbt/target/{semantic_manifest,manifest}.json; parse once if they're missing.
+# It opens the lake read-only, so it can run while Dagster writes (and before the lake exists:
+# /health then reports "degraded" and queries return lake_missing).
+start_api() {
+  if api_up; then
+    echo "Metrics API is already running on port $API_PORT."
+    return 0
+  fi
+  echo "Starting the Metrics API..."
+  if [[ ! -f "$ROOT/dbt/target/semantic_manifest.json" ]]; then
+    (cd "$ROOT/dbt" && "$UV" run --frozen dbt parse) > "$LOGS/api.log" 2>&1 || return 0
+  fi
+  set -m
+  "$ROOT/.venv/bin/uvicorn" --app-dir packages metrics_api.app:app --port "$API_PORT" \
+    >> "$LOGS/api.log" 2>&1 &
+  local pid=$!
+  set +m
+  echo "$pid" > "$API_PID_FILE"
+  wait_for api_up 30 "$pid"
+}
+
+stop_api() {
+  local pid
+  pid=$(api_pid) || return 0
+  if kill -0 "$pid" 2>/dev/null; then
+    kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null
+    for _ in {1..20}; do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+    kill -KILL -- "-$pid" 2>/dev/null || true
+  fi
+  rm -f "$API_PID_FILE"
+}
+
 stop_all() {
   echo ""
   echo "Stopping..."
+  stop_api
   stop_dagster
   stop_clickhouse
   echo "Stopped."
@@ -159,6 +206,7 @@ cmd_run() {
 
   start_clickhouse
   start_dagster
+  start_api
   summary
 
   if [[ $FAILED -ne 0 ]]; then
@@ -167,11 +215,17 @@ cmd_run() {
   fi
 
   printf "\n  Logs: make logs        Stop: Ctrl-C\n"
-  local pid
+  local pid api
   pid=$(dagster_pid)
-  while kill -0 "$pid" 2>/dev/null; do sleep 1; done
-  printf "\n%sDagster exited unexpectedly.%s\n" "$RED" "$RESET"
-  show_log "$LOGS/dagster.log"
+  api=$(api_pid)
+  while kill -0 "$pid" 2>/dev/null && kill -0 "$api" 2>/dev/null; do sleep 1; done
+  if kill -0 "$pid" 2>/dev/null; then
+    printf "\n%sThe Metrics API exited unexpectedly.%s\n" "$RED" "$RESET"
+    show_log "$LOGS/api.log"
+  else
+    printf "\n%sDagster exited unexpectedly.%s\n" "$RED" "$RESET"
+    show_log "$LOGS/dagster.log"
+  fi
   exit 1
 }
 
@@ -228,6 +282,6 @@ case "${1:-}" in
   status) cmd_status ;;
   stop) cmd_stop ;;
   installed) cmd_installed ;;
-  running) clickhouse_up || dagster_up ;;
+  running) clickhouse_up || dagster_up || api_up ;;
   *) echo "usage: $0 run|status|stop|installed|running" >&2; exit 2 ;;
 esac
