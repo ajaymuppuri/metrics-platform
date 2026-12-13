@@ -30,12 +30,12 @@ Dagster arrives early (PR 3) so the refresh loop can be watched from then on: dr
 
 ## PR 3 — Dagster, raw loading and the dbt base layer
 
+**Done early** (Dagster lineage PR, on the spike data): dbt seeds and models as Dagster assets keyed `layer/table` and grouped by layer; daily partitions from `lake_start_date` with single-run backfills; dbt tests as asset checks; the `lake_writer` pool limited to 1; telemetry off. Materialized from the UI.
+
 **Scope**
-- Shared daily partitions from `lake_start_date`.
 - Raw ingestion assets: load one landing date into DuckLake `raw.*`, replacing that date (all files currently there).
 - Landing sensor (on by default, every 30 s): new, changed or deleted files → materialize the matching raw partitions.
-- dbt `base.*` microbatch models as `@dbt_assets`, partitioned, `AutomationCondition.eager()`, dbt tests as asset checks.
-- Lake writes share a concurrency pool of 1.
+- dbt `base.*` models from generated data (replacing the spike), with `AutomationCondition.eager()` on the dbt assets.
 - `make lake` (generate + materialize everything), `make lake-rebuild`; `make run` loads the real definitions. Spike model removed.
 
 **Acceptance**

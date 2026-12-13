@@ -26,7 +26,9 @@ metrics-platform/
 │       └── presentation/     `presentation`: report-ready tables; reads core_metrics
 │
 ├── packages/                 Python code, one folder per component
-│   └── orchestration/        Dagster definitions (placeholder until roadmap PR 3)
+│   └── orchestration/        Dagster
+│       ├── definitions.py    dbt seeds and models as assets (layer/table), daily partitions, lake_writer pool
+│       └── dagster.yaml      Instance settings, copied to data/dagster_home/ (telemetry off, one lake writer)
 │
 ├── scripts/                  Helper scripts called by the Makefile
 │   ├── services.sh           Start / stop / health-check services; the ✓ / ✗ summaries
@@ -34,7 +36,8 @@ metrics-platform/
 │   └── update_readme_packages.py   Regenerates the README package table from uv.lock
 │
 ├── tests/                    pytest suite (make test)
-│   └── test_dbt_ducklake.py  dbt + DuckLake + MetricFlow: layers, values, rebuilds, concurrency
+│   ├── test_dbt_ducklake.py  dbt + DuckLake + MetricFlow: layers, values, rebuilds, concurrency
+│   └── test_orchestration.py Dagster: asset graph mirrors the layers; one day vs a range
 │
 ├── docs/
 │   ├── DESIGN.md             Architecture, layers, naming, stack, risks
@@ -72,7 +75,8 @@ metrics-platform/
 | Report table | `dbt/models/presentation/presentation_<table>.sql` | No new logic |
 | dbt macro | `dbt/macros/` | `dbt/README.md` macros table |
 | Python component (generator, API, MCP server) | `packages/<name>/` | See ROADMAP for which PR adds it |
-| Dagster asset, sensor or schedule | `packages/orchestration/` | From roadmap PR 3 |
+| Dagster asset, sensor or schedule | `packages/orchestration/definitions.py` | Lake-writing assets use `pool="lake_writer"`. dbt models become assets automatically: don't define them by hand |
+| Dagster instance setting | `packages/orchestration/dagster.yaml` | Never edit `data/dagster_home/dagster.yaml`: it's overwritten |
 | Make command | `Makefile`, with a `## help` comment | README "Other commands" |
 | Helper script for a Make target | `scripts/` | |
 | Python dependency | `pyproject.toml` → `uv lock` → `make readme` | `[tool.readme-packages.purpose]` entry |
@@ -86,7 +90,7 @@ Don't create these early or somewhere else; they belong to the roadmap PR shown.
 | Path | Roadmap PR |
 |---|---|
 | `packages/generator/`, `examples/landing/` | PR 2: synthetic data, `make drop` |
-| `packages/orchestration/` (real assets), `dbt/models/raw/_raw_sources.yml` | PR 3: Dagster, raw loading, base layer |
+| Landing sensor, raw loading assets, automation, schedule (in `packages/orchestration/`); `dbt/models/raw/_raw_sources.yml` | PR 3: raw loading, sensor, base layer |
 | `core_metrics.daily_revenue`, `presentation.daily_revenue` | PR 4: core metrics and presentation |
 | `packages/metrics_api/` | PR 6: Metrics API |
 | `packages/mcp_server/`, `docs/claude-setup.md` | PR 7: MCP server |

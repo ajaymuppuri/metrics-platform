@@ -1,0 +1,12 @@
+# Dagster instance settings. `make install` and `make run` copy this file to
+# data/dagster_home/dagster.yaml; edit it here, not there.
+
+# Keep everything local: no usage statistics.
+telemetry:
+  enabled: false
+
+# One writer at a time: every lake-writing asset uses the "lake_writer" pool, and
+# the SQLite DuckLake catalog fails concurrent writes (DESIGN.md §5).
+concurrency:
+  pools:
+    default_limit: 1
