@@ -1,0 +1,57 @@
+# Claude setup
+
+The MCP server (`packages/mcp_server/server.py`) lets Claude answer metric questions from the certified MetricFlow definitions. It runs on your laptop over stdio: Claude starts it when a conversation needs it and stops it afterwards. Only Claude's reasoning is remote; definitions, SQL and data stay local.
+
+## Before you register it
+
+```bash
+make install    # the server runs with .venv/bin/python
+make lake       # builds the lake and dbt/target/ (definitions and lineage)
+```
+
+The server reads `dbt/target/semantic_manifest.json` and `manifest.json`, and re-reads them when dbt rewrites them, so changes to metric YAML show up after `make dbt` without restarting anything. It opens the lake read-only, so Dagster can keep running.
+
+## Claude Code
+
+```bash
+make mcp-register
+```
+
+This runs `claude mcp add --scope local metrics-platform -- <repo>/.venv/bin/python <repo>/packages/mcp_server/server.py`: available in this repo, for you only. Check it with `claude mcp list`; remove it with `claude mcp remove metrics-platform`.
+
+## Claude desktop app
+
+```bash
+make mcp-config
+```
+
+prints an entry with absolute paths. Add it under `mcpServers` in `~/Library/Application Support/Claude/claude_desktop_config.json` (Settings → Developer → Edit Config), then quit and reopen the app. The server shows up as **metrics-platform**.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `list_metrics(search?)` | Lists metrics, or finds them by name, label, synonym (`meta.synonyms`) or description |
+| `describe_metric(name)` | Definition, governance meta, dimensions, lineage down to `raw` |
+| `compile_metric_query(...)` | The MetricFlow SQL for a query, not run |
+| `run_metric_query(...)` | Runs it read-only: rows, whether they were truncated, and the SQL |
+
+Query arguments: `metrics`, `group_by` (e.g. `metric_time__day`, `__week`, `__month`, or a dimension from `describe_metric`), `where` (MetricFlow filters such as `{{ Dimension('spike_revenue_row__plan_tier') }} = 'pro'`), `order_by` (`-` prefix for descending), `start` / `end` (inclusive `YYYY-MM-DD`), `limit`. Rows are capped at 1,000 and queries at 30 s (`METRICS_MAX_ROWS`, `METRICS_QUERY_TIMEOUT` in the server's environment).
+
+There's no free-form SQL tool (ADR-0006).
+
+## Try it
+
+- "Which metrics do we have?"
+- "What was daily spike revenue in the first week of November?"
+- "Show spike revenue by plan tier on 2026-11-03, and the SQL you used."
+- "What's our churn rate?" — no metric covers it, so Claude should say so rather than guess.
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `dbt_artifacts_missing` | `make dbt ARGS=parse` (or `make lake`) |
+| `lake_missing` | `make lake` |
+| Server fails to start in the desktop app | Run `make mcp` in a terminal: it should wait silently for input (Ctrl-C to quit). Any error printed there is the cause. Check the paths from `make mcp-config` still exist. |
+| Answers are about an old definition | dbt hasn't rebuilt `dbt/target/` since the YAML changed: `make dbt ARGS=parse` |

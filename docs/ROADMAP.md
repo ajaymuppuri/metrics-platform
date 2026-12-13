@@ -75,7 +75,12 @@ Folded into PR 3 and PR 4. The daily schedule (off by default) arrives with PR 3
 - Contract tests for every endpoint on a tiny seeded lake.
 - `/query/run` for `net_revenue` by day matches the golden query.
 
-## PR 7 — MCP server and Claude setup
+## PR 7 — MCP server and Claude setup ✅ (on the spike metric)
+
+**Done**
+- `packages/mcp_server/server.py` (MCP Python SDK 2, stdio) with the four tools; it calls `metrics_api/service.py` in-process, so Claude needs no running API (DESIGN.md §9).
+- `make mcp`, `make mcp-register` (Claude Code), `make mcp-config` (desktop app); `docs/claude-setup.md`.
+- `tests/test_mcp_server.py`: tools through the SDK client, in-process and over stdio. Synonym lookup is tested with `SR` → `spike_revenue`; "NR" → `net_revenue` waits for PR 4.
 
 **Scope**
 - MCP server (stdio): `list_metrics` (name + synonym search), `describe_metric`, `compile_metric_query`, `run_metric_query`.

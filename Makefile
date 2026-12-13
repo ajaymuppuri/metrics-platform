@@ -44,7 +44,7 @@ export UV CLICKHOUSECTL CLICKHOUSE DAGSTER_DEFS DAGSTER_PORT SENSOR_INTERVAL
 export DO_NOT_TRACK := 1
 
 .PHONY: help install install-uv install-python install-duckdb install-clickhouse dagster-config \
-        run dagster clickhouse api stop status logs ch-client dbt mf tables show sql \
+        run dagster clickhouse api mcp mcp-register mcp-config stop status logs ch-client dbt mf tables show sql \
         lake drop undrop landing lake-reset reset \
         test lint format readme
 
@@ -128,6 +128,24 @@ api: ## Run the Metrics API on http://localhost:8000 in the foreground (API_PORT
 	@[ -f $(DBT_PROJECT)/target/semantic_manifest.json ] || (cd $(DBT_PROJECT) && $(UV) run --frozen dbt parse)
 	@echo "Metrics API: http://localhost:$(API_PORT)  (docs: /docs, Ctrl-C to stop)"
 	$(UV) run --frozen uvicorn --app-dir packages metrics_api.app:app --port $(API_PORT)
+
+# The MCP server speaks the MCP protocol on stdout, so these targets print nothing else there.
+MCP_NAME := metrics-platform
+MCP_COMMAND := $(ROOT)/.venv/bin/python
+MCP_SERVER := $(ROOT)/packages/mcp_server/server.py
+
+mcp: ## Run the MCP server on stdio (Claude normally starts it; see docs/claude-setup.md)
+	@[ -f $(DBT_PROJECT)/target/semantic_manifest.json ] || (cd $(DBT_PROJECT) && $(UV) run --frozen dbt parse) >&2
+	@$(MCP_COMMAND) $(MCP_SERVER)
+
+mcp-register: ## Register the MCP server with Claude Code for this repo (local scope)
+	@command -v claude >/dev/null || { echo "Claude Code (the claude command) isn't installed."; exit 1; }
+	@[ -f $(DBT_PROJECT)/target/semantic_manifest.json ] || (cd $(DBT_PROJECT) && $(UV) run --frozen dbt parse)
+	claude mcp add --scope local $(MCP_NAME) -- $(MCP_COMMAND) $(MCP_SERVER)
+
+mcp-config: ## Print the entry to add to the Claude desktop app's claude_desktop_config.json
+	@printf '{\n  "mcpServers": {\n    "%s": {\n      "command": "%s",\n      "args": ["%s"]\n    }\n  }\n}\n' \
+		"$(MCP_NAME)" "$(MCP_COMMAND)" "$(MCP_SERVER)"
 
 stop: ## Stop everything started by make run
 	@$(SERVICES) stop
