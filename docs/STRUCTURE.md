@@ -1,0 +1,93 @@
+# Repository structure
+
+Where everything lives, and where new things go. Read this before making changes; update it when you add, move or remove a folder. Rules for working here: [`AGENTS.md`](../AGENTS.md).
+
+## Map
+
+```
+metrics-platform/
+├── AGENTS.md                 Rules for agents and people working in the repo
+├── CLAUDE.md                 Points Claude Code at AGENTS.md
+├── README.md                 Quick start, install, run, query the lake, commands
+├── Makefile                  Every command (make install / run / dbt / test / …); `make` lists them
+├── pyproject.toml            Python dependencies, ruff config, README package-table descriptions
+├── uv.lock                   Exact locked versions (never edit by hand: `uv lock`)
+├── .python-version           Python 3.12
+│
+├── dbt/                      dbt project: the lake's layers (dbt/README.md: project settings)
+│   ├── dbt_project.yml       Project settings: folder → schema, lake_start_date, telemetry off
+│   ├── profiles.yml          Connection: in-memory DuckDB + DuckLake lake attached as `lake`
+│   ├── macros/               generate_schema_name, generate_alias_name (naming rules)
+│   ├── seeds/raw/            CSV input loaded as-is into `raw` (spike data today)
+│   └── models/               One folder per layer, each with a README
+│       ├── raw/              `raw`: declarations only (dbt sources from PR 3); never transformed
+│       ├── base/             `base`: typed, cleaned, deduplicated; reads raw
+│       ├── core_metrics/     `core_metrics`: rollups + MetricFlow semantic models and metrics; reads base
+│       └── presentation/     `presentation`: report-ready tables; reads core_metrics
+│
+├── packages/                 Python code, one folder per component
+│   └── orchestration/        Dagster definitions (placeholder until roadmap PR 3)
+│
+├── scripts/                  Helper scripts called by the Makefile
+│   ├── services.sh           Start / stop / health-check services; the ✓ / ✗ summaries
+│   ├── lake.py               Read-only SQL on the lake (make tables / show / sql)
+│   └── update_readme_packages.py   Regenerates the README package table from uv.lock
+│
+├── tests/                    pytest suite (make test)
+│   └── test_dbt_ducklake.py  dbt + DuckLake + MetricFlow: layers, values, rebuilds, concurrency
+│
+├── docs/
+│   ├── DESIGN.md             Architecture, layers, naming, stack, risks
+│   ├── ROADMAP.md            Planned PRs, in order, with acceptance criteria
+│   ├── STRUCTURE.md          This file
+│   └── adr/                  Decision records, numbered (0001-…); add a new one per decision
+│
+└── .github/workflows/
+    ├── ci.yml                make install CLICKHOUSE=0 && make test on every PR
+    └── readme-packages.yml   Regenerates the README package table when dependencies change
+```
+
+## Generated and local-only (git-ignored, never edit or commit)
+
+| Path | What it is | Created by |
+|---|---|---|
+| `.venv/` | Python environment | `make install` |
+| `data/landing/` | Synthetic source files, one folder per table and day (from PR 2) | generator, `make drop` |
+| `data/lake/`, `data/catalog.sqlite` | The DuckLake lake: Parquet files and catalog | `make dbt`, Dagster |
+| `data/dagster_home/` | Dagster run history, schedules, sensor state | `make run` |
+| `data/clickhouse/` | Local ClickHouse server config and data | `make install`, `make run` |
+| `data/logs/` | Service logs | `make run` |
+| `dbt/target/`, `dbt/logs/` | dbt build output and logs | dbt |
+
+`make lake-reset` deletes the lake; `make reset` also clears Dagster history, logs and dbt output.
+
+## Where does a new … go?
+
+| New thing | Where | Also |
+|---|---|---|
+| Raw input table | Loaded by Dagster into `raw.<table>` (from PR 3); declared in `dbt/models/raw/_raw_sources.yml` | `event_time: event_date` on the source |
+| Cleaned version of a raw table | `dbt/models/base/base_<table>.sql` + YAML with tests | Microbatch config if it's an event table |
+| Business rule, join or daily rollup | `dbt/models/core_metrics/core_metrics_<table>.sql` | Reconciliation test against base |
+| Metric or semantic model | YAML next to its table in `dbt/models/core_metrics/` | Dimensions must exist in the table; `make mf ARGS="validate-configs"` |
+| Report table | `dbt/models/presentation/presentation_<table>.sql` | No new logic |
+| dbt macro | `dbt/macros/` | `dbt/README.md` macros table |
+| Python component (generator, API, MCP server) | `packages/<name>/` | See ROADMAP for which PR adds it |
+| Dagster asset, sensor or schedule | `packages/orchestration/` | From roadmap PR 3 |
+| Make command | `Makefile`, with a `## help` comment | README "Other commands" |
+| Helper script for a Make target | `scripts/` | |
+| Python dependency | `pyproject.toml` → `uv lock` → `make readme` | `[tool.readme-packages.purpose]` entry |
+| Test | `tests/test_<area>.py` | Hand-checked expected values |
+| Architectural decision | `docs/adr/NNNN-<title>.md` | Link it from DESIGN.md §15 |
+
+## Planned (not created yet)
+
+Don't create these early or somewhere else; they belong to the roadmap PR shown.
+
+| Path | Roadmap PR |
+|---|---|
+| `packages/generator/`, `examples/landing/` | PR 2: synthetic data, `make drop` |
+| `packages/orchestration/` (real assets), `dbt/models/raw/_raw_sources.yml` | PR 3: Dagster, raw loading, base layer |
+| `core_metrics.daily_revenue`, `presentation.daily_revenue` | PR 4: core metrics and presentation |
+| `packages/metrics_api/` | PR 6: Metrics API |
+| `packages/mcp_server/`, `docs/claude-setup.md` | PR 7: MCP server |
+| ClickHouse assets in `packages/orchestration/` | PR 9: ClickHouse sink |

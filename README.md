@@ -4,6 +4,8 @@ A platform to register metrics and expose an API for them. It runs fully on your
 
 See [docs/DESIGN.md](docs/DESIGN.md) for the architecture and [docs/ROADMAP.md](docs/ROADMAP.md) for the build plan.
 
+Working on the repo (people or AI agents): start with [AGENTS.md](AGENTS.md) for the rules and [docs/STRUCTURE.md](docs/STRUCTURE.md) for where everything lives. Each dbt layer folder has a README documenting its transformation and every config it uses; [dbt/README.md](dbt/README.md) covers project settings.
+
 ## Quick start
 
 You need macOS with Apple's command-line tools, which provide `git` and `make`:
