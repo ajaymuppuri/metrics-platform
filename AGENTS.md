@@ -1,0 +1,78 @@
+# AGENTS.md
+
+Rules for AI agents (and people) working in this repo. Read this file, then [`docs/STRUCTURE.md`](docs/STRUCTURE.md), before making changes.
+
+## What this project is
+
+A fully local metrics platform: synthetic SaaS data → a DuckLake lake on DuckDB → dbt layers → MetricFlow metric definitions → a Metrics API and an MCP server for Claude. Dagster orchestrates; ClickHouse holds an optional analysis copy. Architecture and decisions: [`docs/DESIGN.md`](docs/DESIGN.md), [`docs/adr/`](docs/adr). Build order: [`docs/ROADMAP.md`](docs/ROADMAP.md).
+
+## Before you change anything
+
+1. Read [`docs/STRUCTURE.md`](docs/STRUCTURE.md) to find where the change belongs.
+2. Read the README of every folder you will touch (each dbt layer has one; `dbt/README.md` covers project settings).
+3. Check `docs/ROADMAP.md`: if the change belongs to a later roadmap PR, say so instead of building it early.
+
+## Commands
+
+Always go through `make`; run `make` alone to list targets.
+
+| Task | Command |
+|---|---|
+| Install / update the environment | `make install` (`CLICKHOUSE=0` to skip ClickHouse) |
+| Start / check / stop services | `make run`, `make status`, `make stop` |
+| Build dbt models and tests | `make dbt` (`ARGS="..."` for other dbt commands) |
+| Query metrics | `make mf ARGS="query --metrics <metric> --group-by metric_time__day"` |
+| Look at the lake (read-only) | `make tables`, `make show T=<layer>.<table>`, `make sql Q="..."` |
+| Lint, format, test | `make lint`, `make format`, `make test` |
+
+- **Never run `dbt` or `mf` directly** (`cd dbt && dbt ...`). The lake's catalog stores the absolute path of its data folder; the Makefile passes exactly that path and runs dbt from the right folder.
+- **Never `pip install`.** Add dependencies to `pyproject.toml`, run `uv lock`, then `make readme` to refresh the README package table. Keep the `[tool.readme-packages.purpose]` entry for each new package.
+- **Destructive commands:** `make lake-reset` and `make reset` delete the lake. They refuse while services run; don't work around that.
+
+## dbt layer rules
+
+- **Four layers, one direction:** `raw` → `base` → `core_metrics` → `presentation`. Each layer reads only the layer directly before it.
+  - `raw`: data as it arrived. Never transformed by dbt.
+  - `base`: types, names, normalised values, duplicates removed, tests. **No joins, aggregation or business rules.**
+  - `core_metrics`: joins, business rules, daily rollups, and MetricFlow definitions. The source of truth for numbers.
+  - `presentation`: report shapes only. **No new logic**; everything must be recomputable from `core_metrics`.
+- **Naming:** the schema is the layer, the table is the entity (`base.invoice_lines`). Model files are prefixed with their layer (`base_invoice_lines.sql`); `generate_alias_name` strips the prefix. Use model names in `ref()` and dbt commands, `layer.table` in SQL.
+- **Event tables are microbatch on `event_date`:** copy the `config(...)` block documented in the layer README (`incremental`, `microbatch`, `event_time='event_date'`, `batch_size='day'`, `begin=var('lake_start_date')`, `lookback=0`, `partitioned_by=['event_date']`) and set `config: event_time: event_date` in the model's YAML. Dimension tables (accounts, plans) are plain tables.
+- **Metric definitions** live in YAML next to the `core_metrics` table they describe. A new dimension must exist in that table first.
+
+## Lake constraints (don't change without a decision record)
+
+- **One writer at a time.** The SQLite DuckLake catalog fails concurrent writes with `database is locked`. Keep dbt `threads: 1`; Dagster runs lake writes one at a time. Readers are fine.
+- **Data inlining stays off** (`data_inlining_row_limit: 0`), so every partition is Parquet.
+- **Fully local.** No remote calls at runtime; telemetry stays off (dbt flag, `dagster.yaml`, `DO_NOT_TRACK=1`). The AI layer (Claude via MCP) is the only allowed exception.
+- **Pinned versions.** DuckDB stays on the 1.5 line until MetricFlow supports newer (DESIGN.md §12).
+
+## Tests
+
+- Run `make test` before every commit. It must pass: lint, README table check, pytest.
+- **Expected values are hard-coded and worked out by hand**, never computed from the same input the pipeline reads. If you change seed or input data, update the expected values and show the arithmetic in a comment.
+- A new layer or table gets a test that it builds and holds the expected values.
+
+## Documentation moves with the code
+
+| If you change… | Also update… |
+|---|---|
+| A model's `config(...)` or YAML settings | That layer's README, "Configuration" section. The microbatch section is identical in `base`, `core_metrics` and `presentation`: change all three. |
+| `dbt_project.yml`, `profiles.yml` or a macro | `dbt/README.md` |
+| A folder, or where something lives | `docs/STRUCTURE.md` |
+| An architectural decision | `docs/DESIGN.md` and a new or updated ADR in `docs/adr/` |
+| Scope or order of upcoming work | `docs/ROADMAP.md` |
+| A Make target | `make help` text (the `##` comment), README "Other commands" |
+| Dependencies | `uv.lock` and `make readme` |
+
+## Data and files
+
+- Never commit anything under `data/`, `.venv/`, `dbt/target/` or `dbt/logs/`. They're generated and git-ignored.
+- Keep the lake reproducible: synthetic data comes from a fixed seed.
+
+## Git
+
+- Work on a branch and open a pull request; don't commit to `main`.
+- **Don't push or open PRs unless the user asks.**
+- Before pushing to an existing PR branch, check the PR is still open. Commits pushed after a merge never reach `main`.
+- One topic per PR. The description says what changed, how it was tested, and what wasn't tested.

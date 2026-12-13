@@ -1,0 +1,63 @@
+# dbt project
+
+Transforms the lake through four layers, one folder each. Every folder has a README explaining its transformation and every config it uses:
+
+| Layer | Folder | Reads | Does |
+|---|---|---|---|
+| `raw` | [`seeds/raw/`](seeds/raw), [`models/raw/`](models/raw/README.md) | landing files / seeds | Data as it arrived, never transformed |
+| `base` | [`models/base/`](models/base/README.md) | `raw` | Typed, cleaned, deduplicated |
+| `core_metrics` | [`models/core_metrics/`](models/core_metrics/README.md) | `base` | Daily rollups + MetricFlow metric definitions (the source of truth) |
+| `presentation` | [`models/presentation/`](models/presentation/README.md) | `core_metrics` | Report-ready tables |
+
+## Running it
+
+Always through `make`, from the repo root:
+
+```bash
+make dbt                                   # dbt build (models + tests)
+make dbt ARGS="build --full-refresh"       # rebuild every day
+make dbt ARGS="build --event-time-start 2026-11-03 --event-time-end 2026-11-04"   # one day
+make mf ARGS="query --metrics spike_revenue --group-by metric_time__day"
+make tables / make show T=base.spike_events / make sql Q="select ..."
+```
+
+Don't `cd dbt && dbt ...` by hand: the lake's catalog stores the absolute path of its data folder, and the Makefile always passes exactly that path (`METRICS_DATA_DIR`). It also sets `DBT_PROFILES_DIR` and runs dbt from this folder, which seeds need.
+
+## Project settings (`dbt_project.yml`)
+
+| Setting | Value | What it does | Why |
+|---|---|---|---|
+| `name`, `version` | `metrics_platform`, `0.1.0` | The project's name and version. | The name is used in `models:` / `seeds:` config paths below. |
+| `config-version` | `2` | The `dbt_project.yml` format version. | Required by dbt; 2 is current. |
+| `profile` | `metrics_platform` | Which connection in `profiles.yml` to use. | |
+| `model-paths`, `seed-paths`, `macro-paths`, `test-paths` | `models`, `seeds`, `macros`, `tests` | Where dbt looks for each kind of file. | dbt defaults, stated explicitly. |
+| `target-path`, `clean-targets` | `target`; `target`, `dbt_packages`, `logs` | Build output folder, and what `dbt clean` deletes. | All git-ignored. |
+| `vars.lake_start_date` | `"2026-11-01"` | The first day in the lake. | Every microbatch model's `begin`, and the time spine's range. One place to change it. |
+| `flags.send_anonymous_usage_stats` | `false` | Turns off dbt's usage tracking. | Nothing in the platform makes remote calls. |
+| `models: +materialized` | `table` | Default for every model. | Event models override it with `incremental` (microbatch); see the layer READMEs. |
+| `models: <layer>: +schema` | `base`, `core_metrics`, `presentation` | The folder decides the schema. | The schema is the layer. |
+| `seeds: raw: +schema` | `raw` | Seeds in `seeds/raw/` load into `raw`. | |
+
+## Connection (`profiles.yml`)
+
+| Setting | Value | What it does | Why |
+|---|---|---|---|
+| `type` | `duckdb` | Use the dbt-duckdb adapter. | |
+| `path` | `":memory:"` | dbt's DuckDB session lives in memory, with no `.duckdb` file. | The lake is the only database; no file lock to collide with readers. |
+| `database` | `lake` | Models are created in the attached lake, not the in-memory database. | |
+| `schema` | `main` | Fallback schema for anything without a `+schema`. | Every folder sets its own, so this is rarely used. |
+| `threads` | `1` | dbt runs one model at a time. | The SQLite catalog allows one writer at a time; parallel writes fail with `database is locked` (DESIGN.md §5). |
+| `extensions` | `ducklake`, `sqlite` | DuckDB extensions to load. | DuckLake tables, with the catalog stored in SQLite. Installed once by `make install`. |
+| `attach[].path` | `ducklake:sqlite:$METRICS_DATA_DIR/catalog.sqlite` | Attaches the lake's catalog. | `METRICS_DATA_DIR` is set by the Makefile and by tests (a temporary lake). |
+| `attach[].alias` | `lake` | The name the lake is attached under. | Matches `database: lake`. |
+| `attach[].options.data_path` | `$METRICS_DATA_DIR/lake/` | Where DuckLake writes Parquet files. | Must match the path stored in the catalog, hence always via `make`. |
+| `attach[].options.data_inlining_row_limit` | `0` | Always write Parquet files. | By default DuckLake stores inserts of 10 rows or fewer inside the catalog; turning that off keeps every partition a real folder. |
+
+## Macros
+
+| Macro | What it does | Example |
+|---|---|---|
+| `generate_schema_name` | Uses the configured schema as-is, instead of dbt's default `<target schema>_<schema>`. | `+schema: base` → `base`, not `main_base` |
+| `generate_alias_name` | Strips the layer prefix from the model name to get the table name. Model files keep the prefix because dbt model names must be unique. An explicit `alias` wins. | `base_spike_events` → `base.spike_events`; `core_metrics_daily_revenue` → `core_metrics.daily_revenue` |
+
+In dbt commands and `ref()` use the **model name** (`base_spike_events`); in SQL use the **table name** (`base.spike_events`).
