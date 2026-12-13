@@ -85,7 +85,7 @@ Services
 
 A service that fails to start gets a red ✗ with the last lines of its log, and `make run` stops the rest. Leave the terminal running while you work; Ctrl-C stops everything. `make status` prints the same summary from another terminal, and `make logs` follows the service logs, which are written to `data/logs/`.
 
-DuckDB isn't a server, so there's nothing to start: Dagster, dbt and the Metrics API open the lake directly through the DuckDB library. The Metrics API runs on its own for now (`make api`, below). The MCP server isn't started by `make run`: Claude starts it when it needs it (PR 7).
+DuckDB isn't a server, so there's nothing to start: Dagster, dbt and the Metrics API open the lake directly through the DuckDB library. The Metrics API runs on its own for now (`make api`, below). The MCP server isn't started by `make run`: Claude starts it when it needs it (see below).
 
 ## See the lineage in Dagster
 
@@ -133,6 +133,17 @@ curl localhost:8000/query/run -H 'content-type: application/json' \
 
 `/query/compile` takes the same body and returns the SQL without running it. All SQL comes from MetricFlow; there's no free-form SQL endpoint. Results are capped at 1,000 rows (`METRICS_MAX_ROWS`) and 30 seconds (`METRICS_QUERY_TIMEOUT`); errors come back as `{"error": {"code": …, "message": …}}`.
 
+## Ask Claude
+
+The MCP server gives Claude four read-only tools over the same definitions and queries as the API: `list_metrics`, `describe_metric`, `compile_metric_query` and `run_metric_query`. Claude starts it on demand; nothing needs to be running except a built lake (`make lake`).
+
+```bash
+make mcp-register    # Claude Code: registers it for this repo
+make mcp-config      # Claude desktop app: prints the entry for claude_desktop_config.json
+```
+
+Then ask, for example, "what was daily spike revenue for pro customers last week?". Details and troubleshooting: [docs/claude-setup.md](docs/claude-setup.md).
+
 ## Where the data lives
 
 Everything the platform creates is in `data/` inside the repo, ignored by git:
@@ -159,6 +170,8 @@ Telemetry is off for both Dagster (`data/dagster_home/dagster.yaml`) and `clickh
 | `make status` | Print the ✓ / ✗ summary of what's running |
 | `make logs` | Follow the Dagster and ClickHouse logs |
 | `make api` | Run the Metrics API on http://localhost:8000 (`API_PORT=` to change) |
+| `make mcp-register` / `make mcp-config` | Register the MCP server with Claude Code / print the Claude desktop app entry |
+| `make mcp` | Run the MCP server on stdio by hand |
 | `make dagster` | Run only Dagster, in the foreground with its logs (for debugging) |
 | `make ch-client` | Open a ClickHouse SQL shell |
 | `make test` | Lint, check the README package table, run tests |

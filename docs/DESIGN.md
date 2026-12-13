@@ -238,11 +238,13 @@ How it works (`packages/metrics_api/service.py`, PR 6):
 - Rows are fetched up to the cap plus one, so the response says whether it was `truncated`; the SQL itself has no `LIMIT`. A timer interrupts queries that run past the timeout.
 - `start` / `end` are inclusive days on `metric_time`.
 - The dbt artifacts are re-read when their modification time changes, so `make dbt` updates the API without a restart.
-- Error codes: `unknown_metric` (404, with suggestions), `invalid_query` (400, MetricFlow's message including valid names), `not_a_select`, `execution_error` (400), `dbt_artifacts_missing`, `lake_missing` (503), `query_timeout` (504).
+- Error codes: `unknown_metric` (404, with suggestions), `invalid_query` (400, MetricFlow's message including valid names), `not_a_select`, `execution_error` (400), `dbt_artifacts_missing`, `lake_missing`, `lake_unavailable` (503), `query_timeout` (504).
 
 ## 9. AI layer: MCP server
 
-A Python MCP server (official MCP Python SDK, stdio transport) that wraps the Metrics API. Claude does the reasoning; the repo ships no LLM.
+A Python MCP server (official MCP Python SDK, stdio transport) that exposes the Metrics API's operations as tools. Claude does the reasoning; the repo ships no LLM.
+
+The tools call `MetricsService` (`packages/metrics_api/service.py`) **in-process** rather than the API over HTTP: same definitions, same MetricFlow SQL, same read-only sandbox and limits, but Claude can start the server without `make api` running. Errors come back as tool errors whose text is `{"error": {"code": …}}`; a search with no match returns an empty list with a "No matching metric" message.
 
 | Tool | Maps to |
 |---|---|

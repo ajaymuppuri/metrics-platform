@@ -32,6 +32,8 @@ metrics-platform/
 │   ├── metrics_api/          Metrics API (make api)
 │   │   ├── service.py        MetricFlow adapter: definitions, lineage, compile, read-only run (MCP uses it too)
 │   │   └── app.py            FastAPI endpoints over service.py
+│   ├── mcp_server/
+│   │   └── server.py         MCP server for Claude (stdio): four read-only tools over metrics_api/service.py
 │   └── orchestration/        Dagster
 │       ├── definitions.py    raw asset + dbt models as assets (layer/table), daily partitions, landing sensor, automation, lake_writer pool
 │       ├── raw_loader.py     Loads a day of landing files into raw (Dagster asset and make lake)
@@ -48,12 +50,14 @@ metrics-platform/
 │   ├── test_landing.py       Generator and raw loader
 │   ├── test_landing_sensor.py Landing sensor, evaluated directly
 │   ├── test_auto_refresh.py  Automation conditions, evaluated directly
-│   └── test_metrics_api.py   Metrics API: every endpoint on the spike lake, golden values, sandbox
+│   ├── test_metrics_api.py   Metrics API: every endpoint on the spike lake, golden values, sandbox
+│   └── test_mcp_server.py    MCP tools through the MCP SDK client, in-process and over stdio
 │
 ├── docs/
 │   ├── DESIGN.md             Architecture, layers, naming, stack, risks
 │   ├── ROADMAP.md            Planned PRs, in order, with acceptance criteria
 │   ├── STRUCTURE.md          This file
+│   ├── claude-setup.md       Registering the MCP server with Claude Code and the Claude desktop app
 │   └── adr/                  Decision records, numbered (0001-…); add a new one per decision
 │
 └── .github/workflows/
@@ -103,5 +107,4 @@ Don't create these early or somewhere else; they belong to the roadmap PR shown.
 | SaaS tables in `packages/generator/` (accounts, plans, invoices, refunds, credits) | PR 2: synthetic SaaS data |
 | Raw assets and landing sensor for every declared source table (in `packages/orchestration/`) | Next: generic raw tables |
 | `core_metrics.daily_revenue`, `presentation.daily_revenue` | PR 4: core metrics and presentation |
-| `packages/mcp_server/`, `docs/claude-setup.md` | PR 7: MCP server |
 | ClickHouse assets in `packages/orchestration/` | PR 9: ClickHouse sink |
