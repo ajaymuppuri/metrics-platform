@@ -101,7 +101,7 @@ landing files → raw/spike_events → base/spike_events → core_metrics/spike_
 - dbt tests show up as **checks** on each asset.
 - Only one run writes to the lake at a time (the `lake_writer` pool); others queue.
 - **The landing sensor is on:** after `make drop` or `make undrop`, Dagster reloads the touched days into `raw/spike_events` by itself (about 30–40 s for a typical drop). It checks every 5 s; `make run SENSOR_INTERVAL=1` checks every second. Switch it off under **Automation** in the UI.
-- `base`, `core_metrics` and `presentation` are still materialized by hand for those days; automatic refresh comes next.
+- **Automatic refresh is on:** when a day of `raw` changes, Dagster rebuilds the same day in `base` → `core_metrics` → `presentation` as one run (the `automation` sensor, same interval). A typical drop reaches `presentation` in about 1–2 minutes. Switch it off under **Automation** in the UI.
 
 ## Query the lake
 
@@ -116,7 +116,7 @@ make sql Q="select * from presentation.spike_daily_revenue"
 make mf ARGS="query --metrics spike_revenue --group-by metric_time__day"   # metrics
 ```
 
-Build the lake first with `make lake`. With `make run`, drops reach `raw` automatically; materialize the daily tables for those days in Dagster, or run `make lake` to rebuild everything.
+Build the lake first with `make lake`. With `make run`, drops flow through every layer automatically; without Dagster, `make lake` rebuilds everything.
 
 ## Where the data lives
 

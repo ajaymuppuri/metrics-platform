@@ -30,7 +30,7 @@ metrics-platform/
 │   ├── generator/
 │   │   └── landing.py        Synthetic source: make lake / drop / undrop / landing
 │   └── orchestration/        Dagster
-│       ├── definitions.py    raw asset + dbt models as assets (layer/table), daily partitions, landing sensor, lake_writer pool
+│       ├── definitions.py    raw asset + dbt models as assets (layer/table), daily partitions, landing sensor, automation, lake_writer pool
 │       ├── raw_loader.py     Loads a day of landing files into raw (Dagster asset and make lake)
 │       └── dagster.yaml      Instance settings, copied to data/dagster_home/ (telemetry off, one lake writer)
 │
@@ -41,7 +41,10 @@ metrics-platform/
 │
 ├── tests/                    pytest suite (make test)
 │   ├── test_dbt_ducklake.py  dbt + DuckLake + MetricFlow: layers, values, rebuilds, concurrency
-│   └── test_orchestration.py Dagster: asset graph mirrors the layers; one day vs a range
+│   ├── test_orchestration.py Dagster: asset graph mirrors the layers; one day vs a range
+│   ├── test_landing.py       Generator and raw loader
+│   ├── test_landing_sensor.py Landing sensor, evaluated directly
+│   └── test_auto_refresh.py  Automation conditions, evaluated directly
 │
 ├── docs/
 │   ├── DESIGN.md             Architecture, layers, naming, stack, risks
@@ -94,7 +97,7 @@ Don't create these early or somewhere else; they belong to the roadmap PR shown.
 | Path | Roadmap PR |
 |---|---|
 | SaaS tables in `packages/generator/` (accounts, plans, invoices, refunds, credits) | PR 2: synthetic SaaS data |
-| Automation for the daily dbt tables; raw assets for every declared source table (in `packages/orchestration/`) | Next PRs: automatic refresh, then generic raw tables |
+| Raw assets and landing sensor for every declared source table (in `packages/orchestration/`) | Next: generic raw tables |
 | `core_metrics.daily_revenue`, `presentation.daily_revenue` | PR 4: core metrics and presentation |
 | `packages/metrics_api/` | PR 6: Metrics API |
 | `packages/mcp_server/`, `docs/claude-setup.md` | PR 7: MCP server |
