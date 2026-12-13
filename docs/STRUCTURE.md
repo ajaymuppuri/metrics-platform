@@ -29,6 +29,9 @@ metrics-platform/
 ├── packages/                 Python code, one folder per component
 │   ├── generator/
 │   │   └── landing.py        Synthetic source: make lake / drop / undrop / landing
+│   ├── metrics_api/          Metrics API (make api)
+│   │   ├── service.py        MetricFlow adapter: definitions, lineage, compile, read-only run (MCP uses it too)
+│   │   └── app.py            FastAPI endpoints over service.py
 │   └── orchestration/        Dagster
 │       ├── definitions.py    raw asset + dbt models as assets (layer/table), daily partitions, landing sensor, automation, lake_writer pool
 │       ├── raw_loader.py     Loads a day of landing files into raw (Dagster asset and make lake)
@@ -44,7 +47,8 @@ metrics-platform/
 │   ├── test_orchestration.py Dagster: asset graph mirrors the layers; one day vs a range
 │   ├── test_landing.py       Generator and raw loader
 │   ├── test_landing_sensor.py Landing sensor, evaluated directly
-│   └── test_auto_refresh.py  Automation conditions, evaluated directly
+│   ├── test_auto_refresh.py  Automation conditions, evaluated directly
+│   └── test_metrics_api.py   Metrics API: every endpoint on the spike lake, golden values, sandbox
 │
 ├── docs/
 │   ├── DESIGN.md             Architecture, layers, naming, stack, risks
@@ -99,6 +103,5 @@ Don't create these early or somewhere else; they belong to the roadmap PR shown.
 | SaaS tables in `packages/generator/` (accounts, plans, invoices, refunds, credits) | PR 2: synthetic SaaS data |
 | Raw assets and landing sensor for every declared source table (in `packages/orchestration/`) | Next: generic raw tables |
 | `core_metrics.daily_revenue`, `presentation.daily_revenue` | PR 4: core metrics and presentation |
-| `packages/metrics_api/` | PR 6: Metrics API |
 | `packages/mcp_server/`, `docs/claude-setup.md` | PR 7: MCP server |
 | ClickHouse assets in `packages/orchestration/` | PR 9: ClickHouse sink |

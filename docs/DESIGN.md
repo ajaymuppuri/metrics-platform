@@ -232,6 +232,14 @@ FastAPI service on `localhost:8000`. It loads `semantic_manifest.json` (definiti
 
 Errors are structured (unknown metric, invalid dimension, ambiguous synonym) so the AI layer can recover.
 
+How it works (`packages/metrics_api/service.py`, PR 6):
+- MetricFlow's Python engine only **compiles**: it gets a SQL client that reports the DuckDB dialect and refuses to execute. No dbt adapter or profile is involved at query time.
+- The service **executes** on its own in-memory DuckDB with the lake attached as `lake` (the name MetricFlow puts in the SQL), `READ_ONLY`. Before running, it checks the SQL is a single `SELECT`, then limits file access to the data folder (`allowed_directories`, `enable_external_access = false`, `lock_configuration = true`), so a crafted `where` filter can't add statements or read other files.
+- Rows are fetched up to the cap plus one, so the response says whether it was `truncated`; the SQL itself has no `LIMIT`. A timer interrupts queries that run past the timeout.
+- `start` / `end` are inclusive days on `metric_time`.
+- The dbt artifacts are re-read when their modification time changes, so `make dbt` updates the API without a restart.
+- Error codes: `unknown_metric` (404, with suggestions), `invalid_query` (400, MetricFlow's message including valid names), `not_a_select`, `execution_error` (400), `dbt_artifacts_missing`, `lake_missing` (503), `query_timeout` (504).
+
 ## 9. AI layer: MCP server
 
 A Python MCP server (official MCP Python SDK, stdio transport) that wraps the Metrics API. Claude does the reasoning; the repo ships no LLM.
