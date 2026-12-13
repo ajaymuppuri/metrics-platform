@@ -12,10 +12,14 @@
 - dbt tests appear as asset checks.
 - Every lake write uses the "lake_writer" pool, limited to 1 in dagster.yaml:
   the SQLite DuckLake catalog allows one writer at a time (DESIGN.md §5).
-- Nothing runs on its own yet: the landing sensor and automatic refresh come next.
+- landing_sensor (on by default, every SENSOR_INTERVAL seconds) reloads raw/spike_events
+  for every day whose landing files were added, changed or deleted. Downstream tables are
+  still materialized by hand; automatic refresh comes next.
 """
 
 # No `from __future__ import annotations`: Dagster inspects the `context` type hint at load time.
+import hashlib
+import json
 import os
 import sys
 from collections.abc import Mapping
@@ -29,9 +33,14 @@ from dagster import (
     AssetKey,
     BackfillPolicy,
     DailyPartitionsDefinition,
+    DefaultSensorStatus,
     Definitions,
     MaterializeResult,
+    RunRequest,
+    SensorEvaluationContext,
+    SensorResult,
     asset,
+    sensor,
 )
 from dagster_dbt import DagsterDbtTranslator, DbtCliResource, DbtProject, dbt_assets
 
@@ -48,6 +57,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import raw_loader
 
 LAKE_WRITER_POOL = "lake_writer"
+# How often sensors check for changes, in seconds. `make run` passes SENSOR_INTERVAL (default 5).
+SENSOR_INTERVAL = int(os.environ.get("SENSOR_INTERVAL", "5"))
 RAW_SPIKE_EVENTS = AssetKey(["raw", "spike_events"])
 LAKE_START_DATE = yaml.safe_load((DBT_DIR / "dbt_project.yml").read_text())["vars"][
     "lake_start_date"
@@ -61,9 +72,23 @@ daily_partitions = DailyPartitionsDefinition(start_date=LAKE_START_DATE, end_off
 PARTITIONED = "config.incremental_strategy:microbatch"
 
 dbt_project = DbtProject(project_dir=DBT_DIR, profiles_dir=DBT_DIR)
-dbt_project.prepare_if_dev()  # `dagster dev`: re-parse dbt on every reload
-if not dbt_project.manifest_path.exists():
-    dbt_project.preparer.prepare(dbt_project)  # other entry points (tests, CLI): parse once
+
+
+def dbt_manifest_is_stale() -> bool:
+    """True if the manifest is missing or any dbt project file changed after it was written."""
+    manifest = dbt_project.manifest_path
+    if not manifest.exists():
+        return True
+    built = manifest.stat().st_mtime
+    project_files = [DBT_DIR / "dbt_project.yml", DBT_DIR / "profiles.yml"]
+    project_files += [p for folder in ("models", "macros") for p in (DBT_DIR / folder).rglob("*")]
+    return any(p.is_file() and p.stat().st_mtime > built for p in project_files)
+
+
+# Parse dbt only when something changed. Every run under `dagster dev` re-imports this file,
+# and an unconditional re-parse (prepare_if_dev) added ~6 s to each run.
+if dbt_manifest_is_stale():
+    dbt_project.preparer.prepare(dbt_project)
 
 
 class LayerTranslator(DagsterDbtTranslator):
@@ -106,6 +131,59 @@ def raw_spike_events(context: AssetExecutionContext) -> MaterializeResult:
     )
 
 
+def landing_fingerprints() -> dict[str, str]:
+    """Per landed day: a fingerprint of its files (name, size, modified time)."""
+    root = raw_loader.data_dir() / "landing" / raw_loader.TABLE
+    days: dict[str, list[str]] = {}
+    for path in sorted(root.glob("event_date=*/batch-*.csv")):
+        stat = path.stat()
+        days.setdefault(path.parent.name.split("=")[1], []).append(
+            f"{path.name}:{stat.st_size}:{stat.st_mtime_ns}"
+        )
+    return {
+        day: hashlib.sha1("|".join(files).encode()).hexdigest()[:12] for day, files in days.items()
+    }
+
+
+@sensor(
+    name="landing_sensor",
+    asset_selection=[RAW_SPIKE_EVENTS],
+    minimum_interval_seconds=SENSOR_INTERVAL,
+    default_status=DefaultSensorStatus.RUNNING,
+    description="Reloads raw/spike_events for every day whose landing files were added, changed or deleted.",
+)
+def landing_sensor(context: SensorEvaluationContext) -> SensorResult:
+    previous: dict[str, str] = json.loads(context.cursor) if context.cursor else {}
+    current = landing_fingerprints()
+    changed = sorted(
+        day for day in previous.keys() | current.keys() if previous.get(day) != current.get(day)
+    )
+
+    known = set(daily_partitions.get_partition_keys())
+    requests = [
+        RunRequest(
+            partition_key=day,
+            asset_selection=[RAW_SPIKE_EVENTS],
+            # Key on the change (before -> after), not the new state: after `make undrop` a day
+            # returns to an earlier state, and Dagster never launches the same run_key twice.
+            run_key=f"{day}:{previous.get(day, 'new')}->{current.get(day, 'emptied')}",
+            tags={"landing/day": day},
+        )
+        for day in changed
+        if day in known
+    ]
+    outside = [day for day in changed if day not in known]
+    if outside:
+        context.log.warning(
+            f"Ignoring landing days outside {LAKE_START_DATE}..today: {', '.join(outside)}"
+        )
+    return SensorResult(
+        run_requests=requests,
+        cursor=json.dumps(current, sort_keys=True),
+        skip_reason=None if requests else "No landing files changed",
+    )
+
+
 @dbt_assets(
     manifest=dbt_project.manifest_path,
     select=PARTITIONED,
@@ -142,5 +220,6 @@ def dbt_whole_tables(context: AssetExecutionContext, dbt: DbtCliResource):
 
 defs = Definitions(
     assets=[raw_spike_events, dbt_daily_tables, dbt_whole_tables],
+    sensors=[landing_sensor],
     resources={"dbt": DbtCliResource(project_dir=dbt_project, profiles_dir=DBT_DIR)},
 )

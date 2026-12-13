@@ -27,6 +27,8 @@ CLICKHOUSE_DIR := $(DATA)/clickhouse
 export DAGSTER_HOME := $(DATA)/dagster_home
 DAGSTER_DEFS := packages/orchestration/definitions.py
 DAGSTER_PORT ?= 3000
+# How often Dagster's sensors check for changes, in seconds (e.g. make run SENSOR_INTERVAL=1).
+SENSOR_INTERVAL ?= 5
 
 # dbt and MetricFlow always run from the dbt project folder, against the lake in data/.
 DBT_PROJECT := $(ROOT)/dbt
@@ -36,7 +38,7 @@ ARGS ?=
 
 # Passed to scripts/services.sh, which starts, stops and checks the services.
 SERVICES := scripts/services.sh
-export UV CLICKHOUSECTL CLICKHOUSE DAGSTER_DEFS DAGSTER_PORT
+export UV CLICKHOUSECTL CLICKHOUSE DAGSTER_DEFS DAGSTER_PORT SENSOR_INTERVAL
 # Keep everything local: opt clickhousectl out of telemetry (Dagster's is off in dagster.yaml).
 export DO_NOT_TRACK := 1
 

@@ -174,7 +174,9 @@ Code: `packages/orchestration/definitions.py`; instance settings: `packages/orch
 - The time spine is an unpartitioned asset, rebuilt whole. Daily partitions run up to today (`end_offset=1`).
 - dbt tests are asset checks.
 - Every lake-writing asset is in the `lake_writer` pool; `dagster.yaml` sets `concurrency.pools.default_limit: 1`, so only one write runs at a time. Telemetry is off.
-- Nothing runs on its own yet: materializations are started from the UI.
+- **Landing sensor** (on by default, every `SENSOR_INTERVAL` seconds, default 5): compares each day's landing files (name, size, modified time) with the previous tick and requests `raw/spike_events` for every added, changed or emptied day. Run keys are built from the change (fingerprint before → after), so a day that returns to an earlier state after `make undrop` is still reloaded. The generator writes files atomically (temporary name, then rename), so a half-written file is never read.
+- Downstream daily tables are still materialized from the UI; automatic refresh is the next step.
+- dbt is re-parsed only when files under `dbt/` changed since the last parse; every run re-imports the definitions, and an unconditional parse added ~6 s per run.
 
 **Planned (roadmap PR 3):**
 - `DailyPartitionsDefinition(start_date=<backfill start>)`, shared by every event-dated asset.

@@ -48,7 +48,8 @@ Always go through `make`; run `make` alone to list targets.
 - **Any asset that writes to the lake uses `pool="lake_writer"`** (limited to 1): the SQLite catalog allows one writer.
 - Instance settings go in `packages/orchestration/dagster.yaml`; `make` copies it to `data/dagster_home/`. Never edit the copy.
 - Raw tables are Python assets (`raw/<table>`) that call the raw loader; they handle a range of days (single-run backfill).
-- Nothing runs on its own yet: no sensors, schedules or automation conditions without a roadmap entry.
+- `landing_sensor` reloads raw days when landing files change; it watches `spike_events` only. New sensors, schedules or automation conditions need a roadmap entry.
+- Landing files are written atomically (temporary `.name.tmp`, then rename). Anything writing into `data/landing/` must do the same.
 
 ## Lake constraints (don't change without a decision record)
 
