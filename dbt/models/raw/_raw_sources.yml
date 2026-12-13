@@ -1,0 +1,15 @@
+version: 2
+
+sources:
+  - name: raw
+    description: >
+      Data as it arrived, loaded from data/landing/ by Dagster's raw assets
+      (packages/orchestration/raw_loader.py). dbt reads these tables but never builds them.
+    schema: raw
+    tables:
+      - name: spike_events
+        description: >
+          Spike events as delivered: plan names in mixed case with stray spaces, amounts as text,
+          events sometimes re-sent in a later batch. _file is the landing file each row came from.
+        config:
+          event_time: event_date

@@ -12,9 +12,10 @@ from pathlib import Path
 import duckdb
 import pytest
 from dagster import AssetKey, DagsterInstance, materialize
-from test_dbt_ducklake import EXPECTED_DAILY_TOTALS
+from test_dbt_ducklake import EXPECTED_DAILY_TOTALS, write_landing_and_load_raw
 
 ROOT = Path(__file__).resolve().parent.parent
+RAW = AssetKey(["raw", "spike_events"])
 DAILY_TABLES = [
     AssetKey(["base", "spike_events"]),
     AssetKey(["core_metrics", "spike_daily_revenue"]),
@@ -40,7 +41,7 @@ def test_assets_mirror_the_lake_layers(defs_module):
     graph = defs_module.defs.get_repository_def().asset_graph
     expected = {
         # asset: (group, partitioned, upstream)
-        "raw/spike_events": ("raw", False, set()),
+        "raw/spike_events": ("raw", True, set()),
         "base/spike_events": ("base", True, {"raw/spike_events"}),
         "core_metrics/metricflow_time_spine": ("core_metrics", False, set()),
         "core_metrics/spike_daily_revenue": ("core_metrics", True, {"base/spike_events"}),
@@ -87,14 +88,15 @@ def presentation_totals(data_dir: Path) -> dict[str, str]:
 def test_materialize_one_day_then_a_range(defs_module, tmp_path, monkeypatch):
     monkeypatch.setenv("METRICS_DATA_DIR", str(tmp_path))
     d = defs_module
-    assets = [d.dbt_daily_tables, d.dbt_whole_tables]
+    assets = [d.raw_spike_events, d.dbt_daily_tables, d.dbt_whole_tables]
     with DagsterInstance.ephemeral() as instance:
+        write_landing_and_load_raw(tmp_path)  # landing files for the starting history
         whole = materialize([d.dbt_whole_tables], resources=d.defs.resources, instance=instance)
         assert whole.success
 
         one_day = materialize(
             assets,
-            selection=DAILY_TABLES,
+            selection=[RAW, *DAILY_TABLES],
             resources=d.defs.resources,
             instance=instance,
             partition_key="2026-11-03",
@@ -110,7 +112,7 @@ def test_materialize_one_day_then_a_range(defs_module, tmp_path, monkeypatch):
 
         a_range = materialize(
             assets,
-            selection=DAILY_TABLES,
+            selection=[RAW, *DAILY_TABLES],
             resources=d.defs.resources,
             instance=instance,
             tags={
@@ -119,9 +121,9 @@ def test_materialize_one_day_then_a_range(defs_module, tmp_path, monkeypatch):
             },
         )
         assert a_range.success
-        # Single-run backfill: the whole range is one dbt invocation.
-        dbt_steps = [e for e in a_range.all_events if e.event_type_value == "STEP_START"]
-        assert len(dbt_steps) == 1
+        # Single-run backfill: the whole range is one dbt invocation (plus one raw load step).
+        steps = [e.step_key for e in a_range.all_events if e.event_type_value == "STEP_START"]
+        assert steps.count("dbt_daily_tables") == 1
         assert presentation_totals(tmp_path) == EXPECTED_DAILY_TOTALS
 
     assert os.environ["METRICS_DATA_DIR"] == str(tmp_path)

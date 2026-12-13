@@ -38,15 +38,17 @@ Always go through `make`; run `make` alone to list targets.
   - `presentation`: report shapes only. **No new logic**; everything must be recomputable from `core_metrics`.
 - **Naming:** the schema is the layer, the table is the entity (`base.invoice_lines`). Model files are prefixed with their layer (`base_invoice_lines.sql`); `generate_alias_name` strips the prefix. Use model names in `ref()` and dbt commands, `layer.table` in SQL.
 - **Event tables are microbatch on `event_date`:** copy the `config(...)` block documented in the layer README (`incremental`, `microbatch`, `event_time='event_date'`, `batch_size='day'`, `begin=var('lake_start_date')`, `lookback=0`, `partitioned_by=['event_date']`) and set `config: event_time: event_date` in the model's YAML. Dimension tables (accounts, plans) are plain tables.
+- **raw is loaded, not built:** `packages/orchestration/raw_loader.py` replaces a day of `raw.<table>` from `data/landing/<table>/event_date=<day>/batch-NNNN.csv`. dbt declares raw tables as sources. Landing files are never edited in place: a delivery is a new batch file, an undo deletes the batch.
 - **Metric definitions** live in YAML next to the `core_metrics` table they describe. A new dimension must exist in that table first.
 
 ## Dagster rules
 
-- dbt seeds and models become Dagster assets automatically (`packages/orchestration/definitions.py`), keyed `layer/table` and grouped by layer. Don't define dbt assets by hand.
+- dbt models become Dagster assets automatically (`packages/orchestration/definitions.py`), keyed `layer/table` and grouped by layer. Don't define dbt assets by hand.
 - Microbatch models are partitioned by day; everything else is unpartitioned. A new event model needs no Dagster change if it follows the microbatch config.
 - **Any asset that writes to the lake uses `pool="lake_writer"`** (limited to 1): the SQLite catalog allows one writer.
 - Instance settings go in `packages/orchestration/dagster.yaml`; `make` copies it to `data/dagster_home/`. Never edit the copy.
-- Until roadmap PR 3, nothing runs on its own: no sensors, schedules or automation conditions without a roadmap entry.
+- Raw tables are Python assets (`raw/<table>`) that call the raw loader; they handle a range of days (single-run backfill).
+- Nothing runs on its own yet: no sensors, schedules or automation conditions without a roadmap entry.
 
 ## Lake constraints (don't change without a decision record)
 

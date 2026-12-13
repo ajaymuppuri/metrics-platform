@@ -31,9 +31,3 @@ models:
     presentation:
       # Report-ready tables for people. Reads core_metrics only.
       +schema: presentation
-
-seeds:
-  metrics_platform:
-    raw:
-      # Input data, loaded as-is.
-      +schema: raw

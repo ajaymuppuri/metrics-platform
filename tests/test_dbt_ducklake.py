@@ -30,7 +30,7 @@ DBT_PROJECT = ROOT / "dbt"
 BIN = Path(sys.executable).parent
 DATES = ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05"]
 
-# Expected results, worked out by hand from dbt/seeds/raw/spike_events.csv.
+# Expected results, worked out by hand from examples/landing/spike_events.csv.
 # They are fixed on purpose: if the seed changes, these must be updated too.
 EXPECTED_BY_DAY_AND_TIER = {
     ("2026-11-01", "starter"): Decimal("10.00"),
@@ -54,6 +54,18 @@ EXPECTED_DAILY_TOTALS = {
     "2026-11-04": Decimal("39.00"),  # 49 - 10
     "2026-11-05": Decimal("558.00"),  # 499 + 49 + 10
 }
+
+
+def write_landing_and_load_raw(data_dir: Path) -> None:
+    """`make lake` without dbt: starting history into landing, then every day into raw."""
+    env = {**os.environ, "METRICS_DATA_DIR": str(data_dir)}
+    for script, args in [
+        ("packages/generator/landing.py", ["init"]),
+        ("packages/orchestration/raw_loader.py", ["load-all"]),
+    ]:
+        subprocess.run(
+            [sys.executable, str(ROOT / script), *args], env=env, check=True, capture_output=True
+        )
 
 
 def run(tool: str, *args: str, data_dir: Path, check: bool = True) -> subprocess.CompletedProcess:
@@ -99,7 +111,9 @@ def lake_revenue(data_dir: Path) -> dict[tuple[str, str], Decimal]:
 
 @pytest.fixture(scope="module")
 def lake(tmp_path_factory) -> Path:
+    """The starting history (examples/landing) landed, loaded into raw, and built."""
     data_dir = tmp_path_factory.mktemp("data")
+    write_landing_and_load_raw(data_dir)
     run("dbt", "build", "--full-refresh", data_dir=data_dir)
     return data_dir
 

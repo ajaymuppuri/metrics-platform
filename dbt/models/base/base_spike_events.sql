@@ -19,7 +19,7 @@
 
 with latest_per_event as (
     select *
-    from {{ ref('spike_events') }}
+    from {{ source('raw', 'spike_events') }}
     qualify row_number() over (partition by event_id order by _batch desc) = 1
 )
 

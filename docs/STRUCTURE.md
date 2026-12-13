@@ -18,16 +18,20 @@ metrics-platform/
 │   ├── dbt_project.yml       Project settings: folder → schema, lake_start_date, telemetry off
 │   ├── profiles.yml          Connection: in-memory DuckDB + DuckLake lake attached as `lake`
 │   ├── macros/               generate_schema_name, generate_alias_name (naming rules)
-│   ├── seeds/raw/            CSV input loaded as-is into `raw` (spike data today)
 │   └── models/               One folder per layer, each with a README
-│       ├── raw/              `raw`: declarations only (dbt sources from PR 3); never transformed
+│       ├── raw/              `raw`: dbt source declarations (_raw_sources.yml); loaded by the raw loader
 │       ├── base/             `base`: typed, cleaned, deduplicated; reads raw
 │       ├── core_metrics/     `core_metrics`: rollups + MetricFlow semantic models and metrics; reads base
 │       └── presentation/     `presentation`: report-ready tables; reads core_metrics
 │
+├── examples/landing/         Starting history for the landing folder (spike_events.csv)
+│
 ├── packages/                 Python code, one folder per component
+│   ├── generator/
+│   │   └── landing.py        Synthetic source: make lake / drop / undrop / landing
 │   └── orchestration/        Dagster
-│       ├── definitions.py    dbt seeds and models as assets (layer/table), daily partitions, lake_writer pool
+│       ├── definitions.py    raw asset + dbt models as assets (layer/table), daily partitions, lake_writer pool
+│       ├── raw_loader.py     Loads a day of landing files into raw (Dagster asset and make lake)
 │       └── dagster.yaml      Instance settings, copied to data/dagster_home/ (telemetry off, one lake writer)
 │
 ├── scripts/                  Helper scripts called by the Makefile
@@ -55,7 +59,7 @@ metrics-platform/
 | Path | What it is | Created by |
 |---|---|---|
 | `.venv/` | Python environment | `make install` |
-| `data/landing/` | Synthetic source files, one folder per table and day (from PR 2) | generator, `make drop` |
+| `data/landing/` | Synthetic source files: `<table>/event_date=<day>/batch-NNNN.csv` | `make lake`, `make drop`, `make undrop` |
 | `data/lake/`, `data/catalog.sqlite` | The DuckLake lake: Parquet files and catalog | `make dbt`, Dagster |
 | `data/dagster_home/` | Dagster run history, schedules, sensor state | `make run` |
 | `data/clickhouse/` | Local ClickHouse server config and data | `make install`, `make run` |
@@ -68,7 +72,7 @@ metrics-platform/
 
 | New thing | Where | Also |
 |---|---|---|
-| Raw input table | Loaded by Dagster into `raw.<table>` (from PR 3); declared in `dbt/models/raw/_raw_sources.yml` | `event_time: event_date` on the source |
+| Raw input table | Loader in `packages/orchestration/raw_loader.py` + a Dagster asset; declared in `dbt/models/raw/_raw_sources.yml` | `event_time: event_date` on the source |
 | Cleaned version of a raw table | `dbt/models/base/base_<table>.sql` + YAML with tests | Microbatch config if it's an event table |
 | Business rule, join or daily rollup | `dbt/models/core_metrics/core_metrics_<table>.sql` | Reconciliation test against base |
 | Metric or semantic model | YAML next to its table in `dbt/models/core_metrics/` | Dimensions must exist in the table; `make mf ARGS="validate-configs"` |
@@ -89,8 +93,8 @@ Don't create these early or somewhere else; they belong to the roadmap PR shown.
 
 | Path | Roadmap PR |
 |---|---|
-| `packages/generator/`, `examples/landing/` | PR 2: synthetic data, `make drop` |
-| Landing sensor, raw loading assets, automation, schedule (in `packages/orchestration/`); `dbt/models/raw/_raw_sources.yml` | PR 3: raw loading, sensor, base layer |
+| SaaS tables in `packages/generator/` (accounts, plans, invoices, refunds, credits) | PR 2: synthetic SaaS data |
+| Landing sensor, automation, schedule (in `packages/orchestration/`) | Next PRs: landing sensor, then automatic refresh |
 | `core_metrics.daily_revenue`, `presentation.daily_revenue` | PR 4: core metrics and presentation |
 | `packages/metrics_api/` | PR 6: Metrics API |
 | `packages/mcp_server/`, `docs/claude-setup.md` | PR 7: MCP server |
