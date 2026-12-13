@@ -72,20 +72,21 @@ This table is generated from `uv.lock`. A GitHub Action regenerates it and commi
 
 ## Run
 
-`make run` starts ClickHouse and Dagster in the background, waits until each one answers, and ends with a summary:
+`make run` starts ClickHouse, Dagster and the Metrics API in the background, waits until each one answers, and ends with a summary:
 
 ```
 Services
   ✓ DuckDB       1.5.6 with DuckLake (embedded, nothing to start)
   ✓ ClickHouse   http://localhost:8123   (SQL shell: make ch-client)
   ✓ Dagster      http://localhost:3000
+  ✓ Metrics API  http://localhost:8000   (docs: /docs)
 
   Logs: make logs        Stop: Ctrl-C
 ```
 
 A service that fails to start gets a red ✗ with the last lines of its log, and `make run` stops the rest. Leave the terminal running while you work; Ctrl-C stops everything. `make status` prints the same summary from another terminal, and `make logs` follows the service logs, which are written to `data/logs/`.
 
-DuckDB isn't a server, so there's nothing to start: Dagster, dbt and the Metrics API open the lake directly through the DuckDB library. The Metrics API runs on its own for now (`make api`, below). The MCP server isn't started by `make run`: Claude starts it when it needs it (see below).
+DuckDB isn't a server, so there's nothing to start: Dagster, dbt and the Metrics API open the lake directly through the DuckDB library. `make run` starts the Metrics API too (`make api` runs it alone). The MCP server isn't started by `make run`: Claude starts it when it needs it (see below).
 
 ## See the lineage in Dagster
 
@@ -120,7 +121,7 @@ Build the lake first with `make lake`. With `make run`, drops flow through every
 
 ## Ask the Metrics API
 
-`make api` serves the MetricFlow definitions and runs metric queries on http://localhost:8000 (interactive docs at http://localhost:8000/docs). It reads the lake read-only, so it's safe while Dagster is writing.
+`make run` serves the MetricFlow definitions and runs metric queries on http://localhost:8000 (interactive docs at http://localhost:8000/docs); `make api` runs just the API in the foreground. It reads the lake read-only, so it's safe while Dagster is writing, and it picks up dbt's new definitions without a restart. Before the lake exists, `/health` reports `degraded` and queries return `lake_missing`; run `make lake`.
 
 ```bash
 curl localhost:8000/metrics                          # every metric, with owner, synonyms, …
@@ -169,7 +170,7 @@ Telemetry is off for both Dagster (`data/dagster_home/dagster.yaml`) and `clickh
 | `make stop` | Stop everything `make run` started |
 | `make status` | Print the ✓ / ✗ summary of what's running |
 | `make logs` | Follow the Dagster and ClickHouse logs |
-| `make api` | Run the Metrics API on http://localhost:8000 (`API_PORT=` to change) |
+| `make api` | Run only the Metrics API in the foreground (`API_PORT=` to change; `make run` starts it too) |
 | `make mcp-register` / `make mcp-config` | Register the MCP server with Claude Code / print the Claude desktop app entry |
 | `make mcp` | Run the MCP server on stdio by hand |
 | `make dagster` | Run only Dagster, in the foreground with its logs (for debugging) |
