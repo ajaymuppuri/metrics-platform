@@ -250,7 +250,7 @@ UNKNOWN_METRIC = {
 INVALID_QUERY = {
     "model": ErrorResponse,
     "description": "`invalid_query` (MetricFlow's message lists valid names), "
-    "`invalid_date`, `not_a_select` or `execution_error`",
+    "`not_a_select` or `execution_error`. A malformed body (e.g. a bad date) is FastAPI's own 422",
 }
 TIMEOUT = {"model": ErrorResponse, "description": "`query_timeout`"}
 
