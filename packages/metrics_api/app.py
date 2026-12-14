@@ -71,43 +71,37 @@ class ErrorResponse(BaseModel):
     error: ErrorBody
 
 
-class ArtifactFile(BaseModel):
-    path: str
-    modified_at: str | None = Field(description="UTC time dbt last wrote it; null if missing")
-
-
-class DbtArtifacts(BaseModel):
-    semantic_manifest: ArtifactFile = Field(description="Metric definitions")
-    manifest: ArtifactFile = Field(description="Model lineage")
-    error: ErrorBody | None = Field(default=None, description="Why the definitions can't be loaded")
-
-
-class LakeStatus(BaseModel):
-    catalog: str
-    exists: bool
-    snapshot_id: int | None = Field(description="Latest DuckLake snapshot; changes when data does")
-
-
 class Limits(BaseModel):
     max_rows: int
     timeout_seconds: float
 
 
 class HealthResponse(BaseModel):
-    status: str = Field(description="`ok`, or `degraded` if definitions or the lake are missing")
-    metrics: int | None = Field(description="Number of metrics loaded")
-    dbt_artifacts: DbtArtifacts
-    lake: LakeStatus
+    status: str = Field(
+        description="`ok`, or `degraded` if the definitions or the lake are missing"
+    )
+    metrics: int | None = Field(description="Number of metrics loaded; null if they can't be")
+    definitions_updated_at: str | None = Field(
+        description="UTC time dbt last wrote the definitions; null if it hasn't"
+    )
+    snapshot_id: int | None = Field(
+        description="Latest DuckLake snapshot; changes when the data does. Null before the lake exists"
+    )
+    problems: list[str] = Field(description="What's wrong and what to run; empty when `ok`")
     limits: Limits
 
 
 class MetricSummary(BaseModel):
-    name: str = Field(examples=["spike_revenue"])
+    name: str = Field(description="The metric's name in dbt", examples=["spike_revenue"])
     label: str | None
     description: str | None
     type: str = Field(description="simple, derived, ratio, …", examples=["simple"])
-    synonyms: list[str] = Field(description="Other names people use (from `meta.synonyms`)")
-    meta: dict[str, Any] = Field(description="Governance fields: owner, certified, currency, …")
+    owner: str | None = Field(examples=["ajay"])
+    certified: bool | None
+    synonyms: list[str] = Field(description="Other names people use for it", examples=[["SR"]])
+    currency: str | None = Field(examples=["EUR"])
+    revenue_timing: str | None = Field(examples=["billing_date"])
+    meta: dict[str, Any] = Field(description="Any other fields set in the metric's `meta`")
 
 
 class Dimension(BaseModel):
@@ -270,10 +264,10 @@ def create_app(service: MetricsService | None = None) -> FastAPI:
 
     @app.get("/health", tags=["Service"], summary="Is it working?")
     def health() -> HealthResponse:
-        """Status of the definitions and the lake, and the query limits.
+        """Is it working? Always answers 200.
 
-        Always answers 200: `status` is `degraded` when something is missing, e.g. before
-        the first `make lake`.
+        `status` is `degraded` when something is missing, e.g. before the first `make
+        lake`; `problems` then says what to run.
         """
         return HealthResponse.model_validate(svc.health())
 
@@ -293,7 +287,7 @@ def create_app(service: MetricsService | None = None) -> FastAPI:
             ),
         ] = None,
     ) -> list[MetricSummary]:
-        """Metrics with their governance fields. A search with no match returns `[]`."""
+        """One object per metric, with its governance fields. No match returns `[]`."""
         return [MetricSummary.model_validate(m) for m in svc.list_metrics(search)]
 
     @app.get(
@@ -315,7 +309,13 @@ def create_app(service: MetricsService | None = None) -> FastAPI:
         responses={503: NOT_READY},
     )
     def dimensions() -> list[DimensionWithMetrics]:
-        """Every dimension, with the metrics it applies to."""
+        """Every dimension, with the metrics it applies to.
+
+        A dimension isn't queried on its own: it's something you `group_by` or filter a
+        metric by, and it applies to the metrics built on the same table. `metric_time`
+        works for every metric. The time column a metric is aggregated over isn't listed
+        a second time under its table's name; use `metric_time`.
+        """
         return [DimensionWithMetrics.model_validate(d) for d in svc.list_dimensions()]
 
     @app.post(

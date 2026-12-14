@@ -51,22 +51,37 @@ def daily(rows: list[list]) -> dict[str, Decimal]:
 # -- definitions -------------------------------------------------------------
 
 
-def test_health_reports_artifacts_and_lake_snapshot(client: TestClient):
+def test_health_is_small_and_ok_when_everything_is_built(client: TestClient):
     body = client.get("/health").json()
-    assert body["status"] == "ok"
-    assert body["metrics"] == 1
-    assert body["lake"]["exists"] is True
-    assert isinstance(body["lake"]["snapshot_id"], int)
+    assert set(body) == {
+        "status",
+        "metrics",
+        "definitions_updated_at",
+        "snapshot_id",
+        "problems",
+        "limits",
+    }
+    assert (body["status"], body["metrics"], body["problems"]) == ("ok", 1, [])
+    assert isinstance(body["snapshot_id"], int)
+    assert body["definitions_updated_at"]
     assert body["limits"]["max_rows"] == 100
+    assert "/" not in str(body["problems"]), "no local file paths in health"
 
 
-def test_metrics_lists_definitions_with_governance_meta(client: TestClient):
+def test_metrics_lists_one_flat_object_per_metric(client: TestClient):
     [metric] = client.get("/metrics").json()
-    assert metric["name"] == "spike_revenue"
-    assert metric["type"] == "simple"
-    assert metric["synonyms"] == ["SR", "spike rev"]
-    assert metric["meta"]["owner"] == "ajay"
-    assert metric["meta"]["currency"] == "EUR"
+    assert metric == {
+        "name": "spike_revenue",
+        "label": "Spike revenue",
+        "description": "Sum of spike revenue in EUR.",
+        "type": "simple",
+        "owner": "ajay",
+        "certified": False,
+        "synonyms": ["SR", "spike rev"],
+        "currency": "EUR",
+        "revenue_timing": "event_date",
+        "meta": {},  # synonyms and the other governance fields aren't repeated here
+    }
 
 
 @pytest.mark.parametrize("search", ["SR", "sr", "spike rev", "revenue", "Spike revenue"])
@@ -80,8 +95,11 @@ def test_metrics_search_with_no_match_is_empty(client: TestClient):
     assert client.get("/metrics", params={"search": "churn"}).json() == []
 
 
-def test_metric_has_definition_dimensions_and_lineage_to_raw(client: TestClient):
+def test_metric_detail_is_the_list_object_plus_definition_dimensions_lineage(client: TestClient):
+    [listed] = client.get("/metrics").json()
     body = client.get("/metrics/spike_revenue").json()
+    assert {k: body[k] for k in listed} == listed
+    assert set(body) - set(listed) == {"definition", "dimensions", "semantic_models", "lineage"}
     assert body["definition"]["measures"] == [
         {
             "semantic_model": "core_metrics_spike_daily_revenue",
@@ -90,7 +108,7 @@ def test_metric_has_definition_dimensions_and_lineage_to_raw(client: TestClient)
             "expr": "revenue_eur",
         }
     ]
-    assert {d["name"] for d in body["dimensions"]} >= {"metric_time__day", TIER}
+    assert {d["name"] for d in body["dimensions"]} == {"metric_time__day", TIER}
     assert [(t["table"], t["reads"]) for t in body["lineage"]] == [
         ("core_metrics.spike_daily_revenue", ["base.spike_events"]),
         ("base.spike_events", ["raw.spike_events"]),
@@ -111,6 +129,16 @@ def test_dimensions_list_the_metrics_they_apply_to(client: TestClient):
     assert dims[TIER]["type"] == "categorical"
     assert dims[TIER]["metrics"] == ["spike_revenue"]
     assert dims["metric_time__day"]["granularity"] == "day"
+
+
+def test_the_copy_of_metric_time_is_not_listed_but_still_works(client: TestClient):
+    event_date = "spike_revenue_row__event_date"
+    assert event_date not in {d["name"] for d in client.get("/dimensions").json()}
+    # Hidden from the lists, not removed: queries can still group by it.
+    response = client.post(
+        "/query/compile", json={"metrics": ["spike_revenue"], "group_by": [event_date]}
+    )
+    assert response.status_code == 200
 
 
 # -- queries -----------------------------------------------------------------
@@ -294,7 +322,9 @@ def test_health_before_anything_is_built_is_degraded_not_an_error(docs_client: T
     response = docs_client.get("/health")
     assert response.status_code == 200
     body = response.json()
-    assert body["status"] == "degraded"
-    assert body["metrics"] is None
-    assert body["dbt_artifacts"]["error"]["code"] == "dbt_artifacts_missing"
-    assert body["lake"]["exists"] is False
+    assert (body["status"], body["metrics"], body["snapshot_id"]) == ("degraded", None, None)
+    assert body["definitions_updated_at"] is None
+    assert body["problems"] == [
+        "dbt definitions missing: run `make dbt ARGS=parse` (or `make lake`)",
+        "lake missing: run `make lake`",
+    ]
