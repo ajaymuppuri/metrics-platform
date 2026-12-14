@@ -6,6 +6,7 @@ day builds only that day while a range builds every day in one run.
 """
 
 import importlib.util
+import json
 import os
 from pathlib import Path
 
@@ -23,14 +24,29 @@ DAILY_TABLES = [
 ]
 
 
+def load_definitions(clickhouse: bool):
+    """definitions.py, loaded with or without the ClickHouse assets (CLICKHOUSE_ENABLED)."""
+    with pytest.MonkeyPatch.context() as mp:
+        if clickhouse:
+            mp.setenv("CLICKHOUSE_ENABLED", "1")
+        else:
+            mp.delenv("CLICKHOUSE_ENABLED", raising=False)
+        spec = importlib.util.spec_from_file_location(
+            "definitions", ROOT / "packages" / "orchestration" / "definitions.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    return module
+
+
 @pytest.fixture(scope="module")
 def defs_module():
-    spec = importlib.util.spec_from_file_location(
-        "definitions", ROOT / "packages" / "orchestration" / "definitions.py"
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_definitions(clickhouse=False)
+
+
+@pytest.fixture(scope="module")
+def clickhouse_defs():
+    return load_definitions(clickhouse=True)
 
 
 def key(path: str) -> AssetKey:
@@ -74,6 +90,40 @@ def test_dbt_tests_are_asset_checks(defs_module):
         "core_metrics/spike_daily_revenue": 2,  # not_null event_date, accepted_values
         "presentation/spike_daily_revenue": 2,  # unique + not_null event_date
     }
+
+
+CLICKHOUSE_COPY = AssetKey(["clickhouse", "core_metrics", "spike_daily_revenue"])
+
+
+def test_clickhouse_assets_load_only_when_enabled(defs_module):
+    graph = defs_module.defs.get_repository_def().asset_graph
+    assert not [k for k in graph.get_all_asset_keys() if k.path[0] == "clickhouse"]
+
+
+def test_each_daily_core_metrics_table_gets_a_clickhouse_copy(clickhouse_defs):
+    graph = clickhouse_defs.defs.get_repository_def().asset_graph
+    copies = {k for k in graph.get_all_asset_keys() if k.path[0] == "clickhouse"}
+    assert copies == {CLICKHOUSE_COPY}  # not the time spine: it isn't a daily table
+
+    node = graph.get(CLICKHOUSE_COPY)
+    assert node.group_name == "clickhouse"
+    assert {"/".join(p.path) for p in node.parent_keys} == {"core_metrics/spike_daily_revenue"}
+    assert node.partitions_def == clickhouse_defs.daily_partitions
+    assert node.automation_condition.get_label() == "eager_any_day"
+    assert node.pools == {"clickhouse_writer"}  # reads the lake, so not lake_writer
+
+    checks = {c.name for c in graph.asset_check_keys if c.asset_key == CLICKHOUSE_COPY}
+    assert checks == {"matches_lake"}
+
+
+def test_every_copied_table_has_clickhouse_ddl(clickhouse_defs):
+    import clickhouse_sink  # importable: definitions.py put its folder on sys.path
+
+    manifest = json.loads(Path(clickhouse_defs.dbt_project.manifest_path).read_text())
+    tables = clickhouse_sink.tables_from_manifest(manifest)
+    assert tables == ["spike_daily_revenue"]
+    for table in tables:
+        assert clickhouse_sink.ddl_path(table).exists(), f"add DDL for core_metrics.{table}"
 
 
 def presentation_totals(data_dir: Path) -> dict[str, str]:

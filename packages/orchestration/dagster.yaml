@@ -5,8 +5,9 @@
 telemetry:
   enabled: false
 
-# One writer at a time: every lake-writing asset uses the "lake_writer" pool, and
-# the SQLite DuckLake catalog fails concurrent writes (DESIGN.md §5).
+# One writer at a time per pool: every lake-writing asset uses the "lake_writer" pool
+# (the SQLite DuckLake catalog fails concurrent writes, DESIGN.md §5), and the
+# ClickHouse copies use "clickhouse_writer" (copies of a table share its staging table).
 concurrency:
   pools:
     default_limit: 1

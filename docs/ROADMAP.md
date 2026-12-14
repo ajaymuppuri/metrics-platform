@@ -120,17 +120,16 @@ Copies the `core_metrics` tables into a local ClickHouse. See DESIGN.md §7a and
 - CI green, with the ClickHouse tests run (not skipped); locally without ClickHouse they skip.
 - Findings recorded in DESIGN.md §7a.
 
-### PR 9b — ClickHouse sink (issue #22)
+### PR 9b — ClickHouse sink (issue #22) ✅
 
-**Scope**
-- DDL for `core_metrics.daily_revenue` in ClickHouse and its staging table.
-- Dagster asset `clickhouse/core_metrics/daily_revenue`: daily partitions, eager automation, DuckDB → Arrow → `clickhouse-connect` → `REPLACE PARTITION`.
-- Asset check: row count and amount sums per partition match DuckLake; column lists match.
-- `CLICKHOUSE_ENABLED` and `CLICKHOUSE_*` connection settings; assets excluded when disabled.
-- CI job with a `clickhouse/clickhouse-server` service container.
+**Done**
+- `packages/orchestration/clickhouse_sink.py`: `copy_day` (lake day → Arrow → stage → `REPLACE PARTITION`, or `DROP PARTITION` for an empty day), `check_day`, and `load-all` for `make ch-load`.
+- DDL per table in `packages/orchestration/clickhouse/core_metrics/`; today `spike_daily_revenue.sql`.
+- Dagster: `clickhouse/core_metrics/<table>` for every daily `core_metrics` table (from the dbt manifest), daily partitions, `eager_any_day`, pool `clickhouse_writer`, check `matches_lake`. Loaded only with `CLICKHOUSE_ENABLED=1`, which `make run` / `make dagster` set from `CLICKHOUSE`.
+- Tests: copy and check against ClickHouse in CI (`tests/test_clickhouse_sink.py`), the asset graph and DDL coverage (`tests/test_orchestration.py`), automation (`tests/test_auto_refresh.py`).
 
 **Acceptance**
-- With ClickHouse running, `make lake` fills `core_metrics.daily_revenue` in ClickHouse and every asset check passes.
-- A late refund from `make drop` for date D re-materializes D in ClickHouse, and only D.
+- With `make run` up and the starting history, `make ch-load` fills `core_metrics.spike_daily_revenue` in ClickHouse with daily totals 108.00, 460.00, 568.00, 39.00, 558.00, and every check passes.
+- A day changed by `make drop` / `make undrop` is re-copied in ClickHouse by itself, and only that day.
 - With `CLICKHOUSE=0`, Dagster loads and runs without ClickHouse installed.
-- CI green on the PR.
+- CI green, with the ClickHouse tests run.

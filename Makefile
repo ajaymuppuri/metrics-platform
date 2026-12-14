@@ -44,7 +44,7 @@ export UV CLICKHOUSECTL CLICKHOUSE DAGSTER_DEFS DAGSTER_PORT API_PORT SENSOR_INT
 export DO_NOT_TRACK := 1
 
 .PHONY: help install install-uv install-python install-duckdb install-clickhouse dagster-config \
-        run dagster clickhouse api mcp mcp-register mcp-config stop status logs ch-client dbt mf tables show sql \
+        run dagster clickhouse api mcp mcp-register mcp-config stop status logs ch-client ch-load dbt mf tables show sql \
         lake drop undrop landing lake-reset reset \
         test lint format readme
 
@@ -114,7 +114,7 @@ run: dagster-config ## Start ClickHouse, Dagster and the Metrics API; print a âœ
 dagster: dagster-config ## Start only Dagster, in the foreground with its logs (for debugging)
 	@mkdir -p $(DAGSTER_HOME)
 	@echo "Dagster UI: http://localhost:$(DAGSTER_PORT)  (Ctrl-C to stop)"
-	$(UV) run --frozen dagster dev -f $(DAGSTER_DEFS) -p $(DAGSTER_PORT)
+	CLICKHOUSE_ENABLED=$(CLICKHOUSE) $(UV) run --frozen dagster dev -f $(DAGSTER_DEFS) -p $(DAGSTER_PORT)
 
 clickhouse: ## Start the ClickHouse server in the background
 	@if [ ! -f $(CLICKHOUSE_DIR)/.initialised ]; then \
@@ -159,6 +159,10 @@ logs: ## Follow the service logs
 
 ch-client: ## Open a ClickHouse SQL shell
 	@cd $(CLICKHOUSE_DIR) && $(CLICKHOUSECTL) local client
+
+# Dagster keeps ClickHouse up to date day by day; this copies every day at once (first load, repair).
+ch-load: ## Copy every day of the core_metrics tables into ClickHouse (ClickHouse must be running)
+	@$(UV) run --frozen python packages/orchestration/clickhouse_sink.py load-all $(if $(TABLE),--table $(TABLE))
 
 # ---------------------------------------------------------------------------
 # Data
