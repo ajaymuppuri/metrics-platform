@@ -51,7 +51,9 @@ metrics-platform/
 │   ├── test_landing_sensor.py Landing sensor, evaluated directly
 │   ├── test_auto_refresh.py  Automation conditions, evaluated directly
 │   ├── test_metrics_api.py   Metrics API: every endpoint on the spike lake, golden values, sandbox
-│   └── test_mcp_server.py    MCP tools through the MCP SDK client, in-process and over stdio
+│   ├── test_mcp_server.py    MCP tools through the MCP SDK client, in-process and over stdio
+│   ├── test_clickhouse_spike.py  ClickHouse mechanics for the sink: Arrow insert, REPLACE PARTITION, empty days
+│   └── conftest.py           Shared fixtures: ClickHouse client and a throwaway database per test
 │
 ├── docs/
 │   ├── DESIGN.md             Architecture, layers, naming, stack, risks
@@ -61,7 +63,7 @@ metrics-platform/
 │   └── adr/                  Decision records, numbered (0001-…); add a new one per decision
 │
 └── .github/workflows/
-    ├── ci.yml                make install CLICKHOUSE=0 && make test on every PR
+    ├── ci.yml                make install CLICKHOUSE=0 && make test on every PR, with a ClickHouse service container
     └── readme-packages.yml   Regenerates the README package table when dependencies change
 ```
 
@@ -107,4 +109,4 @@ Don't create these early or somewhere else; they belong to the roadmap PR shown.
 | SaaS tables in `packages/generator/` (accounts, plans, invoices, refunds, credits) | PR 2: synthetic SaaS data |
 | Raw assets and landing sensor for every declared source table (in `packages/orchestration/`) | Next: generic raw tables |
 | `core_metrics.daily_revenue`, `presentation.daily_revenue` | PR 4: core metrics and presentation |
-| ClickHouse assets in `packages/orchestration/` | PR 9: ClickHouse sink |
+| ClickHouse assets in `packages/orchestration/` | PR 9b: ClickHouse sink (issue #22) |

@@ -13,14 +13,55 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+
+    # ClickHouse for the ClickHouse tests (docs/adr/0007). Pinned to a 26.8 LTS build so CI
+    # doesn't change under us. Recent images give the passwordless `default` user no
+    # network access, so the image creates a test user instead.
+    services:
+      clickhouse:
+        image: clickhouse/clickhouse-server:26.8.46.6
+        ports:
+          - 8123:8123
+        env:
+          CLICKHOUSE_USER: metrics
+          CLICKHOUSE_PASSWORD: metrics
+          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+        options: >-
+          --health-cmd "clickhouse-client --user metrics --password metrics --query 'SELECT 1'"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+
     steps:
       - uses: actions/checkout@v7
 
       - uses: astral-sh/setup-uv@v7
 
-      # Same commands as on a laptop. ClickHouse isn't needed for these tests.
+      # Same commands as on a laptop. The ClickHouse server comes from the service
+      # container above, so `clickhousectl` isn't installed here.
       - name: Install
         run: make install CLICKHOUSE=0
 
       - name: Test
+        env:
+          CLICKHOUSE_HOST: localhost
+          CLICKHOUSE_PORT: "8123"
+          CLICKHOUSE_USER: metrics
+          CLICKHOUSE_PASSWORD: metrics
+          # The ClickHouse tests fail instead of skipping when the server isn't reachable.
+          CLICKHOUSE_REQUIRED: "1"
+          # What the ClickHouse tests observed (server version, edge-case behaviour).
+          CLICKHOUSE_FINDINGS: ${{ runner.temp }}/clickhouse-findings.txt
         run: make test
+
+      - name: ClickHouse findings
+        if: always()
+        env:
+          CLICKHOUSE_FINDINGS: ${{ runner.temp }}/clickhouse-findings.txt
+        run: |
+          [ -f "$CLICKHOUSE_FINDINGS" ] || { echo "No findings recorded."; exit 0; }
+          echo "## ClickHouse findings" >> "$GITHUB_STEP_SUMMARY"
+          while IFS= read -r line; do
+            echo "::notice title=ClickHouse::$line"
+            echo "- $line" >> "$GITHUB_STEP_SUMMARY"
+          done < "$CLICKHOUSE_FINDINGS"

@@ -103,7 +103,20 @@ Folded into PR 3 and PR 4. The daily schedule (off by default) arrives with PR 3
 
 ## PR 9 — ClickHouse analysis sink (optional)
 
-Can start any time after PR 4, once `core_metrics.daily_revenue` exists. See DESIGN.md §7a and ADR-0007.
+Copies the `core_metrics` tables into a local ClickHouse. See DESIGN.md §7a and ADR-0007. Split in two: 9a proves the ClickHouse mechanics in CI, 9b builds the sink on the spike table `core_metrics.spike_daily_revenue` (it doesn't need to wait for PR 4: `core_metrics.daily_revenue` gets its copy automatically once it exists).
+
+### PR 9a — ClickHouse in CI and a spike on the copy mechanics (issue #21)
+
+**Scope**
+- CI: a `clickhouse/clickhouse-server` service container (pinned), with `CLICKHOUSE_*` settings passed to `make test`.
+- `tests/conftest.py`: a ClickHouse client fixture (skips locally without a server, fails in CI) and a throwaway database per test.
+- `tests/test_clickhouse_spike.py`: Arrow from DuckDB round-trips exactly; `REPLACE PARTITION` from a staging table swaps exactly one day, twice without duplicates; what `DROP PARTITION` and `REPLACE PARTITION` do on a day with no rows.
+
+**Acceptance**
+- CI green, with the ClickHouse tests run (not skipped); locally without ClickHouse they skip.
+- Findings recorded in DESIGN.md §7a.
+
+### PR 9b — ClickHouse sink (issue #22)
 
 **Scope**
 - DDL for `core_metrics.daily_revenue` in ClickHouse and its staging table.
