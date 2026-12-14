@@ -121,7 +121,7 @@ Build the lake first with `make lake`. With `make run`, drops flow through every
 
 ## Ask the Metrics API
 
-`make run` serves the MetricFlow definitions and runs metric queries on http://localhost:8000 (interactive docs at http://localhost:8000/docs); `make api` runs just the API in the foreground. It reads the lake read-only, so it's safe while Dagster is writing, and it picks up dbt's new definitions without a restart. Before the lake exists, `/health` reports `degraded` and queries return `lake_missing`; run `make lake`.
+`make run` serves the MetricFlow definitions and runs metric queries on http://localhost:8000 (Swagger UI at http://localhost:8000/docs, where you can try every endpoint from the browser); `make api` runs just the API in the foreground. It reads the lake read-only, so it's safe while Dagster is writing, and it picks up dbt's new definitions without a restart. Before the lake exists, `/health` reports `degraded` and queries return `lake_missing`; run `make lake`.
 
 ```bash
 curl localhost:8000/metrics                          # every metric, with owner, synonyms, …
@@ -132,7 +132,7 @@ curl localhost:8000/query/run -H 'content-type: application/json' \
   -d '{"metrics": ["spike_revenue"], "group_by": ["metric_time__day"], "start": "2026-11-02", "end": "2026-11-04"}'
 ```
 
-`/query/compile` takes the same body and returns the SQL without running it. All SQL comes from MetricFlow; there's no free-form SQL endpoint. Results are capped at 1,000 rows (`METRICS_MAX_ROWS`) and 30 seconds (`METRICS_QUERY_TIMEOUT`); errors come back as `{"error": {"code": …, "message": …}}`.
+`/query/compile` takes the same body and returns the SQL without running it. In Swagger UI, the request body of both query endpoints has an **Examples** dropdown (total, daily series, by plan tier with a date range, filtered); the OpenAPI spec is at `/openapi.json` and ReDoc at `/redoc`. All SQL comes from MetricFlow; there's no free-form SQL endpoint. Results are capped at 1,000 rows (`METRICS_MAX_ROWS`) and 30 seconds (`METRICS_QUERY_TIMEOUT`); errors come back as `{"error": {"code": …, "message": …}}`.
 
 ## Ask Claude
 

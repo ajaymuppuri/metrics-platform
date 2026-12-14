@@ -232,6 +232,8 @@ FastAPI service on `localhost:8000`. It loads `semantic_manifest.json` (definiti
 
 Errors are structured (unknown metric, invalid dimension, ambiguous synonym) so the AI layer can recover.
 
+Docs: FastAPI serves Swagger UI at `/docs`, ReDoc at `/redoc` and the spec at `/openapi.json`. Every endpoint has a tag, a summary, typed response models and its error codes listed (all in `app.py`), and the query endpoints carry ready-made request examples, so the API can be tried from the browser without writing curl.
+
 How it works (`packages/metrics_api/service.py`, PR 6):
 - MetricFlow's Python engine only **compiles**: it gets a SQL client that reports the DuckDB dialect and refuses to execute. No dbt adapter or profile is involved at query time.
 - The service **executes** on its own in-memory DuckDB with the lake attached as `lake` (the name MetricFlow puts in the SQL), `READ_ONLY`. Before running, it checks the SQL is a single `SELECT`, then limits file access to the data folder (`allowed_directories`, `enable_external_access = false`, `lock_configuration = true`), so a crafted `where` filter can't add statements or read other files.
