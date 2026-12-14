@@ -217,6 +217,13 @@ A local ClickHouse server holds a copy of the **core metrics layer only**, for a
 - **Optional:** the ClickHouse assets load only when `CLICKHOUSE_ENABLED=1` (set by `make run` unless `CLICKHOUSE=0`). Without it, nothing else changes.
 - **Not a source of truth:** MetricFlow, the Metrics API and the MCP server read DuckLake only.
 
+
+**Findings from the spike (PR 9a, `tests/test_clickhouse_spike.py`, ClickHouse 26.8.46.6 in CI):**
+- DuckDB → Arrow → `clickhouse_connect.insert_arrow` round-trips exactly: `date32` → `Date`, `string` → `LowCardinality(String)`, `decimal128(18, 2)` → `Decimal(18, 2)` (values come back as `Decimal('98.00')`), `int64` → `Int64`, columns in the same order. In DuckDB 1.5, `.arrow()` returns a `RecordBatchReader`; call `.read_all()` for a table.
+- `ALTER TABLE t REPLACE PARTITION '<day>' FROM _stage_t` swaps exactly that day and is idempotent; the stage can be truncated and reused. The stage must be created `AS` the target (same structure, engine, partition key).
+- **A day with no rows:** `REPLACE PARTITION` from a stage without that day **fails** (error 36, "source table has no parts in partition") and leaves the day as it was. `DROP PARTITION '<day>'` empties it, and is not an error when the day has no data. So the sink drops the partition when the lake has no rows for the day.
+- CI runs these tests against a `clickhouse/clickhouse-server:26.8.46.6` service container. Recent images give the passwordless `default` user no network access, so CI creates a `metrics` user (`CLICKHOUSE_USER` / `CLICKHOUSE_PASSWORD`). Locally, `make run`'s server is reached as `default` with no password.
+
 ## 8. Metrics API
 
 FastAPI service on `localhost:8000`. It loads `semantic_manifest.json` (definitions) and `manifest.json` (model lineage) at startup and on change, and uses MetricFlow's Python engine to compile queries.
@@ -343,7 +350,7 @@ GitHub Actions on every PR, running the same Makefile targets:
 3. `dbt build` (models + tests)
 4. `mf validate-configs` + golden queries
 5. `pytest` (API contract tests, MCP tool tests, Dagster definitions load)
-6. ClickHouse sink tests against a `clickhouse/clickhouse-server` service container; locally they skip when no server is running
+6. ClickHouse tests against a pinned `clickhouse/clickhouse-server` service container (`CLICKHOUSE_REQUIRED=1`, so they can't silently skip there); locally they skip when no server is running. What they observe is shown as notices on the run
 
 ## 14. Risks and open items
 
