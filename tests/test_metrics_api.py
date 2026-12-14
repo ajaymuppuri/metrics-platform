@@ -99,7 +99,13 @@ def test_metric_detail_is_the_list_object_plus_definition_dimensions_lineage(cli
     [listed] = client.get("/metrics").json()
     body = client.get("/metrics/spike_revenue").json()
     assert {k: body[k] for k in listed} == listed
-    assert set(body) - set(listed) == {"definition", "dimensions", "semantic_models", "lineage"}
+    assert set(body) - set(listed) == {
+        "definition",
+        "dimensions",
+        "semantic_models",
+        "lineage",
+        "sql",
+    }
     assert body["definition"]["measures"] == [
         {
             "semantic_model": "core_metrics_spike_daily_revenue",
@@ -114,6 +120,37 @@ def test_metric_detail_is_the_list_object_plus_definition_dimensions_lineage(cli
         ("base.spike_events", ["raw.spike_events"]),
         ("raw.spike_events", []),
     ]
+
+
+def test_metric_detail_has_the_sql_that_gives_it_by_day(client: TestClient):
+    sql = client.get("/metrics/spike_revenue").json()["sql"]
+    same_request = client.post(
+        "/query/compile",
+        json={
+            "metrics": ["spike_revenue"],
+            "group_by": ["metric_time__day"],
+            "order_by": ["metric_time__day"],
+        },
+    ).json()["sql"]
+    assert sql == same_request, "the field is exactly what /query/compile returns"
+    assert "SUM(revenue_eur)" in sql
+    assert '"lake"."core_metrics"."spike_daily_revenue"' in sql
+    assert "ORDER BY metric_time__day" in sql
+
+
+def test_running_the_daily_query_executes_exactly_the_sql_on_the_metric(client: TestClient):
+    """The SQL on the metric is what runs: /query/run returns it, with the golden totals."""
+    sql = client.get("/metrics/spike_revenue").json()["sql"]
+    ran = client.post(
+        "/query/run",
+        json={
+            "metrics": ["spike_revenue"],
+            "group_by": ["metric_time__day"],
+            "order_by": ["metric_time__day"],
+        },
+    ).json()
+    assert ran["sql"] == sql
+    assert daily(ran["rows"]) == EXPECTED_DAILY_TOTALS
 
 
 def test_unknown_metric_is_a_structured_404_with_suggestions(client: TestClient):

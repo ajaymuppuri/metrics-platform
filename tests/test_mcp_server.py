@@ -90,6 +90,12 @@ def test_describe_metric_includes_lineage(server):
     ]
 
 
+def test_describe_metric_includes_the_sql_by_day(server):
+    sql = call(server, "describe_metric", name="spike_revenue").structured_content["sql"]
+    assert "SUM(revenue_eur)" in sql
+    assert '"lake"."core_metrics"."spike_daily_revenue"' in sql
+
+
 def test_unknown_metric_is_a_structured_tool_error(server):
     error = error_of(call(server, "describe_metric", name="net_revenue"))
     assert error["code"] == "unknown_metric"

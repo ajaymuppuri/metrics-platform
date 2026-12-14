@@ -275,7 +275,25 @@ class MetricsService:
             "dimensions": [_dimension_summary(d) for d in _advertised_dimensions(metric, lookup)],
             "semantic_models": semantic_models,
             "lineage": _lineage(loaded.manifest, semantic_models),
+            "sql": self._reference_sql(metric.name),
         }
+
+    def _reference_sql(self, name: str) -> str | None:
+        """The SQL for the metric by day, as MetricFlow generates it (nothing is run).
+
+        A metric has no single SQL: it depends on grouping, filters and dates. This is
+        the usual way to read one, a daily series, and it is exactly what `compile` returns
+        for that request. A metric with no daily time falls back to one total; if neither
+        compiles, `None` (the rest of the detail is still useful).
+        """
+        for group_by in (("metric_time__day",), ()):
+            try:
+                return self.compile(
+                    MetricQuery(metrics=(name,), group_by=group_by, order_by=group_by)
+                )
+            except MetricsError:
+                continue
+        return None
 
     def list_dimensions(self) -> list[dict[str, Any]]:
         """Every dimension, with the metrics that can be grouped or filtered by it."""
