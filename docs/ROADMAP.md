@@ -105,7 +105,11 @@ Folded into PR 3 and PR 4. The daily schedule (off by default) arrives with PR 3
 
 Copies the `core_metrics` tables into a local ClickHouse. See DESIGN.md §7a and ADR-0007. Split in two: 9a proves the ClickHouse mechanics in CI, 9b builds the sink on the spike table `core_metrics.spike_daily_revenue` (it doesn't need to wait for PR 4: `core_metrics.daily_revenue` gets its copy automatically once it exists).
 
-### PR 9a — ClickHouse in CI and a spike on the copy mechanics (issue #21)
+### PR 9a — ClickHouse in CI and a spike on the copy mechanics (issue #21) ✅
+
+**Done**
+- CI runs the ClickHouse tests against `clickhouse/clickhouse-server:26.8.46.6`; they are required there and skip locally without a server.
+- Findings (DESIGN.md §7a): the Arrow round-trip is exact; `REPLACE PARTITION` swaps one day idempotently; it **refuses** a stage without that day, so an empty day is handled with `DROP PARTITION`, which is safe even when the day has no data.
 
 **Scope**
 - CI: a `clickhouse/clickhouse-server` service container (pinned), with `CLICKHOUSE_*` settings passed to `make test`.

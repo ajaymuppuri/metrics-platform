@@ -14,6 +14,8 @@ from datetime import date
 from decimal import Decimal
 
 import duckdb
+import pytest
+from clickhouse_connect.driver.exceptions import DatabaseError
 from conftest import record_finding
 
 COLUMNS = ["event_date", "plan_tier", "revenue_eur", "events"]
@@ -145,7 +147,9 @@ def test_staging_table_is_reusable_after_truncate(ch, ch_database):
 
 # -- A day with no rows ---------------------------------------------------------
 # When a day's rows all disappear from the lake, the sink must empty that day in
-# ClickHouse too. These record what each option does, so issue #22 can pick one.
+# ClickHouse too. Observed on ClickHouse 26.8 (CI, PR #23): REPLACE PARTITION refuses an
+# empty source, and DROP PARTITION is safe on any day. So for a day with no rows the
+# sink drops the partition instead of replacing it.
 
 
 def test_dropping_a_partition_empties_one_day(ch, ch_database):
@@ -158,34 +162,26 @@ def test_dropping_a_partition_empties_one_day(ch, ch_database):
     assert rows(ch, db) == [(NOV_1, "pro", Decimal("98.00"), 2)]
 
 
-def test_dropping_a_partition_that_does_not_exist(ch, ch_database):
-    """Probe: does DROP PARTITION raise for a day that has no data?"""
+def test_dropping_a_partition_that_does_not_exist_is_not_an_error(ch, ch_database):
     db = ch_database
     create_tables(ch, db)
     insert(ch, db, "t", [(NOV_1, "pro", Decimal("98.00"), 2)])
 
-    try:
-        ch.command(f"ALTER TABLE {db}.t DROP PARTITION '{NOV_9}'")
-        outcome = "no error"
-    except Exception as e:  # noqa: BLE001 - recording what happens is the point
-        outcome = f"raises {type(e).__name__}: {str(e).splitlines()[0][:200]}"
-    record_finding(f"DROP PARTITION of a day with no data: {outcome}")
+    ch.command(f"ALTER TABLE {db}.t DROP PARTITION '{NOV_9}'")  # no data that day
 
-    assert rows(ch, db) == [(NOV_1, "pro", Decimal("98.00"), 2)]  # either way, nothing lost
+    assert rows(ch, db) == [(NOV_1, "pro", Decimal("98.00"), 2)]
 
 
-def test_replace_partition_from_a_stage_without_that_day(ch, ch_database):
-    """Probe: does REPLACE PARTITION from an empty stage empty the day, keep it, or raise?"""
+def test_replace_partition_refuses_a_stage_without_that_day(ch, ch_database):
+    """ClickHouse error 36 ("source table has no parts in partition"); nothing changes."""
     db = ch_database
     create_tables(ch, db)
     insert(ch, db, "t", [(NOV_1, "pro", Decimal("98.00"), 2), (NOV_2, "pro", Decimal("-49.00"), 1)])
 
-    try:
+    with pytest.raises(DatabaseError, match="Code: 36"):
         replace_day(ch, db, NOV_2)
-        left = [r for r in rows(ch, db) if r[0] == NOV_2]
-        outcome = "empties the day" if not left else "leaves the day unchanged"
-    except Exception as e:  # noqa: BLE001 - recording what happens is the point
-        outcome = f"raises {type(e).__name__}: {str(e).splitlines()[0][:200]}"
-    record_finding(f"REPLACE PARTITION from a stage without that day: {outcome}")
 
-    assert [r for r in rows(ch, db) if r[0] == NOV_1] == [(NOV_1, "pro", Decimal("98.00"), 2)]
+    assert rows(ch, db) == [
+        (NOV_1, "pro", Decimal("98.00"), 2),
+        (NOV_2, "pro", Decimal("-49.00"), 1),  # the day is left as it was
+    ]
