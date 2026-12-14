@@ -126,7 +126,7 @@ Build the lake first with `make lake`. With `make run`, drops flow through every
 ```bash
 curl localhost:8000/metrics                          # every metric, with owner, synonyms, …
 curl 'localhost:8000/metrics?search=SR'              # find a metric by name, label or synonym
-curl localhost:8000/metrics/spike_revenue            # definition, dimensions, lineage down to raw
+curl localhost:8000/metrics/spike_revenue            # definition, dimensions, SQL by day, lineage
 curl localhost:8000/dimensions                       # what you can group and filter by
 curl localhost:8000/query/run -H 'content-type: application/json' \
   -d '{"metrics": ["spike_revenue"], "group_by": ["metric_time__day"], "start": "2026-11-02", "end": "2026-11-04"}'

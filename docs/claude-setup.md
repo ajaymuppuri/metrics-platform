@@ -32,7 +32,7 @@ prints an entry with absolute paths. Add it under `mcpServers` in `~/Library/App
 | Tool | What it does |
 |---|---|
 | `list_metrics(search?)` | Lists metrics, or finds them by name, label, synonym or description |
-| `describe_metric(name)` | Definition, governance fields (owner, certified, synonyms, currency, …), dimensions, lineage down to `raw` |
+| `describe_metric(name)` | Definition, governance fields (owner, certified, synonyms, currency, …), dimensions, the SQL by day, lineage down to `raw` |
 | `compile_metric_query(...)` | The MetricFlow SQL for a query, not run |
 | `run_metric_query(...)` | Runs it read-only: rows, whether they were truncated, and the SQL |
 

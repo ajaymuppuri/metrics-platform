@@ -100,7 +100,8 @@ def create_server(service: MetricsService | None = None) -> MCPServer:
 
     @server.tool(annotations=READ_ONLY)
     def describe_metric(name: str) -> dict[str, Any]:
-        """A metric's definition, owner and other governance fields, dimensions and lineage down to raw tables.
+        """A metric's definition, owner and other governance fields, dimensions, lineage down to raw
+        tables, and the SQL that gives it by day.
 
         Args:
             name: Exact metric name from list_metrics.
