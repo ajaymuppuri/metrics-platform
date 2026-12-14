@@ -217,3 +217,84 @@ def test_missing_dbt_artifacts_is_a_structured_503(lake: Path, tmp_path: Path):
     response = TestClient(create_app(service)).get("/metrics")
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "dbt_artifacts_missing"
+
+
+# -- Swagger / OpenAPI ---------------------------------------------------------
+# These only read the API's own description, so they need no lake or dbt artifacts.
+
+
+@pytest.fixture(scope="module")
+def docs_client(tmp_path_factory) -> TestClient:
+    empty = tmp_path_factory.mktemp("empty")
+    return TestClient(create_app(MetricsService(Settings(data_dir=empty, dbt_target=empty))))
+
+
+def test_swagger_redoc_and_openapi_are_served(docs_client: TestClient):
+    assert docs_client.get("/docs").status_code == 200
+    assert docs_client.get("/redoc").status_code == 200
+    assert docs_client.get("/openapi.json").json()["info"]["title"] == "Metrics API"
+
+
+def test_every_endpoint_is_tagged_and_summarised(docs_client: TestClient):
+    paths = docs_client.get("/openapi.json").json()["paths"]
+    assert set(paths) == {
+        "/health",
+        "/metrics",
+        "/metrics/{name}",
+        "/dimensions",
+        "/query/compile",
+        "/query/run",
+    }
+    for path, operations in paths.items():
+        for method, operation in operations.items():
+            assert operation["tags"], f"{method} {path} has no tag"
+            assert operation["summary"], f"{method} {path} has no summary"
+
+
+@pytest.mark.parametrize("path", ["/query/compile", "/query/run"])
+def test_query_endpoints_offer_ready_made_examples(docs_client: TestClient, path: str):
+    body = docs_client.get("/openapi.json").json()["paths"][path]["post"]["requestBody"]
+    assert list(body["content"]["application/json"]["examples"]) == [
+        "total",
+        "daily",
+        "by_tier",
+        "filtered",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "codes"),
+    [
+        ("get", "/metrics", {"200", "503"}),
+        ("get", "/metrics/{name}", {"200", "404", "503"}),
+        ("get", "/dimensions", {"200", "503"}),
+        ("post", "/query/compile", {"200", "400", "404", "503"}),
+        ("post", "/query/run", {"200", "400", "404", "503", "504"}),
+    ],
+)
+def test_documented_error_codes_use_the_error_shape(
+    docs_client: TestClient, method: str, path: str, codes: set[str]
+):
+    responses = docs_client.get("/openapi.json").json()["paths"][path][method]["responses"]
+    assert codes <= set(responses)
+    for code in codes - {"200"}:
+        schema = responses[code]["content"]["application/json"]["schema"]
+        assert schema == {"$ref": "#/components/schemas/ErrorResponse"}
+
+
+def test_success_responses_have_typed_schemas(docs_client: TestClient):
+    spec = docs_client.get("/openapi.json").json()
+    schemas = spec["components"]["schemas"]
+    assert {"HealthResponse", "MetricSummary", "MetricDetail", "RunResponse"} <= set(schemas)
+    run_ok = spec["paths"]["/query/run"]["post"]["responses"]["200"]["content"]
+    assert run_ok["application/json"]["schema"] == {"$ref": "#/components/schemas/RunResponse"}
+
+
+def test_health_before_anything_is_built_is_degraded_not_an_error(docs_client: TestClient):
+    response = docs_client.get("/health")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "degraded"
+    assert body["metrics"] is None
+    assert body["dbt_artifacts"]["error"]["code"] == "dbt_artifacts_missing"
+    assert body["lake"]["exists"] is False
