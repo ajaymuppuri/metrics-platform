@@ -137,7 +137,8 @@ def test_the_dagster_asset_copies_its_days_and_its_check_passes(ch, sink_setting
     )
     defs = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(defs)
-    [asset] = [a for a in defs.defs.assets if a.key.path[0] == "clickhouse"]
+    # dbt's assets definition has several keys, so look at .keys, not .key.
+    [asset] = [a for a in defs.defs.assets if any(k.path[0] == "clickhouse" for k in a.keys)]
 
     with DagsterInstance.ephemeral() as instance:
         result = materialize(
