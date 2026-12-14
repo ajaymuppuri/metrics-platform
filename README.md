@@ -145,6 +145,25 @@ make mcp-config      # Claude desktop app: prints the entry for claude_desktop_c
 
 Then ask, for example, "what was daily spike revenue for pro customers last week?". Details and troubleshooting: [docs/claude-setup.md](docs/claude-setup.md).
 
+## Query the data in ClickHouse
+
+With ClickHouse on (the default), Dagster keeps a copy of the metrics layer (`core_metrics` tables, not `raw` or `base`) in ClickHouse: the `clickhouse` group in the Dagster UI has one asset per table, and every day that changes in the lake is copied again by itself. The first time, copy what's already there:
+
+```bash
+make run          # in one terminal
+make ch-load      # in another: copies every day, then checks each against the lake
+make ch-client    # ClickHouse SQL shell
+```
+
+```sql
+SELECT event_date, sum(revenue_eur) AS revenue_eur
+FROM core_metrics.spike_daily_revenue
+GROUP BY event_date
+ORDER BY event_date;
+```
+
+ClickHouse is an analysis copy: the Metrics API and Claude read the lake. Each copy is checked against the lake (row count and sums per day; `matches_lake` in Dagster). `make run CLICKHOUSE=0` runs without it.
+
 ## Where the data lives
 
 Everything the platform creates is in `data/` inside the repo, ignored by git:
@@ -175,6 +194,7 @@ Telemetry is off for both Dagster (`data/dagster_home/dagster.yaml`) and `clickh
 | `make mcp` | Run the MCP server on stdio by hand |
 | `make dagster` | Run only Dagster, in the foreground with its logs (for debugging) |
 | `make ch-client` | Open a ClickHouse SQL shell |
+| `make ch-load` | Copy every day of the `core_metrics` tables into ClickHouse (first load, repair; `TABLE=` for one table) |
 | `make test` | Lint, check the README package table, run tests |
 | `make lint` / `make format` | Check or fix formatting and lint rules |
 | `make readme` | Regenerate the package table from `uv.lock` |

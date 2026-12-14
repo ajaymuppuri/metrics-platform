@@ -35,9 +35,11 @@ metrics-platform/
 │   ├── mcp_server/
 │   │   └── server.py         MCP server for Claude (stdio): four read-only tools over metrics_api/service.py
 │   └── orchestration/        Dagster
-│       ├── definitions.py    raw asset + dbt models as assets (layer/table), daily partitions, landing sensor, automation, lake_writer pool
+│       ├── definitions.py    raw asset + dbt models as assets (layer/table), daily partitions, landing sensor, automation, lake_writer pool; ClickHouse copies when CLICKHOUSE_ENABLED=1
 │       ├── raw_loader.py     Loads a day of landing files into raw (Dagster asset and make lake)
-│       └── dagster.yaml      Instance settings, copied to data/dagster_home/ (telemetry off, one lake writer)
+│       ├── clickhouse_sink.py  Copies and checks a day of a core_metrics table in ClickHouse (Dagster asset and make ch-load)
+│       ├── clickhouse/core_metrics/  ClickHouse DDL, one .sql per copied table (table + staging table)
+│       └── dagster.yaml      Instance settings, copied to data/dagster_home/ (telemetry off, one writer per pool)
 │
 ├── scripts/                  Helper scripts called by the Makefile
 │   ├── services.sh           Start / stop / health-check services; the ✓ / ✗ summaries
@@ -53,6 +55,7 @@ metrics-platform/
 │   ├── test_metrics_api.py   Metrics API: every endpoint on the spike lake, golden values, sandbox
 │   ├── test_mcp_server.py    MCP tools through the MCP SDK client, in-process and over stdio
 │   ├── test_clickhouse_spike.py  ClickHouse mechanics for the sink: Arrow insert, REPLACE PARTITION, empty days
+│   ├── test_clickhouse_sink.py   The sink against ClickHouse: copy, one day only, empty days, check, the Dagster asset
 │   └── conftest.py           Shared fixtures: ClickHouse client and a throwaway database per test
 │
 ├── docs/
@@ -89,6 +92,7 @@ metrics-platform/
 | Cleaned version of a raw table | `dbt/models/base/base_<table>.sql` + YAML with tests | Microbatch config if it's an event table |
 | Business rule, join or daily rollup | `dbt/models/core_metrics/core_metrics_<table>.sql` | Reconciliation test against base |
 | Metric or semantic model | YAML next to its table in `dbt/models/core_metrics/` | Dimensions must exist in the table; `make mf ARGS="validate-configs"` |
+| ClickHouse copy of a new daily `core_metrics` table | Nothing in Dagster: the asset follows the dbt model. Add `packages/orchestration/clickhouse/core_metrics/<table>.sql` | Column types match the dbt model; `tests/test_orchestration.py` fails without the file |
 | Report table | `dbt/models/presentation/presentation_<table>.sql` | No new logic |
 | dbt macro | `dbt/macros/` | `dbt/README.md` macros table |
 | Python component (generator, API, MCP server) | `packages/<name>/` | See ROADMAP for which PR adds it |
@@ -109,4 +113,3 @@ Don't create these early or somewhere else; they belong to the roadmap PR shown.
 | SaaS tables in `packages/generator/` (accounts, plans, invoices, refunds, credits) | PR 2: synthetic SaaS data |
 | Raw assets and landing sensor for every declared source table (in `packages/orchestration/`) | Next: generic raw tables |
 | `core_metrics.daily_revenue`, `presentation.daily_revenue` | PR 4: core metrics and presentation |
-| ClickHouse assets in `packages/orchestration/` | PR 9b: ClickHouse sink (issue #22) |

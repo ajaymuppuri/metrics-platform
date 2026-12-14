@@ -138,8 +138,11 @@ start_dagster() {
   # Job control gives Dagster its own process group, so stop_dagster can stop the
   # webserver, daemon and code server together. Logs go to a file so the summary
   # stays the last thing on screen; `make logs` follows them.
+  # CLICKHOUSE_ENABLED loads the ClickHouse copy assets (DESIGN.md §7a). It's set here,
+  # not exported by the Makefile, so `make test` sees the same assets with or without it.
   set -m
-  "$ROOT/.venv/bin/dagster" dev -f "$DAGSTER_DEFS" -p "$DAGSTER_PORT" > "$LOGS/dagster.log" 2>&1 &
+  CLICKHOUSE_ENABLED="$CLICKHOUSE" "$ROOT/.venv/bin/dagster" dev -f "$DAGSTER_DEFS" -p "$DAGSTER_PORT" \
+    > "$LOGS/dagster.log" 2>&1 &
   local pid=$!
   set +m
   echo "$pid" > "$DAGSTER_PID_FILE"

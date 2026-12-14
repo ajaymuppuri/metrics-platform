@@ -176,6 +176,7 @@ Code: `packages/orchestration/definitions.py`; instance settings: `packages/orch
 - Every lake-writing asset is in the `lake_writer` pool; `dagster.yaml` sets `concurrency.pools.default_limit: 1`, so only one write runs at a time. Telemetry is off.
 - **Landing sensor** (on by default, every `SENSOR_INTERVAL` seconds, default 5): compares each day's landing files (name, size, modified time) with the previous tick and requests `raw/spike_events` for every added, changed or emptied day. Run keys are built from the change (fingerprint before → after), so a day that returns to an earlier state after `make undrop` is still reloaded. The generator writes files atomically (temporary name, then rename), so a half-written file is never read.
 - **Automation** (sensor `automation`, on by default, same interval): every dbt microbatch model gets `eager_any_day` = `AutomationCondition.eager()` without `in_latest_time_window()`. Plain eager only acts on the latest partition (today), so late rows for earlier days would never propagate. A changed `raw` day requests that day in `base`, `core_metrics` and `presentation` in one evaluation, which Dagster runs as one run. `raw` and the time spine have no automation.
+- **ClickHouse copies** (only with `CLICKHOUSE_ENABLED=1`, §7a): every daily `core_metrics` table gets `clickhouse/core_metrics/<table>` in group `clickhouse`, with the same partitions and `eager_any_day`, so a changed day reaches ClickHouse in the same evaluation. They use the `clickhouse_writer` pool (limited to 1 by `pools.default_limit`), not `lake_writer`: they only read the lake.
 - dbt is re-parsed only when files under `dbt/` changed since the last parse; every run re-imports the definitions, and an unconditional parse added ~6 s per run.
 
 **Planned (roadmap PR 3):**
@@ -193,8 +194,8 @@ Code: `packages/orchestration/definitions.py`; instance settings: `packages/orch
 
 A local ClickHouse server holds a copy of the **core metrics layer only**, for ad-hoc analysis. ClickHouse can't read DuckLake directly (it supports Iceberg, Delta Lake, Hudi and Paimon), so Dagster copies the data. See ADR-0007.
 
-- **Scope:** every `core_metrics` fact table, currently `core_metrics.daily_revenue`. `core_metrics.metricflow_time_spine` is not copied.
-- **Server:** open-source ClickHouse, installed with `make install` and started by `make run` (`clickhousectl`, data under `data/clickhouse/`). HTTP on `localhost:8123`. Host, port, user and password come from `CLICKHOUSE_*` env vars, so a ClickHouse Cloud trial can be targeted without code changes.
+- **Scope:** every daily (microbatch) `core_metrics` table, read from the dbt manifest; today `core_metrics.spike_daily_revenue`, and `core_metrics.daily_revenue` once it exists (it needs a DDL file; a test enforces that). `core_metrics.metricflow_time_spine` is not copied. `raw` and `base` aren't copied either: `raw` is already queryable in the lake and of little use for analysis; copying `base` for row-level drill-down would be a new decision.
+- **Server:** open-source ClickHouse, installed with `make install` and started by `make run` (`clickhousectl`, data under `data/clickhouse/`). HTTP on `localhost:8123`. Host, port, user, password and database come from `CLICKHOUSE_HOST`, `_PORT`, `_USER`, `_PASSWORD` and `_DATABASE` (defaults: `localhost`, `8123`, `default`, empty, `core_metrics`), so a ClickHouse Cloud trial can be targeted without code changes, and tests write to a throwaway database.
 - **Tables:** same naming as the lake: the ClickHouse database is the layer and the table is the entity, so `core_metrics.daily_revenue` has the same name in both:
   ```sql
   CREATE TABLE IF NOT EXISTS core_metrics.daily_revenue (
@@ -210,11 +211,12 @@ A local ClickHouse server holds a copy of the **core metrics layer only**, for a
   PARTITION BY event_date
   ORDER BY (event_date, plan_tier, billing_interval, country);
   ```
-  DDL lives as SQL files next to the assets and runs on first materialization.
-- **Assets:** `clickhouse/core_metrics/<table>`, downstream of the matching dbt asset, same daily partitions, `AutomationCondition.eager()`. A lake partition rebuilt by late data is rebuilt in ClickHouse too.
-- **Write path per partition:** DuckDB reads that `event_date` from a read-only lake attachment as Arrow → `clickhouse-connect` inserts into `core_metrics._stage_<table>` → `ALTER TABLE core_metrics.<table> REPLACE PARTITION '<date>' FROM core_metrics._stage_<table>` (atomic, idempotent). A date with no rows drops the partition.
-- **Asset check:** per partition, row count and the sum of every amount column match DuckLake; column lists must match the dbt model.
-- **Optional:** the ClickHouse assets load only when `CLICKHOUSE_ENABLED=1` (set by `make run` unless `CLICKHOUSE=0`). Without it, nothing else changes.
+  That's the planned table; today's DDL is `packages/orchestration/clickhouse/core_metrics/spike_daily_revenue.sql`. DDL lives as one SQL file per table (with a `{database}` placeholder) and runs, idempotently, before every copy.
+- **Assets:** `clickhouse/core_metrics/<table>` (`definitions.py`), downstream of the matching dbt asset, same daily partitions, `eager_any_day` (plain `eager()` would only copy today). A lake partition rebuilt by late data is rebuilt in ClickHouse too.
+- **First load:** adding the asset to a lake that's already built copies nothing by itself (no upstream day changed; `tests/test_auto_refresh.py`). `make ch-load` copies every day from `lake_start_date` to today, and is also the repair command; a backfill of all partitions in the Dagster UI does the same.
+- **Write path per partition** (`clickhouse_sink.copy_day`): DuckDB reads that `event_date` from a read-only lake attachment as Arrow → `clickhouse-connect` inserts into `core_metrics._stage_<table>` → `ALTER TABLE core_metrics.<table> REPLACE PARTITION '<date>' FROM core_metrics._stage_<table>` (atomic, idempotent). A date with no rows drops the partition (`REPLACE` refuses an empty source; see the findings below).
+- **Asset check** `matches_lake` (`clickhouse_sink.check_day`): per partition, the column names and order, the row count and the sum of every numeric column match DuckLake. One result per run (a range run checks every day in it); a failing check logs each difference.
+- **Optional:** the ClickHouse assets load only when `CLICKHOUSE_ENABLED=1`. `scripts/services.sh` (for `make run`) and `make dagster` set it from `CLICKHOUSE`, only on the Dagster process, so `make test` sees the same assets either way. Without it, nothing else changes.
 - **Not a source of truth:** MetricFlow, the Metrics API and the MCP server read DuckLake only.
 
 
@@ -303,6 +305,7 @@ metrics-platform/
 | `make run` | Start ClickHouse and `dagster dev` in the background (and the Metrics API), wait for each to answer, print a ✓ / ✗ summary with links; Ctrl-C stops everything |
 | `make stop` / `make status` / `make logs` | Stop services / print the ✓ / ✗ summary / follow `data/logs/` |
 | `make ch-client` | ClickHouse SQL shell |
+| `make ch-load` | Copy every day of the `core_metrics` tables into ClickHouse (first load, repair); `TABLE=` for one table |
 | `make test` | ruff, README package table check, pytest; later dbt build + tests on a tiny seeded lake, `mf validate-configs`, golden queries |
 | `make lint` / `make format` | Check / fix formatting and lint rules |
 | `make readme` | Regenerate the README package table from `uv.lock` |

@@ -16,6 +16,11 @@
   for every day whose landing files were added, changed or deleted.
 - automation (on by default, same interval): when a day of an upstream table changes,
   the same day of base, core_metrics and presentation is rebuilt, layer by layer.
+- ClickHouse (only when CLICKHOUSE_ENABLED=1, which `make run` sets unless CLICKHOUSE=0):
+  every daily core_metrics table gets clickhouse/core_metrics/<table>, which copies the
+  same day into ClickHouse after the lake rebuilds it (clickhouse_sink.py), and a
+  matches_lake check. These read the lake, so they use the "clickhouse_writer" pool
+  instead of "lake_writer" (DESIGN.md §7a).
 """
 
 # No `from __future__ import annotations`: Dagster inspects the `context` type hint at load time.
@@ -30,6 +35,8 @@ from typing import Any
 
 import yaml
 from dagster import (
+    AssetCheckResult,
+    AssetCheckSpec,
     AssetExecutionContext,
     AssetKey,
     AssetSelection,
@@ -58,9 +65,14 @@ os.environ["PATH"] = f"{Path(sys.executable).parent}{os.pathsep}{os.environ.get(
 
 # Sibling modules (raw_loader) live next to this file; `dagster dev -f` doesn't add it to the path.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import clickhouse_sink
 import raw_loader
 
 LAKE_WRITER_POOL = "lake_writer"
+# One ClickHouse copy at a time: copies of a table share its staging table.
+# dagster.yaml's pools.default_limit (1) applies.
+CLICKHOUSE_POOL = "clickhouse_writer"
+CLICKHOUSE_ENABLED = os.environ.get("CLICKHOUSE_ENABLED") == "1"
 # How often sensors check for changes, in seconds. `make run` passes SENSOR_INTERVAL (default 5).
 SENSOR_INTERVAL = int(os.environ.get("SENSOR_INTERVAL", "5"))
 RAW_SPIKE_EVENTS = AssetKey(["raw", "spike_events"])
@@ -250,8 +262,60 @@ def dbt_whole_tables(context: AssetExecutionContext, dbt: DbtCliResource):
     yield from dbt.cli(["build"], context=context).stream()
 
 
+def clickhouse_copy(table: str):
+    """clickhouse/core_metrics/<table>: the lake's days of core_metrics.<table>, copied."""
+    key = AssetKey(["clickhouse", clickhouse_sink.LAYER, table])
+
+    @asset(
+        key=key,
+        deps=[AssetKey([clickhouse_sink.LAYER, table])],
+        group_name="clickhouse",
+        partitions_def=daily_partitions,
+        backfill_policy=BackfillPolicy.single_run(),
+        automation_condition=REFRESH_CHANGED_DAYS,
+        pool=CLICKHOUSE_POOL,
+        kinds={"clickhouse", "duckdb"},
+        check_specs=[
+            AssetCheckSpec(
+                "matches_lake",
+                asset=key,
+                description="Per day: same columns, row count and numeric sums as the lake.",
+            )
+        ],
+        description=f"core_metrics.{table} copied into ClickHouse, one day at a time.",
+    )
+    def copy(context: AssetExecutionContext) -> MaterializeResult:
+        ch = clickhouse_sink.client()
+        rows, problems = {}, []
+        for partition in context.partition_keys:
+            day = date.fromisoformat(partition)
+            rows[partition] = clickhouse_sink.copy_day(ch, table, day)
+            problems += clickhouse_sink.check_day(ch, table, day)
+        context.log.info(f"{clickhouse_sink.database()}.{table}: {rows}")
+        for problem in problems:
+            context.log.warning(problem)
+        return MaterializeResult(
+            metadata={"days": len(rows), "rows": sum(rows.values()), "rows_per_day": rows},
+            check_results=[
+                AssetCheckResult(
+                    check_name="matches_lake",
+                    passed=not problems,
+                    metadata={"days_checked": len(rows), "problems": problems[:20]},
+                )
+            ],
+        )
+
+    return copy
+
+
+def clickhouse_assets() -> list:
+    manifest = json.loads(Path(dbt_project.manifest_path).read_text())
+    return [clickhouse_copy(table) for table in clickhouse_sink.tables_from_manifest(manifest)]
+
+
 defs = Definitions(
-    assets=[raw_spike_events, dbt_daily_tables, dbt_whole_tables],
+    assets=[raw_spike_events, dbt_daily_tables, dbt_whole_tables]
+    + (clickhouse_assets() if CLICKHOUSE_ENABLED else []),
     sensors=[landing_sensor, automation_sensor],
     resources={"dbt": DbtCliResource(project_dir=dbt_project, profiles_dir=DBT_DIR)},
 )
