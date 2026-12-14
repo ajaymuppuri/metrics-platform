@@ -40,7 +40,7 @@ To answer a metric question:
 3. run_metric_query(...) — e.g. group_by=["metric_time__day"] for a daily series. Use
    compile_metric_query to show SQL without running it.
 In the answer, give the result, say which metric definition was used, and show the SQL
-when it helps. Amounts are in the currency in the metric's meta.
+when it helps. Amounts are in the metric's `currency`.
 """
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
@@ -100,7 +100,7 @@ def create_server(service: MetricsService | None = None) -> MCPServer:
 
     @server.tool(annotations=READ_ONLY)
     def describe_metric(name: str) -> dict[str, Any]:
-        """A metric's definition, governance meta, dimensions and lineage down to raw tables.
+        """A metric's definition, owner and other governance fields, dimensions and lineage down to raw tables.
 
         Args:
             name: Exact metric name from list_metrics.

@@ -223,10 +223,10 @@ FastAPI service on `localhost:8000`. It loads `semantic_manifest.json` (definiti
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /health` | Liveness, manifest versions, lake snapshot id |
-| `GET /metrics` | All metrics with type, description and `meta` (owner, certified, synonyms) |
-| `GET /metrics/{name}` | Full definition, dimensions, and **lineage**: metric → semantic model → `core_metrics.*` → `base.*` → `raw.*` |
-| `GET /dimensions` | Dimensions and the metrics they apply to |
+| `GET /health` | `ok` / `degraded`, metric count, when the definitions were last written, lake snapshot id, `problems` (what to run if something is missing), limits. No file paths |
+| `GET /metrics` | One flat object per metric: `name`, `label`, `description`, `type`, `owner`, `certified`, `synonyms`, `currency`, `revenue_timing` (the governance fields of §6) and `meta` for any other fields. `?search=` matches names, labels, synonyms and descriptions |
+| `GET /metrics/{name}` | The same object, plus `definition`, `dimensions` and **lineage**: metric → semantic model → `core_metrics.*` → `base.*` → `raw.*` |
+| `GET /dimensions` | Dimensions and the metrics they apply to. A dimension isn't queried on its own: it's a `group_by` or filter on a metric, and applies to the metrics built on the same table. `metric_time` applies to all; the table's copy of the aggregation time column (`<entity>__event_date`) isn't listed but still works |
 | `POST /query/compile` | `{metrics, group_by, where, start, end, order, limit}` → SQL (no execution) |
 | `POST /query/run` | Compile + execute on a **read-only** DuckLake attachment; row limit (default 1000) and timeout |
 

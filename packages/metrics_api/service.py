@@ -221,28 +221,27 @@ class MetricsService:
     # -- health -------------------------------------------------------------
 
     def health(self) -> dict[str, Any]:
+        """Is it working? `problems` says what to run when it isn't; no file paths."""
         s = self.settings
-        artifacts: dict[str, Any] = {}
-        for name, path in [("semantic_manifest", s.semantic_manifest), ("manifest", s.manifest)]:
-            artifacts[name] = {
-                "path": str(path),
-                "modified_at": _mtime(path),
-            }
-        status = "ok"
+        problems: list[str] = []
+        metric_count = None
         try:
             metric_count = len(self.engine.list_metrics(include_dimensions=False))
         except MetricsError as e:
-            status, metric_count = "degraded", None
-            artifacts["error"] = e.to_dict()
+            if e.code == "dbt_artifacts_missing":
+                problems.append(
+                    "dbt definitions missing: run `make dbt ARGS=parse` (or `make lake`)"
+                )
+            else:
+                problems.append(e.message)
+        if not s.catalog.exists():
+            problems.append("lake missing: run `make lake`")
         return {
-            "status": status if s.catalog.exists() else "degraded",
+            "status": "degraded" if problems else "ok",
             "metrics": metric_count,
-            "dbt_artifacts": artifacts,
-            "lake": {
-                "catalog": str(s.catalog),
-                "exists": s.catalog.exists(),
-                "snapshot_id": _current_snapshot(s.catalog),
-            },
+            "definitions_updated_at": _mtime(s.semantic_manifest),
+            "snapshot_id": _current_snapshot(s.catalog),
+            "problems": problems,
             "limits": {"max_rows": s.max_rows, "timeout_seconds": s.timeout_seconds},
         }
 
@@ -273,7 +272,7 @@ class MetricsService:
         return {
             **summary,
             "definition": _definition(metric, measures),
-            "dimensions": [_dimension_summary(d) for d in metric.dimensions],
+            "dimensions": [_dimension_summary(d) for d in _advertised_dimensions(metric, lookup)],
             "semantic_models": semantic_models,
             "lineage": _lineage(loaded.manifest, semantic_models),
         }
@@ -281,8 +280,9 @@ class MetricsService:
     def list_dimensions(self) -> list[dict[str, Any]]:
         """Every dimension, with the metrics that can be grouped or filtered by it."""
         by_name: dict[str, dict[str, Any]] = {}
+        manifest = self._load().engine._semantic_manifest_lookup.semantic_manifest
         for metric in self.engine.list_metrics():
-            for dim in metric.dimensions:
+            for dim in _advertised_dimensions(metric, manifest):
                 entry = by_name.setdefault(
                     dim.dunder_name, {**_dimension_summary(dim), "metrics": []}
                 )
@@ -407,6 +407,10 @@ def _meta(metric) -> dict[str, Any]:
     return dict(getattr(config, "meta", None) or {})
 
 
+# Governance fields (DESIGN.md §6) are flat on the metric; anything else stays in `meta`.
+GOVERNANCE_FIELDS = ("owner", "certified", "synonyms", "currency", "revenue_timing")
+
+
 def _metric_summary(metric) -> dict[str, Any]:
     meta = _meta(metric)
     return {
@@ -414,8 +418,12 @@ def _metric_summary(metric) -> dict[str, Any]:
         "label": metric.label,
         "description": metric.description,
         "type": str(metric.type.value),
+        "owner": meta.get("owner"),
+        "certified": meta.get("certified"),
         "synonyms": list(meta.get("synonyms", [])),
-        "meta": meta,
+        "currency": meta.get("currency"),
+        "revenue_timing": meta.get("revenue_timing"),
+        "meta": {k: v for k, v in meta.items() if k not in GOVERNANCE_FIELDS},
     }
 
 
@@ -431,6 +439,26 @@ def _match_score(metric: dict[str, Any], needle: str) -> int | None:
     if any(needle in h for h in haystack):
         return 2
     return None
+
+
+def _advertised_dimensions(metric, semantic_manifest) -> list:
+    """The metric's dimensions, minus the copy of its aggregation time dimension.
+
+    `metric_time` already is the time a metric is aggregated over, so
+    `<entity>__event_date` would just be a second name for `metric_time__day`. It still
+    works in queries; it isn't listed.
+    """
+    agg_time = {
+        (model.name, model.defaults.agg_time_dimension)
+        for model in semantic_manifest.semantic_models
+        if model.defaults is not None and model.defaults.agg_time_dimension
+    }
+
+    def is_copy(dim) -> bool:
+        ref = dim.semantic_model_reference
+        return ref is not None and (ref.semantic_model_name, dim.name) in agg_time
+
+    return [d for d in metric.dimensions if not is_copy(d)]
 
 
 def _dimension_summary(dim) -> dict[str, Any]:
