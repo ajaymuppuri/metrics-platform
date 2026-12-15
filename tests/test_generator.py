@@ -204,6 +204,8 @@ def test_money_is_consistent():
     accounts = {a["account_id"]: a for a in tables["accounts"]}
     orgs = {o["org_id"]: o["currency"] for o in tables["organizations"]}
     plan_of = {s["subscription_id"]: s["plan_id"] for s in tables["subscriptions"]}
+    sub_account = {s["subscription_id"]: s["account_id"] for s in tables["subscriptions"]}
+    sub_of = {s["subscription_id"]: s for s in tables["subscriptions"]}  # latest row wins
     plans = {p["plan_id"]: p for p in tables["plans"]}
     lines = tables["invoice_lines"]
     assert len(lines) > 500
@@ -212,6 +214,11 @@ def test_money_is_consistent():
         assert orgs[account["org_id"]] == line["currency"]
         assert line["invoice_date"] >= account["created_date"]
         assert 0 <= line["discount_amount"] < line["amount"]
+        assert sub_account[line["subscription_id"]] == line["account_id"]
+        sub = sub_of[line["subscription_id"]]
+        assert line["invoice_date"] >= sub["started_date"]
+        if sub["cancelled_date"]:
+            assert line["invoice_date"] <= sub["cancelled_date"]
         plan = plans[plan_of[line["subscription_id"]]]
         assert plan["currency"] == line["currency"] and plan["list_price"] == line["amount"]
     discounted = sum(line["discount_amount"] > 0 for line in lines) / len(lines)
@@ -241,6 +248,7 @@ def test_payments_match_invoices_and_purchases_one_to_one():
         assert pay["amount"] == source["amount"] - source.get("discount_amount", 0)
         assert pay["payment_date"] == source.get("invoice_date", source.get("purchase_date"))
         assert pay["method"] == accounts[pay["account_id"]]["payment_method"]
+    # purchases per account-month, over every account's age (cancelled ones included)
     account_months = sum((AS_OF - a["created_date"]).days + 1 for a in tables["accounts"]) / 30
     per_month = len(tables["purchases"]) / account_months
     assert 0.2 <= per_month <= 0.6  # 0.2 to 0.6 by tier, mostly starter and pro
