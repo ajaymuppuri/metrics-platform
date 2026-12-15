@@ -110,6 +110,11 @@ cmd_remove() {
   # Check before stopping anything; git's own check comes after the services are gone.
   [[ -z "$(git -C "$dir" status --porcelain)" ]] || die "Uncommitted changes in $dir. Commit or discard them first."
   "$dir/scripts/services.sh" stop
+  # `stop` covers `make run`. Something started by hand (make dagster, make api) is yours to stop.
+  if DAGSTER_PORT="$(setting "$dir" DAGSTER_PORT || echo 3000)" \
+      API_PORT="$(setting "$dir" API_PORT || echo 8000)" "$dir/scripts/services.sh" running; then
+    die "A service is still running from $dir. Stop it (Ctrl-C in its terminal) and try again."
+  fi
   git worktree remove "$dir"
   echo "Removed $dir. The branch is still there."
 }
