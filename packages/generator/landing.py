@@ -2,7 +2,7 @@
 
     python packages/generator/landing.py init            starting history from examples/landing/
     python packages/generator/landing.py generate        the synthetic SaaS history (saas.py)
-    python packages/generator/landing.py fixture         the hand-written revenue fixture (examples/landing/revenue/)
+    python packages/generator/landing.py fixture         the hand-written revenue fixture (tests/fixtures/revenue/)
     python packages/generator/landing.py drop            next day + a few late rows for earlier days
     python packages/generator/landing.py drop --date D   one batch for day D only (spike_events)
     python packages/generator/landing.py drop --days 3   three new days, one batch each
@@ -57,7 +57,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TABLE = "spike_events"
 COLUMNS = ["event_id", "event_date", "plan_tier", "amount_eur", "_batch"]
 EXAMPLE = ROOT / "examples" / "landing" / f"{TABLE}.csv"
-FIXTURE = ROOT / "examples" / "landing" / "revenue"
+FIXTURE = ROOT / "tests" / "fixtures" / "revenue"
 SEED = 42
 
 # How plan names and amounts may be written by the "source system".

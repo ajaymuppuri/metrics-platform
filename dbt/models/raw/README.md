@@ -6,7 +6,7 @@ Data exactly as it arrived: same columns and values, no cleaning. dbt never tran
   - **daily** tables land in `data/landing/<table>/event_date=<day>/batch-NNNN.csv`. Loading days replaces them with the rows in all files of those days' folders; any number of days is one DELETE and one INSERT. Daily tables are partitioned by `event_date`.
   - **full** tables (`organizations`, `countries`, `plans`) land in `data/landing/<table>/full/batch-NNNN.csv`. The latest batch is the table; loading replaces the whole table.
 - The tables: `fx_rates`, `accounts`, `subscriptions`, `invoice_lines`, `purchases`, `payments`, `refunds`, `credits`, `chargebacks` (daily), `organizations`, `countries`, `plans` (full) and the spike's `spike_events` (daily, until #36). Their columns are in ADR-0008.
-- The files come from the synthetic source (`make generate`, `make drop`, `make undrop`, or the fixture in `examples/landing/revenue/`). They're deliberately messy: mixed-case and padded codes, amounts written with a comma, rows sometimes re-sent in a later batch. `base` cleans that up.
+- The files come from the synthetic source (`make generate`, `make drop`, `make undrop`, or the fixture in `tests/fixtures/revenue/`). They're deliberately messy: mixed-case and padded codes, amounts written with a comma, rows sometimes re-sent in a later batch. `base` cleans that up.
 
 ## Column contract
 

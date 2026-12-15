@@ -1,6 +1,6 @@
 """Raw loading of every landing table, on the hand-written revenue fixture.
 
-The fixture (examples/landing/revenue/, see its README) has three days and two batches.
+The fixture (tests/fixtures/revenue/, see its README) has three days and two batches.
 Row counts are counted by hand from its files: raw keeps every landed row, so a re-sent row
 counts twice. These tests need the DuckLake extension.
 """

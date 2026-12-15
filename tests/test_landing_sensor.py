@@ -17,7 +17,7 @@ from dagster import DagsterInstance, build_sensor_context
 
 ROOT = Path(__file__).resolve().parent.parent
 GENERATOR = ROOT / "packages" / "generator" / "landing.py"
-FIXTURE = ROOT / "examples" / "landing" / "revenue"
+FIXTURE = ROOT / "tests" / "fixtures" / "revenue"
 STARTING_DAYS = ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05"]
 RANGE_START, RANGE_END = "dagster/asset_partition_range_start", "dagster/asset_partition_range_end"
 WHOLE_TABLES = {"organizations", "countries", "plans"}

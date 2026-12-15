@@ -25,7 +25,6 @@ metrics-platform/
 │       └── presentation/     `presentation`: report-ready tables; reads core_metrics
 │
 ├── examples/landing/         Starting history for the landing folder (spike_events.csv)
-│   └── revenue/              Hand-written landing fixture for the revenue tables (3 days, 2 batches); `landing.py fixture` copies it; README has the layout
 │
 ├── packages/                 Python code, one folder per component
 │   ├── generator/
@@ -60,6 +59,7 @@ metrics-platform/
 │   ├── test_mcp_server.py    MCP tools through the MCP SDK client, in-process and over stdio
 │   ├── test_clickhouse_spike.py  ClickHouse mechanics for the sink: Arrow insert, REPLACE PARTITION, empty days
 │   ├── test_clickhouse_sink.py   The sink against ClickHouse: copy, one day only, empty days, check, the Dagster asset
+│   ├── fixtures/revenue/     Hand-written landing fixture for the revenue tables (3 days, 2 batches); `landing.py fixture` copies it; README has the layout
 │   └── conftest.py           Shared fixtures: ClickHouse client and a throwaway database per test
 │
 ├── docs/
