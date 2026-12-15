@@ -1,6 +1,6 @@
 """ClickHouse sink: core_metrics tables copied from the lake, one day at a time (issue #22).
 
-Builds the starting history (examples/landing) into a temporary lake, then copies it into
+Takes the starting history (examples/landing) built into the shared lake, then copies it into
 a throwaway ClickHouse database with packages/orchestration/clickhouse_sink.py and through
 the Dagster asset. Expected values are the hand-worked ones from test_dbt_ducklake.py.
 
@@ -21,8 +21,6 @@ from test_dbt_ducklake import (
     DATES,
     EXPECTED_BY_DAY_AND_TIER,
     EXPECTED_DAILY_TOTALS,
-    run,
-    write_landing_and_load_raw,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -35,13 +33,10 @@ NOV_2, NOV_3, NOV_6 = date(2026, 11, 2), date(2026, 11, 3), date(2026, 11, 6)
 
 
 @pytest.fixture(scope="module")
-def lake(ch, tmp_path_factory) -> Path:
-    """The starting history built through every layer. Asks for `ch` first, so there's no
-    dbt build when the tests are going to be skipped anyway."""
-    data_dir = tmp_path_factory.mktemp("data")
-    write_landing_and_load_raw(data_dir)
-    run("dbt", "build", "--full-refresh", data_dir=data_dir)
-    return data_dir
+def lake(ch, starting_history: Path) -> Path:
+    """The shared starting-history lake (conftest.py), read-only: the sink only reads it.
+    Asks for `ch` first, so there's no dbt build when the tests are skipped anyway."""
+    return starting_history
 
 
 @pytest.fixture(autouse=True)

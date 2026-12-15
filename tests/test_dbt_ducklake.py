@@ -68,12 +68,25 @@ def write_landing_and_load_raw(data_dir: Path) -> None:
         )
 
 
+def dbt_target(data_dir: Path) -> Path:
+    """Where `run` makes dbt write its artifacts for this lake (manifest, semantic manifest)."""
+    return data_dir / "dbt_target"
+
+
 def run(tool: str, *args: str, data_dir: Path, check: bool = True) -> subprocess.CompletedProcess:
-    """Run dbt or mf from the dbt project folder against the given lake."""
+    """Run dbt or mf from the dbt project folder against the given lake.
+
+    dbt's artifacts and log go to folders inside `data_dir`, not to dbt/target and dbt/logs:
+    tests run in parallel (pytest-xdist), and builds in several processes must not rewrite
+    the same manifest. (`mf` still reads dbt/target/semantic_manifest.json, which conftest.py
+    keeps current with one `dbt parse` before the workers start.)
+    """
     env = {
         **os.environ,
         "METRICS_DATA_DIR": str(data_dir),
         "DBT_PROFILES_DIR": str(DBT_PROJECT),
+        "DBT_TARGET_PATH": str(dbt_target(data_dir)),
+        "DBT_LOG_PATH": str(data_dir / "dbt_logs"),
         "DO_NOT_TRACK": "1",
     }
     result = subprocess.run(

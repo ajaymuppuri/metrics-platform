@@ -12,12 +12,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from test_dbt_ducklake import (
-    EXPECTED_BY_DAY_AND_TIER,
-    EXPECTED_DAILY_TOTALS,
-    run,
-    write_landing_and_load_raw,
-)
+from test_dbt_ducklake import EXPECTED_BY_DAY_AND_TIER, EXPECTED_DAILY_TOTALS, dbt_target
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "packages"))
@@ -25,21 +20,18 @@ sys.path.insert(0, str(ROOT / "packages"))
 from metrics_api.app import create_app
 from metrics_api.service import MetricsService, Settings
 
-DBT_TARGET = ROOT / "dbt" / "target"
 TIER = "spike_revenue_row__plan_tier"
 
 
 @pytest.fixture(scope="module")
-def lake(tmp_path_factory) -> Path:
-    data_dir = tmp_path_factory.mktemp("data")
-    write_landing_and_load_raw(data_dir)
-    run("dbt", "build", "--full-refresh", data_dir=data_dir)
-    return data_dir
+def lake(starting_history: Path) -> Path:
+    """The shared starting-history lake (conftest.py). Read-only: no test here writes to it."""
+    return starting_history
 
 
 @pytest.fixture(scope="module")
 def client(lake: Path) -> TestClient:
-    service = MetricsService(Settings(data_dir=lake, dbt_target=DBT_TARGET, max_rows=100))
+    service = MetricsService(Settings(data_dir=lake, dbt_target=dbt_target(lake), max_rows=100))
     return TestClient(create_app(service))
 
 
@@ -234,7 +226,7 @@ def test_run_cuts_rows_at_the_limit_and_says_so(client: TestClient):
 
 
 def test_server_row_cap_wins_over_a_larger_limit(lake: Path):
-    service = MetricsService(Settings(data_dir=lake, dbt_target=DBT_TARGET, max_rows=3))
+    service = MetricsService(Settings(data_dir=lake, dbt_target=dbt_target(lake), max_rows=3))
     body = (
         TestClient(create_app(service))
         .post(

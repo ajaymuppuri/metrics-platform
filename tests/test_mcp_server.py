@@ -16,7 +16,7 @@ from typing import Any
 import anyio
 import pytest
 from mcp import Client, StdioServerParameters
-from test_dbt_ducklake import EXPECTED_DAILY_TOTALS, run, write_landing_and_load_raw
+from test_dbt_ducklake import EXPECTED_DAILY_TOTALS, dbt_target
 
 ROOT = Path(__file__).resolve().parent.parent
 SERVER = ROOT / "packages" / "mcp_server" / "server.py"
@@ -30,18 +30,14 @@ TOOLS = {"list_metrics", "describe_metric", "compile_metric_query", "run_metric_
 
 
 @pytest.fixture(scope="module")
-def lake(tmp_path_factory) -> Path:
-    data_dir = tmp_path_factory.mktemp("data")
-    write_landing_and_load_raw(data_dir)
-    run("dbt", "build", "--full-refresh", data_dir=data_dir)
-    return data_dir
+def lake(starting_history: Path) -> Path:
+    """The shared starting-history lake (conftest.py). Read-only: no test here writes to it."""
+    return starting_history
 
 
 @pytest.fixture(scope="module")
 def server(lake: Path):
-    return create_server(
-        MetricsService(Settings(data_dir=lake, dbt_target=ROOT / "dbt" / "target"))
-    )
+    return create_server(MetricsService(Settings(data_dir=lake, dbt_target=dbt_target(lake))))
 
 
 def call(server, tool: str, **arguments: Any):
@@ -132,7 +128,11 @@ def test_server_runs_over_stdio_like_claude_starts_it(lake: Path):
     params = StdioServerParameters(
         command=sys.executable,
         args=[str(SERVER)],
-        env={**os.environ, "METRICS_DATA_DIR": str(lake)},
+        env={
+            **os.environ,
+            "METRICS_DATA_DIR": str(lake),
+            "METRICS_DBT_TARGET": str(dbt_target(lake)),
+        },
     )
 
     async def go():

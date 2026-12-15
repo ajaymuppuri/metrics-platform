@@ -40,6 +40,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest>=9.2,<10",
+    "pytest-xdist>=3.8",
     "httpx>=0.28",
     "ruff>=0.17.6,<0.18",
 ]
@@ -49,6 +50,11 @@ dev = [
 # (generator, orchestration, metrics_api, mcp_server).
 package = false
 default-groups = ["dev"]
+
+[tool.pytest.ini_options]
+# One worker per CPU; a test file stays in one worker, so its module-scoped fixtures (a built
+# lake) are built once. `pytest -n0` runs in one process, e.g. to use a debugger.
+addopts = "-n auto --dist loadfile"
 
 [tool.ruff]
 line-length = 100
@@ -73,5 +79,6 @@ mcp = "MCP server for Claude"
 clickhouse-connect = "Copying core metrics tables to ClickHouse"
 faker = "Synthetic data generation"
 pytest = "Tests"
+pytest-xdist = "Running test files in parallel"
 httpx = "Calling the API in tests"
 ruff = "Linting and formatting"
