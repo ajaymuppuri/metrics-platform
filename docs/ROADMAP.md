@@ -20,7 +20,7 @@ Replaces PRs 2, 3 and 4 of the original plan. The data model is in [ADR-0008](ad
 
 1. #26 Decision record and docs (ADR-0008; docs only) ✅
 2. #27 Generator: reference data (organizations, countries, plans), FX rates, accounts, subscriptions; `make generate`, `make drop`, `make undrop` for them; 500 accounts, 180 days, seed 42. ✅
-3. #28 Generator: invoice lines, purchases, payments, refunds, credits (late refunds up to 14 days, credits up to 7).
+3. #28 Generator: invoice lines, purchases, payments, refunds, credits (late refunds up to 14 days, credits up to 7). ✅
 4. #29 Generator: chargebacks with a dispute lifecycle (opened, then won or lost; fee).
 5. #30 Raw loading and the landing sensor for every table, including whole tables (`full/`). Adds an automation condition: a plain base dimension table rebuilds when any day of its raw source changes, and the affected `core_metrics` days run after it in the same evaluation (ADR-0008).
 6. #31 `base` models for every source, with tests; the spike model leaves the cascade here or in #36.

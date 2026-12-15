@@ -1,4 +1,4 @@
-"""The synthetic SaaS business: reference data, FX rates, accounts and subscriptions.
+"""The synthetic SaaS business: reference data, FX rates, accounts, subscriptions and money.
 
 No file writing here: `simulate(config)` returns typed rows per table (dates,
 `Decimal` amounts, `None` for empty). `landing.py` turns them into landing files.
@@ -14,6 +14,13 @@ subscriptions after it, and with them the changes on a later day, depend on wher
 window starts. `drop` therefore extends the original window (`simulate(cfg, through=D)`),
 so its day equals a full generation with the same history start (`Config.start`), not one
 that starts later. `days` only sizes the account volume; `start` and `as_of` set the window.
+
+Money (invoice lines, purchases, payments, refunds, credits): every row also carries
+`arrival_date`, the day the source delivers it (not a landing column). It is decided by
+seeded draws keyed on the row's own id, never on `as_of`, so a row arrives on the same day
+in any window. `simulate(cfg, through=D)` returns the rows with `arrival_date <= D`; the
+rows arriving exactly on D are what a drop of D writes. Invoices, purchases and payments
+arrive on their event date; some refunds (up to 14 days) and credits (up to 7) arrive later.
 """
 
 import random
@@ -30,6 +37,20 @@ LAUNCH_SHARE = 0.2  # share of accounts created on the first day, so day 1 has c
 CROSS_BORDER = 0.10
 MONTHLY_CHANGE = 0.02  # upgrade or downgrade, per subscription and month
 MONTHLY_CANCEL = 0.015
+DISCOUNT_SHARE = 0.15  # of invoice lines; 10-30% off the list price
+PURCHASES_PER_MONTH = {"starter": 0.2, "pro": 0.4, "enterprise": 0.6}  # per active account
+REFUND_SHARE = {"invoice": 0.03, "purchase": 0.05}
+MAX_REFUND_DELAY = 14  # days from the source to the refund
+MONTHLY_CREDIT = 0.02  # share of active accounts getting a goodwill credit per month
+LATE_SHARE = 0.5  # of refunds and credits that arrive after their event date
+MAX_LATE = {"refunds": 14, "credits": 7}  # days after the event date
+PRODUCTS = {  # one-off add-ons and usage packs: price per currency
+    "extra_seats": {"EUR": 25, "USD": 29, "INR": 1999},
+    "api_usage_pack": {"EUR": 40, "USD": 45, "INR": 3499},
+    "premium_support": {"EUR": 99, "USD": 109, "INR": 7999},
+    "data_export": {"EUR": 15, "USD": 18, "INR": 1299},
+}
+CREDIT_REASONS = ["goodwill", "service_outage", "billing_error"]
 
 ORGANIZATIONS = [
     # org_id, name, parent_org_id, entity_country, currency
@@ -103,6 +124,119 @@ def plans() -> list[dict]:
                     }
                 )
     return rows
+
+
+PLAN_PRICE = {p["plan_id"]: p["list_price"] for p in plans()}
+
+
+def money(value: float) -> Decimal:
+    return Decimal(f"{value:.2f}")
+
+
+def _due(start: date, interval: str, day: date) -> bool:
+    """Billing anniversary: the start day each month (or year), the month's last day if shorter."""
+    if interval == "annual" and day.month != start.month:
+        return False
+    next_month = (day.replace(day=28) + timedelta(days=4)).replace(day=1)
+    return day.day == min(start.day, (next_month - timedelta(days=1)).day)
+
+
+def _arrival(rng: random.Random, table: str, event: date) -> date:
+    late = rng.random() < LATE_SHARE
+    return event + timedelta(days=rng.randint(1, MAX_LATE[table]) if late else 0)
+
+
+def _money_on(cfg: Config, day: date, active: dict, accounts: dict, out: dict) -> None:
+    """Invoices, purchases, payments, refunds and credits that happen on `day`."""
+    sources = []  # (type, id, account_id, currency, paid, row date)
+    for sub_id in sorted(active):
+        sub = active[sub_id]
+        acc = accounts[sub["account_id"]]
+        currency = sub["_currency"]
+        if _due(sub["started_date"], sub["_interval"], day):
+            rng = random.Random(f"{cfg.seed}:invoice_lines:{day}:{sub_id}")
+            price = PLAN_PRICE[sub["plan_id"]]
+            discount = Decimal(0)
+            if rng.random() < DISCOUNT_SHARE:
+                discount = money(float(price) * rng.uniform(0.10, 0.30))
+            inv = f"inv_{sub_id[4:]}_{day:%Y%m%d}"
+            out["invoice_lines"].append(
+                {
+                    "invoice_line_id": f"il_{inv[4:]}_1",
+                    "invoice_id": inv,
+                    "subscription_id": sub_id,
+                    "account_id": acc["account_id"],
+                    "invoice_date": day,
+                    "currency": currency,
+                    "amount": price,
+                    "discount_amount": discount,
+                    "arrival_date": day,
+                }
+            )
+            sources.append(("invoice", inv, acc, currency, price - discount))
+        rng = random.Random(f"{cfg.seed}:purchases:{day}:{acc['account_id']}")
+        if rng.random() < PURCHASES_PER_MONTH[sub["_tier"]] / 30:
+            product = rng.choice(list(PRODUCTS))
+            pid = f"pur_{acc['account_id'][4:]}_{day:%Y%m%d}"
+            amount = money(PRODUCTS[product][currency])
+            out["purchases"].append(
+                {
+                    "purchase_id": pid,
+                    "account_id": acc["account_id"],
+                    "purchase_date": day,
+                    "product": product,
+                    "currency": currency,
+                    "amount": amount,
+                    "arrival_date": day,
+                }
+            )
+            sources.append(("purchase", pid, acc, currency, amount))
+        rng = random.Random(f"{cfg.seed}:credits:{day}:{acc['account_id']}")
+        if rng.random() < MONTHLY_CREDIT / 30:
+            scale = MONTHLY_PRICE[currency]["starter"] / 10
+            out["credits"].append(
+                {
+                    "credit_id": f"cr_{acc['account_id'][4:]}_{day:%Y%m%d}",
+                    "account_id": acc["account_id"],
+                    "credit_date": day,
+                    "currency": currency,
+                    "amount": money(rng.uniform(5, 50) * scale),
+                    "reason": rng.choice(CREDIT_REASONS),
+                    "arrival_date": _arrival(rng, "credits", day),
+                }
+            )
+    for kind, source_id, acc, currency, paid in sources:
+        out["payments"].append(
+            {
+                "payment_id": f"pay_{source_id}",
+                "account_id": acc["account_id"],
+                "payment_date": day,
+                "source_type": kind,
+                "source_id": source_id,
+                "method": acc["payment_method"],
+                "currency": currency,
+                "amount": paid,
+                "arrival_date": day,
+            }
+        )
+        # Decided by the source's own id, so it holds in any window.
+        rng = random.Random(f"{cfg.seed}:refunds:{source_id}")
+        if rng.random() < REFUND_SHARE[kind]:
+            refund_date = day + timedelta(days=rng.randint(0, MAX_REFUND_DELAY))
+            full = rng.random() < 0.5
+            share = 1.0 if full else rng.uniform(0.2, 0.8)
+            out["refunds"].append(
+                {
+                    "refund_id": f"ref_{source_id}",
+                    "account_id": acc["account_id"],
+                    "refund_date": refund_date,
+                    "source_type": kind,
+                    "source_id": source_id,
+                    "currency": currency,
+                    "amount": paid if full else min(paid, money(float(paid) * share)),
+                    "arrival_date": _arrival(rng, "refunds", refund_date),
+                }
+            )
 
 
 def fx_rates(seed: int, start: date, through: date) -> list[dict]:
@@ -187,6 +321,10 @@ def simulate(config: Config, through: date | None = None) -> dict[str, list[dict
     subscriptions: list[dict] = []
     active: dict[str, dict] = {}  # subscription_id -> its current row
     changes: dict[str, int] = {}
+    by_id: dict[str, dict] = {}  # account_id -> account
+    money_rows: dict[str, list[dict]] = {
+        t: [] for t in ["invoice_lines", "purchases", "payments", "refunds", "credits"]
+    }
 
     launch = cfg.accounts - sum(
         _new_accounts_on(cfg, cfg.start + timedelta(days=k)) for k in range(1, cfg.days)
@@ -228,6 +366,7 @@ def simulate(config: Config, through: date | None = None) -> dict[str, list[dict
         for n in range(1, count + 1):
             account, tier, interval = _new_account(rng, fake, day, n)
             accounts.append(account)
+            by_id[account["account_id"]] = account
             currency = UNITS[account["org_id"]]
             changes[account["account_id"]] = 1
             sub = _subscription(
@@ -243,9 +382,18 @@ def simulate(config: Config, through: date | None = None) -> dict[str, list[dict
                 "_interval": interval,
                 "_currency": currency,
             }
+        _money_on(cfg, day, active, by_id, money_rows)
         day += timedelta(days=1)
 
+    for table, rows in money_rows.items():  # delivered by arrival; stable for any `through`
+        id_column = table[:-1] + "_id"
+        rows[:] = sorted(
+            (r for r in rows if r["arrival_date"] <= through),
+            key=lambda r: (r["arrival_date"], r[id_column]),
+        )
+
     return {
+        **money_rows,
         "organizations": [
             dict(zip(["org_id", "name", "parent_org_id", "entity_country", "currency"], row))
             for row in ORGANIZATIONS

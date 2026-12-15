@@ -12,11 +12,13 @@
 Run through make: `make lake`, `make generate`, `make drop`, `make undrop`, `make landing`.
 
 `generate [--accounts N] [--days N] [--as-of D] [--seed N]` writes every SaaS table
-(organizations, countries, plans, fx_rates, accounts, subscriptions) as batch 1 into an
+(organizations, countries, plans, fx_rates, accounts, subscriptions, invoice_lines,
+purchases, payments, refunds, credits) as batch 1 into an
 empty landing folder: whole tables under <table>/full/, the others under
 <table>/event_date=<day>/ (ADR-0008). Once those tables exist, `drop`, `undrop` and
 `status` work on them instead of on spike_events: `drop` appends the next day as a new
-batch (plus about 1% of earlier rows re-sent), `undrop` deletes the last batch.
+batch, plus the late refunds and credits that arrive that day (they land in earlier days'
+folders), plus about 1% of earlier rows re-sent, `undrop` deletes the last batch.
 
 Landing contract (what Dagster's landing sensor and raw loader rely on):
 - data/landing/<table>/event_date=YYYY-MM-DD/batch-NNNN.csv
@@ -255,9 +257,50 @@ COLUMNS_BY_TABLE = {
         "cancelled_date",
         "changed_date",
     ],
+    "invoice_lines": [
+        "invoice_line_id",
+        "invoice_id",
+        "subscription_id",
+        "account_id",
+        "invoice_date",
+        "currency",
+        "amount",
+        "discount_amount",
+    ],
+    "purchases": ["purchase_id", "account_id", "purchase_date", "product", "currency", "amount"],
+    "payments": [
+        "payment_id",
+        "account_id",
+        "payment_date",
+        "source_type",
+        "source_id",
+        "method",
+        "currency",
+        "amount",
+    ],
+    "refunds": [
+        "refund_id",
+        "account_id",
+        "refund_date",
+        "source_type",
+        "source_id",
+        "currency",
+        "amount",
+    ],
+    "credits": ["credit_id", "account_id", "credit_date", "currency", "amount", "reason"],
 }
 WHOLE_TABLES = ["organizations", "countries", "plans"]  # the latest batch is the table
-DATE_COLUMN = {"fx_rates": "rate_date", "accounts": "created_date", "subscriptions": "changed_date"}
+DATE_COLUMN = {
+    "fx_rates": "rate_date",
+    "accounts": "created_date",
+    "subscriptions": "changed_date",
+    "invoice_lines": "invoice_date",
+    "purchases": "purchase_date",
+    "payments": "payment_date",
+    "refunds": "refund_date",
+    "credits": "credit_date",
+}
+DECIMAL_COLUMNS = ["list_price", "amount", "discount_amount"]  # some written with a comma
 RESEND_SHARE = 0.01
 CONFIG_FILE = "saas_config.json"  # next to the tables: drop needs the seed and window
 
@@ -277,7 +320,7 @@ def csv_row(table: str, row: dict, rng: random.Random) -> dict[str, str]:
             out[column] = spell_code(rng, value)
         elif column == "plan_tier":
             out[column] = rng.choice(TIER_SPELLINGS[value])
-        elif column == "list_price":
+        elif column in DECIMAL_COLUMNS:
             out[column] = str(value).replace(".", ",") if rng.random() < 0.2 else str(value)
         else:
             out[column] = value.isoformat() if isinstance(value, date) else str(value)
@@ -362,9 +405,11 @@ def cmd_drop_saas() -> None:
     rng = random.Random(f"{cfg.seed}:resend:{batch}")
     changed = []
     for table, column in DATE_COLUMN.items():
-        rows = [r for r in tables[table] if r[column] == day]
+        # Everything that arrives today: today's rows, and late rows for earlier days.
+        arrives = {id(r): r.get("arrival_date", r[column]) for r in tables[table]}
+        rows = [r for r in tables[table] if arrives[id(r)] == day]
         # Now and then the source re-sends a row it already delivered.
-        rows += [r for r in tables[table] if r[column] < day and rng.random() < RESEND_SHARE]
+        rows += [r for r in tables[table] if arrives[id(r)] < day and rng.random() < RESEND_SHARE]
         changed += write_event_rows(table, batch, rows, cfg.seed)
     print(f"Dropped batch {batch:04d} ({len(changed)} files) for {day}")
     for path in changed:
@@ -396,7 +441,7 @@ def cmd_status_saas() -> None:
         paths = [p for p in files if p.parent.parent.name == table]
         print(
             f"  {table:<14} {len(paths):>4} files   {len(read_rows(paths)):>6} rows"
-            f"   last batch {max(batch_number(p) for p in paths):04d}"
+            f"   last batch {max(map(batch_number, paths), default=0):04d}"
         )
     print(f"\n{len(files)} files, last batch {max(batch_number(p) for p in files):04d}")
 

@@ -29,7 +29,7 @@ metrics-platform/
 ├── packages/                 Python code, one folder per component
 │   ├── generator/
 │   │   ├── landing.py        Synthetic source: make lake / generate / drop / undrop / landing
-│   │   └── saas.py           The SaaS simulation (reference data, FX rates, accounts, subscriptions); no file writing
+│   │   └── saas.py           The SaaS simulation (reference data, FX rates, accounts, subscriptions, invoice lines, purchases, payments, refunds, credits); no file writing
 │   ├── metrics_api/          Metrics API (make api)
 │   │   ├── service.py        MetricFlow adapter: definitions, lineage, compile, read-only run (MCP uses it too)
 │   │   └── app.py            FastAPI endpoints over service.py
@@ -51,7 +51,7 @@ metrics-platform/
 │   ├── test_dbt_ducklake.py  dbt + DuckLake + MetricFlow: layers, values, rebuilds, concurrency
 │   ├── test_orchestration.py Dagster: asset graph mirrors the layers; one day vs a range
 │   ├── test_landing.py       Spike generator and raw loader
-│   ├── test_generator.py     SaaS generator: determinism, integrity, FX, cross-border share, drop equals a full generation
+│   ├── test_generator.py     SaaS generator: determinism, integrity, FX, cross-border share, money consistency, late refunds and credits, drop equals a full generation
 │   ├── test_landing_sensor.py Landing sensor, evaluated directly
 │   ├── test_auto_refresh.py  Automation conditions, evaluated directly
 │   ├── test_metrics_api.py   Metrics API: every endpoint on the spike lake, golden values, sandbox
@@ -118,6 +118,6 @@ Don't create these early or somewhere else; they belong to the roadmap PR shown.
 
 | Path | Roadmap PR |
 |---|---|
-| SaaS tables in `packages/generator/`: invoice_lines, purchases, payments, refunds, credits, chargebacks (the first six tables exist, in `saas.py`) | Epic #25 (#28–#29): synthetic SaaS data |
+| SaaS tables in `packages/generator/`: chargebacks (the other eleven tables exist, in `saas.py`) | Epic #25 (#28–#29): synthetic SaaS data |
 | Raw assets and landing sensor for every declared source table (in `packages/orchestration/`) | Epic #25 (#30): generic raw tables |
 | `core_metrics.revenue_events`, `core_metrics.daily_revenue`, `presentation.daily_revenue` | Epic #25 (#32–#33): core metrics and presentation |
