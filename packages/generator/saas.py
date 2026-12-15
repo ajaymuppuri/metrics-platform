@@ -11,8 +11,9 @@ walk from a fixed epoch, so a rate depends on its date alone, and the number of 
 accounts on a day depends on (seed, accounts, days, day) only, not on `as_of`.
 Known limit: the first day of the window gets the "launch" customers, so the active
 subscriptions after it, and with them the changes on a later day, depend on where the
-window starts. `drop` therefore extends the original window (`simulate(cfg, through=D)`)
-and equals a full generation with the same window start, not one that starts later.
+window starts. `drop` therefore extends the original window (`simulate(cfg, through=D)`),
+so its day equals a full generation with the same history start (`Config.start`), not one
+that starts later. `days` only sizes the account volume; `start` and `as_of` set the window.
 """
 
 import random
@@ -75,10 +76,11 @@ class Config:
     accounts: int = 500
     days: int = 180
     as_of: date = field(default_factory=date.today)
+    start: date | None = None  # history start; default: `days` days ending at as_of
 
-    @property
-    def start(self) -> date:
-        return self.as_of - timedelta(days=self.days - 1)
+    def __post_init__(self):
+        if self.start is None:
+            object.__setattr__(self, "start", self.as_of - timedelta(days=self.days - 1))
 
 
 def plan_id(tier: str, interval: str, currency: str) -> str:

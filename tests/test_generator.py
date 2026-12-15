@@ -172,11 +172,33 @@ def test_drop_writes_the_next_day_as_a_full_generation_would(tmp_path):
         p.parent.name.split("=")[1] for p in (tmp_path / "drop/landing").glob("*/*/batch-0002.csv")
     }
     assert changed == sorted(folders) and str(day) in changed
-    generator(tmp_path / "full", "generate", *SMALL_ARGS, str(day))
+    generator(
+        tmp_path / "full", "generate", *SMALL_ARGS, str(day), "--start", str(SMALL.start)
+    )
     dropped, generated = day_files(tmp_path / "drop", day), day_files(tmp_path / "full", day)
     assert "fx_rates/event_date=" + str(day) in dropped
     assert dropped == generated
     assert (tmp_path / "drop/landing/fx_rates" / f"event_date={day}" / "batch-0002.csv").exists()
+
+
+def check_next_day(cfg: saas.Config) -> None:
+    day = cfg.as_of + timedelta(days=1)
+    landed = saas.simulate(cfg)
+    dropped = saas.simulate(cfg, through=day)
+    full = saas.simulate(saas.Config(cfg.seed, cfg.accounts, cfg.days, day, cfg.start))
+    assert dropped == full
+    for table, rows in landed.items():  # drop leaves what is already landed unchanged
+        assert dropped[table][: len(rows)] == rows
+    assert dropped["fx_rates"][-3:] == [r for r in full["fx_rates"] if r["rate_date"] == day]
+
+
+def test_next_day_equals_a_full_generation_with_the_same_start():
+    for seed in range(42, 52):
+        check_next_day(saas.Config(seed, 20, 14, AS_OF))
+
+
+def test_next_day_at_the_default_size():
+    check_next_day(saas.Config(as_of=AS_OF))
 
 
 def test_undrop_deletes_the_last_batch_of_every_table(tmp_path):
