@@ -18,14 +18,8 @@ LOCAL_BIN := $(HOME)/.local/bin
 UV := $(or $(shell command -v uv 2>/dev/null),$(LOCAL_BIN)/uv)
 CLICKHOUSECTL := $(or $(shell command -v clickhousectl 2>/dev/null),$(LOCAL_BIN)/clickhousectl)
 
-# In a git worktree .git is a file, not a folder. `make worktree-setup` gives each worktree its
-# own ports and ClickHouse database in data/worktree.mk; the main checkout uses the defaults.
-WORKTREE := $(shell [ -f "$(ROOT)/.git" ] && echo 1)
--include $(DATA)/worktree.mk
-
 # ClickHouse is optional (see docs/adr/0007). 1 = install and run it, 0 = skip.
-# Off in worktrees: only the main checkout runs a server.
-CLICKHOUSE ?= $(if $(WORKTREE),0,1)
+CLICKHOUSE ?= 1
 CLICKHOUSE_VERSION ?= latest
 CLICKHOUSE_DIR := $(DATA)/clickhouse
 
@@ -114,20 +108,10 @@ install-clickhouse: ## Install clickhousectl and the ClickHouse server
 # Run
 # ---------------------------------------------------------------------------
 
-# Without its own settings a worktree would use the main checkout's ports and ClickHouse tables.
-define require_worktree_setup
-	@if [ -n "$(WORKTREE)" ] && [ ! -f $(DATA)/worktree.mk ]; then \
-		echo "This worktree has no ports of its own yet. Run: make worktree-setup"; \
-		exit 1; \
-	fi
-endef
-
 run: dagster-config ## Start ClickHouse, Dagster and the Metrics API; print a ✓ / ✗ summary; Ctrl-C stops it all
-	$(require_worktree_setup)
 	@$(SERVICES) run
 
 dagster: dagster-config ## Start only Dagster, in the foreground with its logs (for debugging)
-	$(require_worktree_setup)
 	@mkdir -p $(DAGSTER_HOME)
 	@echo "Dagster UI: http://localhost:$(DAGSTER_PORT)  (Ctrl-C to stop)"
 	CLICKHOUSE_ENABLED=$(CLICKHOUSE) $(UV) run --frozen dagster dev -f $(DAGSTER_DEFS) -p $(DAGSTER_PORT)
@@ -141,7 +125,6 @@ clickhouse: ## Start the ClickHouse server in the background
 
 # The API reads dbt's semantic_manifest.json and manifest.json; parse once if they're missing.
 api: ## Run only the Metrics API, in the foreground (API_PORT=...); make run starts it too
-	$(require_worktree_setup)
 	@[ -f $(DBT_PROJECT)/target/semantic_manifest.json ] || (cd $(DBT_PROJECT) && $(UV) run --frozen dbt parse)
 	@echo "Metrics API: http://localhost:$(API_PORT)  (docs: /docs, Ctrl-C to stop)"
 	$(UV) run --frozen uvicorn --app-dir packages metrics_api.app:app --port $(API_PORT)
@@ -179,7 +162,6 @@ ch-client: ## Open a ClickHouse SQL shell
 
 # Dagster keeps ClickHouse up to date day by day; this copies every day at once (first load, repair).
 ch-load: ## Copy every day of the core_metrics tables into ClickHouse (ClickHouse must be running)
-	$(require_worktree_setup)
 	@$(UV) run --frozen python packages/orchestration/clickhouse_sink.py load-all $(if $(TABLE),--table $(TABLE))
 
 # ---------------------------------------------------------------------------
@@ -242,25 +224,6 @@ reset: lake-reset ## Back to just-installed: also clears Dagster history, logs a
 	rm -rf $(DAGSTER_HOME) $(DATA)/logs $(DBT_PROJECT)/target $(DBT_PROJECT)/logs
 	@$(MAKE) --no-print-directory dagster-config
 	@echo "Reset done. Tools stay installed."
-
-# ---------------------------------------------------------------------------
-# Worktrees: one per change, so several people or agents can work at once
-# ---------------------------------------------------------------------------
-
-.PHONY: worktree worktree-setup worktrees worktree-remove
-WORKTREES := scripts/worktree.sh
-
-worktree: ## New worktree and branch from the latest main, ready to use: make worktree NAME=build/foo
-	@$(WORKTREES) new "$(NAME)"
-
-worktree-setup: ## Set up the worktree you're in: its own ports, .venv and data/
-	@$(WORKTREES) setup
-
-worktrees: ## List worktrees with their branches and ports
-	@$(WORKTREES) list
-
-worktree-remove: ## Stop a worktree's services and delete it, keeping the branch: NAME=build/foo
-	@$(WORKTREES) remove "$(NAME)"
 
 # ---------------------------------------------------------------------------
 # Develop

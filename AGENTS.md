@@ -23,7 +23,6 @@ Always go through `make`; run `make` alone to list targets.
 | Build dbt models and tests | `make dbt` (`ARGS="..."` for other dbt commands) |
 | Query metrics | `make mf ARGS="query --metrics <metric> --group-by metric_time__day"` |
 | Look at the lake (read-only) | `make tables`, `make show T=<layer>.<table>`, `make sql Q="..."` |
-| Start / list / finish a change | `make worktree NAME=<branch>`, `make worktrees`, `make worktree-remove NAME=<branch>` |
 | Lint, format, test | `make lint`, `make format`, `make test` |
 
 - **Never run `dbt` or `mf` directly** (`cd dbt && dbt ...`). The lake's catalog stores the absolute path of its data folder; the Makefile passes exactly that path and runs dbt from the right folder.
@@ -87,11 +86,10 @@ Always go through `make`; run `make` alone to list targets.
 
 ## Git
 
-- **One worktree per change.** `make worktree NAME=build/foo` creates a branch from the latest `main` in `.claude/worktrees/build+foo`, with its own `.venv`, lake and ports. Keep the main checkout on `main`; don't edit there.
-- In a worktree that Claude Code created itself, run `make worktree-setup` before anything else. `make run`, `make dagster`, `make api` and `make ch-load` refuse until you do.
-- Only use the services of your own worktree (`make status` shows its ports). Never stop or reuse another checkout's.
-- After the merge, run `make worktree-remove NAME=build/foo` from the main checkout.
-- Open a pull request; don't commit to `main`.
+- Work on a branch and open a pull request; don't commit to `main`.
+- **Agents working in parallel each use their own git worktree**, not just their own branch in a shared checkout: switching branches there changes the files under everyone else. Claude Code creates one with `isolation: worktree` on a subagent, or `claude --worktree`. A single person or agent working alone can use a plain branch.
+  - A new worktree has no `.venv` or lake. Run `make install CLICKHOUSE=0` there first.
+  - Ports and ClickHouse are shared with the other checkouts. `make test` starts no services. To start them, choose free ports and leave ClickHouse off: `make run DAGSTER_PORT=3101 API_PORT=8101 CLICKHOUSE=0`. Don't run `make ch-load` from a worktree: it writes to the same ClickHouse tables as the main checkout.
 - **Don't push or open PRs unless the user asks.**
 - Before pushing to an existing PR branch, check the PR is still open. Commits pushed after a merge never reach `main`.
 - One topic per PR. The description says what changed, how it was tested, and what wasn't tested.

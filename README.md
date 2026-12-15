@@ -182,22 +182,6 @@ data/
 
 Telemetry is off for both Dagster (`data/dagster_home/dagster.yaml`) and `clickhousectl` (`DO_NOT_TRACK=1`).
 
-## Work on a change
-
-Every change gets its own [git worktree](https://git-scm.com/docs/git-worktree): a second folder with its own branch, `.venv`, lake and ports. Several changes, yours or an agent's, can then run side by side, and the main checkout stays on `main`.
-
-```bash
-make worktree NAME=build/foo           # branch from the latest main, set up and ready
-cd .claude/worktrees/build+foo         # "/" becomes "+" in the folder name
-make lake && make run                  # its own lake; make status shows its ports
-# ... commit, push, merge the PR, then from the main checkout:
-make worktree-remove NAME=build/foo    # stops its services, deletes the folder and its data; keeps the branch
-```
-
-- **Ports:** the main checkout keeps 3000 (Dagster) and 8000 (Metrics API). Worktrees get 3101 and 8101, then 3102 and 8102, and so on. `make worktrees` lists them.
-- **ClickHouse** is off in worktrees. `make run CLICKHOUSE=1` uses the server the main checkout runs, with a database of its own (`core_metrics_wt_<name>`), so your `core_metrics` tables aren't touched. That database stays in the server after the worktree is removed.
-- **Worktrees made by Claude Code** (`claude --worktree`, or agents with worktree isolation) need `make worktree-setup` once.
-
 ## Other commands
 
 | Command | What it does |
@@ -211,10 +195,6 @@ make worktree-remove NAME=build/foo    # stops its services, deletes the folder 
 | `make dagster` | Run only Dagster, in the foreground with its logs (for debugging) |
 | `make ch-client` | Open a ClickHouse SQL shell |
 | `make ch-load` | Copy every day of the `core_metrics` tables into ClickHouse (first load, repair; `TABLE=` for one table) |
-| `make worktree NAME=` | New worktree and branch from the latest `main`, set up (see above) |
-| `make worktree-setup` | Set up the worktree you're in |
-| `make worktrees` | List worktrees with their branches and ports |
-| `make worktree-remove NAME=` | Stop a worktree's services and delete it, keeping the branch; refuses with uncommitted changes |
 | `make test` | Lint, check the README package table, run tests |
 | `make lint` / `make format` | Check or fix formatting and lint rules |
 | `make readme` | Regenerate the package table from `uv.lock` |

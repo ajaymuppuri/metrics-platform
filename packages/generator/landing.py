@@ -48,8 +48,7 @@ PRICES = {"starter": 10, "pro": 49, "enterprise": 499}
 BATCH_FILE = re.compile(r"batch-(\d+)\.csv$")
 REFRESH_HINT = (
     "With `make run`, Dagster reloads those days into raw/spike_events within seconds.\n"
-    "Then materialize the daily tables for those days "
-    f"(http://localhost:{os.environ.get('DAGSTER_PORT', '3000')}), or run make lake."
+    "Then materialize the daily tables for those days (http://localhost:3000), or run make lake."
 )
 
 

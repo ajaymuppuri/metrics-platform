@@ -231,5 +231,5 @@ dbt/dbt_packages/
 dbt/logs/
 logs/
 
-# Git worktrees, one per change (make worktree)
+# Git worktrees created by Claude Code
 .claude/worktrees/
