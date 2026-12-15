@@ -7,7 +7,7 @@ The platform must run fully offline and needs event-dated data that exercises da
 
 ## Decision
 - A seeded Python generator produces SaaS subscription data: accounts, plans, subscriptions, invoice lines (with discounts), refunds and credits.
-- Defaults: 30 days of history, about 1,000 accounts, fixed seed. All configurable.
+- Defaults: 30 days of history, about 1,000 accounts, fixed seed. All configurable (see Update).
 - Single currency: EUR.
 - "NR" means **Net Revenue** = gross billed − discounts − credits − refunds.
 - Revenue lands on the **billing (invoice) date**; refunds and credits land on their issue date. `event_date` is that date.

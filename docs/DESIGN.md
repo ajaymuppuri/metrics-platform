@@ -203,10 +203,9 @@ Code: `packages/orchestration/definitions.py`; instance settings: `packages/orch
 
 **Planned (epic #25, issue #30):**
 - `DailyPartitionsDefinition(start_date=<backfill start>)`, shared by every event-dated asset.
-- **Landing asset** (`generator`): partitioned, `AutomationCondition.on_cron("0 6 * * *")` (Europe/Berlin), lands the new day.
 - **Late-data sensor**: watches the landing zone (file manifest + mtimes), finds `event_date` partitions whose files changed since the last cursor and requests materialization of the matching `raw.*` partitions.
 - **Raw ingestion assets**: load one landing partition into the DuckLake `raw` table (delete+insert for that `event_date`).
-- **dbt assets**: `@dbt_assets` over the dbt manifest with the daily partitions definition; each run passes `--event-time-start` / `--event-time-end` from `context.partition_time_window` (dbt microbatch, §5). Unpartitioned dimensions (`base.organizations`, `base.countries`, `base.plans`, `base.accounts`, `base.subscriptions`) are a separate unpartitioned asset selection.
+- **dbt assets**: `@dbt_assets` over the dbt manifest with the daily partitions definition; each run passes `--event-time-start` / `--event-time-end` from `context.partition_time_window` (dbt microbatch, §5). Unpartitioned dimensions (`base.organizations`, `base.countries`, `base.plans`, `base.accounts`, `base.subscriptions`) are a separate unpartitioned asset selection. A plain base dimension table rebuilds when any day of its raw source changes, and the affected `core_metrics` days run after it in the same evaluation (ADR-0008); otherwise a new account landed on day D would leave `revenue_events` for D joining a stale `base.accounts`.
 - **Asset checks**: dbt tests become asset checks, including the reconciliation check.
 - **One lake writer at a time:** runs that write to DuckLake share the `lake_writer` pool, limited to 1 (see §5 findings); read-only work is not limited. In place now.
 - Local run: `dagster dev` with the SQLite instance under `data/dagster_home/`.

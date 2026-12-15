@@ -70,6 +70,8 @@ Event and change tables keep the current contract, `data/landing/<table>/event_d
 
 Only `fx_rates` and the money tables (`invoice_lines`, `purchases`, `payments`, `refunds`, `credits`, `chargebacks`) are microbatch in `base`. `accounts` and `subscriptions` are plain tables (latest state per id), like `organizations`, `countries` and `plans`: microbatch filtering would leave `revenue_events` for day D with only the accounts and subscriptions changed on D, losing the dimensions. A dimension change does not restate past days; it applies from the next build of a day.
 
+**Rebuild rule for plain base tables:** a plain `base` dimension table (`accounts`, `subscriptions`, `organizations`, `countries`, `plans`) rebuilds whenever any day of its raw source changes, and the `core_metrics` days affected run after it in the same automation evaluation. Otherwise `make drop` landing day D with new accounts would reload `raw.accounts` but leave `base.accounts` stale, and `core_metrics.revenue_events` for day D would join the old table. Today only microbatch models get an automation condition, so #30 adds this one.
+
 Both `core_metrics` tables are daily (microbatch) tables, so the ClickHouse sink (ADR-0007) copies both, each with a DDL file. `base` is not copied.
 
 ### Volume and determinism
@@ -88,6 +90,7 @@ Default: **500 accounts, 180 days ending today, seed 42**. Output is reproducibl
 ## Consequences
 - Every sub-issue of epic #25 builds on the tables and columns above; changing them needs a change to this record.
 - Late refunds, credits and chargeback status changes land in earlier days, so those days rebuild in the lake and in ClickHouse.
+- `invoice_lines` carry no `plan_id`, so plan tier comes from the latest subscription: a late rebuild of an old day re-slices it by the current plan until `make run` rebuilds from scratch.
 - `fx_rates` is a daily table: a late or changed rate rebuilds that day's EUR amounts.
 - NR in ClickHouse SQL over `revenue_events` and through MetricFlow over `daily_revenue` must agree; a golden test pins it on the fixture.
 - The spike tables, metric and examples are retired (last sub-issue of the epic).
