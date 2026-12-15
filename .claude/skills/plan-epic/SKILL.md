@@ -23,7 +23,7 @@ Read `AGENTS.md`, `docs/DESIGN.md`, `docs/STRUCTURE.md`, `docs/ROADMAP.md`, the 
 Ask with AskUserQuestion, a few related questions per round, the ones that shape the others first. There is no limit on rounds.
 
 - Ask only what the user has to decide. Look up what the repo can answer.
-- Give your recommendation and its trade-off with each question.
+- Give your recommendation and its trade-off with each question. Recommend the simplest design that meets the goal; anything more complex needs a reason from today's requirements, not a possible future.
 - Follow up on vague or conflicting answers. Never fill a gap silently.
 - If an answer contradicts a decision record or a rule in `AGENTS.md`, say which one and ask whether to change it.
 - After each round, list what is decided and what is still open.
@@ -44,7 +44,7 @@ Every item below must end up decided by the user, accepted by the user as an ass
 
 ## 3. Lock the design
 
-Write out the whole design: goal, numbered decisions, data model, done when, out of scope. Ask the user to lock it or say what to change. Only an explicit yes locks it; answering the last question doesn't. Create nothing on GitHub before that.
+First look for what can be left out: every table, setting, dependency and step must serve the goal. Then write out the whole design: goal, numbered decisions, data model, done when, out of scope. Ask the user to lock it or say what to change. Only an explicit yes locks it; answering the last question doesn't. Create nothing on GitHub before that.
 
 ## 4. Break it down
 
