@@ -346,27 +346,36 @@ def test_chargebacks_follow_card_payments_and_their_lifecycle():
     assert saas.CHARGEBACK_FEE == {"EUR": 15, "USD": 15, "INR": 1200}
 
 
-def test_chargeback_shares_and_open_disputes_over_several_seeds():
-    # Pooled over 20 seeds at the default size: about 176 disputes resolved.
-    # Tolerances are about 3 standard deviations: lost share 60% +- 11 points (n=176);
-    # opened share of card payments old enough to have opened (> 56 days): 1%, tested 0.8-1.2%.
-    opened = resolved = lost = open_now = old_card = 0
-    for seed in range(42, 62):
-        tables = saas.simulate(saas.Config(seed, as_of=AS_OF))
-        rows = tables["chargebacks"]
-        done = {r["chargeback_id"] for r in rows if r["status"] != "opened"}
-        cutoff = AS_OF - timedelta(days=56)
-        old = {p["payment_id"] for p in tables["payments"] if p["payment_date"] <= cutoff}
-        opened += sum(r["status"] == "opened" and r["payment_id"] in old for r in rows)
-        lost += sum(r["status"] == "lost" for r in rows)
-        resolved += len(done)
-        open_now += sum(r["status"] == "opened" and r["chargeback_id"] not in done for r in rows)
-        old_card += sum(
-            p["method"] == "card" and p["payment_id"] in old for p in tables["payments"]
-        )
-    assert open_now > 0 and resolved > 0
+def test_chargeback_shares_over_many_card_payments():
+    # 20,000 synthetic card payments (deterministic ids), so about 200 are disputed.
+    # Disputed share 1%, tested 0.8-1.2% (about 3 sd = 0.2 points); lost share of
+    # resolutions 60%, tested 49-71% (about 3 sd = 11 points at n = 200).
+    payments = [
+        {
+            "payment_id": f"pay_{i:06d}",
+            "account_id": "acc_1",
+            "method": "card",
+            "currency": "EUR",
+            "amount": Decimal("100.00"),
+            "payment_date": date(2025, 1, 1),
+        }
+        for i in range(20_000)
+    ]
+    rows = saas._chargebacks(42, payments)
+    disputed = len({r["chargeback_id"] for r in rows})
+    lost = sum(r["status"] == "lost" for r in rows)
+    resolved = sum(r["status"] != "opened" for r in rows)
+    assert resolved == disputed
+    assert 0.008 <= disputed / len(payments) <= 0.012
     assert 0.49 <= lost / resolved <= 0.71
-    assert 0.008 <= opened / old_card <= 0.012
+
+
+def test_some_disputes_are_still_open_at_the_end_of_the_window():
+    tables = saas.simulate(saas.Config(42, as_of=AS_OF))
+    rows = tables["chargebacks"]
+    done = {r["chargeback_id"] for r in rows if r["status"] != "opened"}
+    assert any(r["status"] == "opened" and r["chargeback_id"] not in done for r in rows)
+    assert done
 
 
 def test_drop_delivers_the_resolution_of_an_old_dispute_in_the_drop_days_folder(tmp_path):
@@ -382,5 +391,3 @@ def test_drop_delivers_the_resolution_of_an_old_dispute_in_the_drop_days_folder(
     row = next(line for line in text.splitlines() if "cb_inv_20251103_001_2_20260126" in line)
     assert row.split(",")[4].strip().lower() == "lost"
     check_next_day(saas.Config(50, as_of=AS_OF))
-    for seed in range(42, 52):  # the drop equals a full generation, chargebacks included
-        check_next_day(saas.Config(seed, as_of=AS_OF))

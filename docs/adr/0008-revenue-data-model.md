@@ -89,7 +89,8 @@ Default: **500 accounts, 180 days ending today, seed 42**. Output is reproducibl
 
 ## Consequences
 - Every sub-issue of epic #25 builds on the tables and columns above; changing them needs a change to this record.
-- Late refunds, credits and chargeback status changes land in earlier days, so those days rebuild in the lake and in ClickHouse.
+- Late refunds and credits land in earlier days, so those days rebuild in the lake and in ClickHouse. Chargeback rows (openings and resolutions of older disputes) land on their own status date, so they change only the day they arrive.
+- A payment can be both refunded and disputed; if the chargeback is lost, NR subtracts the money twice. The generator does not prevent it; #32 (net revenue) must decide how to handle it.
 - `invoice_lines` carry no `plan_id`, so plan tier comes from the latest subscription: a late rebuild of an old day re-slices it by the current plan until `make run` rebuilds from scratch.
 - `fx_rates` is a daily table: a late or changed rate rebuilds that day's EUR amounts.
 - NR in ClickHouse SQL over `revenue_events` and through MetricFlow over `daily_revenue` must agree; a golden test pins it on the fixture.

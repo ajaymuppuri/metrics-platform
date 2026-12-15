@@ -17,8 +17,8 @@ purchases, payments, refunds, credits, chargebacks) as batch 1 into an
 empty landing folder: whole tables under <table>/full/, the others under
 <table>/event_date=<day>/ (ADR-0008). Once those tables exist, `drop`, `undrop` and
 `status` work on them instead of on spike_events: `drop` appends the next day as a new
-batch, plus the late refunds and credits and the chargeback status changes that arrive that
-day (they land in earlier days' folders), plus about 1% of earlier rows re-sent, `undrop` deletes the last batch.
+batch, plus the late refunds and credits that arrive that day (they land in earlier days'
+folders) and the chargeback rows whose status date is that day (their own folder), plus about 1% of earlier rows re-sent, `undrop` deletes the last batch.
 
 Landing contract (what Dagster's landing sensor and raw loader rely on):
 - data/landing/<table>/event_date=YYYY-MM-DD/batch-NNNN.csv
