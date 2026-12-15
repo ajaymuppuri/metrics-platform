@@ -24,8 +24,10 @@ arrive on their event date; some refunds (up to 14 days) and credits (up to 7) a
 
 Chargebacks come from card payments, decided by draws keyed on the payment id: about 1% are
 disputed, opened 7-56 days after the payment, then won or lost 14-42 days after opening.
-Each status change is a row that arrives on its `status_date` (so a drop can deliver the
-resolution of an old dispute); disputes resolved after the window stay open.
+Each status change is a row that arrives on its `status_date` but carries the original
+payment's date as `payment_date` (its event date, so it lands in that day's folder): a drop can
+deliver the resolution of an old dispute into an earlier day. Disputes resolved after the
+window stay open.
 """
 
 import random
@@ -269,6 +271,7 @@ def _chargebacks(seed: int, payments: list[dict]) -> list[dict]:
                     "chargeback_id": cb_id,
                     "payment_id": pay["payment_id"],
                     "account_id": pay["account_id"],
+                    "payment_date": pay["payment_date"],
                     "status_date": day,
                     "status": state,
                     "currency": pay["currency"],

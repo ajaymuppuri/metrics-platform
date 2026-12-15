@@ -336,6 +336,7 @@ def test_chargebacks_follow_card_payments_and_their_lifecycle():
             assert (r["payment_id"], r["account_id"]) == (pay["payment_id"], pay["account_id"])
             assert r["amount"] == pay["amount"] and r["currency"] == pay["currency"]
             assert r["arrival_date"] == r["status_date"] <= AS_OF
+            assert r["payment_date"] == pay["payment_date"]  # filed under the payment's date
         assert opened[0]["fee"] == Decimal(saas.CHARGEBACK_FEE[pay["currency"]])
         assert pay["payment_date"] + timedelta(7) <= opened[0]["status_date"]
         assert opened[0]["status_date"] <= pay["payment_date"] + timedelta(56)
@@ -378,16 +379,22 @@ def test_some_disputes_are_still_open_at_the_end_of_the_window():
     assert done
 
 
-def test_drop_delivers_the_resolution_of_an_old_dispute_in_the_drop_days_folder(tmp_path):
-    # Seed 50 at this as-of: the payment dated 2026-01-26 is lost on 2026-04-01.
+def test_drop_files_the_resolution_of_an_old_dispute_under_the_payment_date(tmp_path):
+    # Seed 50 at this as-of: the payment dated 2026-01-26 is lost on 2026-04-01 (the drop day).
     generator(tmp_path, "generate", "--as-of", str(AS_OF), "--seed", "50")
     first = "".join(
         p.read_text() for p in (tmp_path / "landing/chargebacks").glob("*/batch-0001.csv")
     )
     assert "cb_inv_20251103_001_2_20260126,pay_inv_20251103_001_2_20260126" in first  # opened
     out = generator(tmp_path, "drop")
-    assert "chargebacks/event_date=2026-04-01/batch-0002.csv" in out
-    text = (tmp_path / "landing/chargebacks/event_date=2026-04-01/batch-0002.csv").read_text()
+    assert "chargebacks/event_date=2026-01-26/batch-0002.csv" in out
+    assert "chargebacks/event_date=2026-04-01" not in out
+    assert "2026-01-26" in out.split("Days changed:")[1]
+    text = (tmp_path / "landing/chargebacks/event_date=2026-01-26/batch-0002.csv").read_text()
     row = next(line for line in text.splitlines() if "cb_inv_20251103_001_2_20260126" in line)
-    assert row.split(",")[4].strip().lower() == "lost"
+    cells = row.split(
+        ","
+    )  # chargeback_id, payment_id, account_id, payment_date, status_date, status
+    assert cells[3] == "2026-01-26" and cells[4] == "2026-04-01"
+    assert cells[5].strip().lower() == "lost"
     check_next_day(saas.Config(50, as_of=AS_OF))
