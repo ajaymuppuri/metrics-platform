@@ -150,15 +150,16 @@ def test_default_config_cross_border_share_and_size():
     }
 
 
-def test_a_day_does_not_depend_on_the_days_before_it():
-    full = saas.simulate(SMALL)
-    shorter = saas.simulate(saas.Config(42, 20, 10, AS_OF))  # starts 4 days later
-    last = AS_OF
-    assert [r for r in full["fx_rates"] if r["rate_date"] == last] == [
-        r for r in shorter["fx_rates"] if r["rate_date"] == last
-    ]
-    assert [a for a in full["accounts"] if a["created_date"] == last] == [
-        a for a in shorter["accounts"] if a["created_date"] == last
+def test_new_accounts_on_a_day_do_not_depend_on_as_of():
+    """drop extends the window, so a day's draws must not change when as_of moves."""
+    later = saas.Config(42, 20, 14, AS_OF + timedelta(days=1))
+    for k in range(1, 13):  # days after the launch day of both windows
+        day = SMALL.start + timedelta(days=k + 1)
+        assert saas._new_accounts_on(SMALL, day) == saas._new_accounts_on(later, day)
+    day = AS_OF + timedelta(days=1)
+    extended = saas.simulate(SMALL, through=day)["fx_rates"]
+    assert [r for r in extended if r["rate_date"] == day] == [
+        r for r in saas.simulate(later)["fx_rates"] if r["rate_date"] == day
     ]
 
 
@@ -166,7 +167,11 @@ def test_drop_writes_the_next_day_as_a_full_generation_would(tmp_path):
     day = AS_OF + timedelta(days=1)
     generator(tmp_path / "drop", "generate", *SMALL_ARGS, str(AS_OF))
     out = generator(tmp_path / "drop", "drop")
-    assert f"Days changed: {day}" in out
+    changed = out.split("Days changed: ")[1].splitlines()[0].split(", ")
+    folders = {
+        p.parent.name.split("=")[1] for p in (tmp_path / "drop/landing").glob("*/*/batch-0002.csv")
+    }
+    assert changed == sorted(folders) and str(day) in changed
     generator(tmp_path / "full", "generate", *SMALL_ARGS, str(day))
     dropped, generated = day_files(tmp_path / "drop", day), day_files(tmp_path / "full", day)
     assert "fx_rates/event_date=" + str(day) in dropped

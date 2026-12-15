@@ -6,10 +6,13 @@ The data model is ADR-0008.
 
 Determinism per day: the randomness for day D comes from
 `random.Random(f"{seed}:{table}:{D}")` (subscription changes add the subscription id),
-so what happens on day D never depends on how many days were generated before it.
-That is what lets `drop` write day D + 1 exactly as a full generation would have.
-Two things look at the history window: the first day gets the "launch" customers, and
-FX rates walk from a fixed epoch so a rate depends on its date, not on the window.
+so the draws for day D don't depend on how many days were generated before it. FX rates
+walk from a fixed epoch, so a rate depends on its date alone, and the number of new
+accounts on a day depends on (seed, accounts, days, day) only, not on `as_of`.
+Known limit: the first day of the window gets the "launch" customers, so the active
+subscriptions after it, and with them the changes on a later day, depend on where the
+window starts. `drop` therefore extends the original window (`simulate(cfg, through=D)`)
+and equals a full generation with the same window start, not one that starts later.
 """
 
 import random
@@ -170,13 +173,17 @@ def _subscription(sub_id: str, account_id: str, plan: str, day: date) -> dict:
     }
 
 
-def _simulate(cfg: Config, through: date) -> dict[str, list[dict]]:
-    """The history window of `cfg`, extended to `through` (landing.py's drop uses that)."""
+def simulate(config: Config, through: date | None = None) -> dict[str, list[dict]]:
+    """Every table's rows for the history `as_of - days + 1 .. as_of`.
+
+    `through` extends the same window past `as_of` (that is how `drop` adds a day).
+    """
+    cfg = config
+    through = through or cfg.as_of
     fake = Faker()
     accounts: list[dict] = []
     subscriptions: list[dict] = []
     active: dict[str, dict] = {}  # subscription_id -> its current row
-    unit_currency: dict[str, str] = {}
     changes: dict[str, int] = {}
 
     launch = cfg.accounts - sum(
@@ -220,7 +227,6 @@ def _simulate(cfg: Config, through: date) -> dict[str, list[dict]]:
             account, tier, interval = _new_account(rng, fake, day, n)
             accounts.append(account)
             currency = UNITS[account["org_id"]]
-            unit_currency[account["account_id"]] = currency
             changes[account["account_id"]] = 1
             sub = _subscription(
                 f"sub_{account['account_id'][4:]}_1",
@@ -248,8 +254,3 @@ def _simulate(cfg: Config, through: date) -> dict[str, list[dict]]:
         "accounts": accounts,
         "subscriptions": subscriptions,
     }
-
-
-def simulate(config: Config) -> dict[str, list[dict]]:
-    """Every table's rows for the history `as_of - days + 1 .. as_of`."""
-    return _simulate(config, config.as_of)

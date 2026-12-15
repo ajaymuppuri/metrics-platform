@@ -211,7 +211,7 @@ generate: ## Write a fresh synthetic history into data/landing (ACCOUNTS=, DAYS=
 	@mkdir -p $(DATA)
 	@$(UV) run --frozen python $(GENERATOR) generate $(if $(ACCOUNTS),--accounts $(ACCOUNTS)) $(if $(DAYS),--days $(DAYS)) $(if $(AS_OF),--as-of $(AS_OF)) $(if $(SEED),--seed $(SEED))
 
-drop: ## Drop the next batch into data/landing (DATE=YYYY-MM-DD, DAYS=n, LATE=n)
+drop: ## Drop the next batch into data/landing (DAYS=n; DATE= and LATE= only for the spike's spike_events)
 	@$(UV) run --frozen python $(GENERATOR) drop $(if $(DATE),--date $(DATE)) $(if $(DAYS),--days $(DAYS)) $(if $(LATE),--late $(LATE))
 
 undrop: ## Delete the last batch from data/landing

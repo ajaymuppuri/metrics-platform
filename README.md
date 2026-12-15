@@ -210,7 +210,7 @@ Larger work is planned as an epic on GitHub, then built by agents. Start Claude 
 | `make mf` | Run MetricFlow (`make mf ARGS="query --metrics spike_revenue --group-by metric_time__day"`) |
 | `make lake` | Build the lake: starting history into `data/landing/` (if empty), load `raw`, build every layer |
 | `make generate` | Write a fresh synthetic SaaS history (organizations, countries, plans, FX rates, accounts, subscriptions) into an empty `data/landing/` (`ACCOUNTS=`, `DAYS=`, `AS_OF=`, `SEED=`); refuses if it isn't empty. Afterwards `make drop` adds the next day and `make undrop` removes it |
-| `make drop` | Drop the next batch of synthetic files: a new day plus late rows (`DATE=`, `DAYS=`, `LATE=0`) |
+| `make drop` | Drop the next batch of synthetic files: the next day (`DAYS=`) plus about 1% of earlier rows re-sent; for the spike's `spike_events` also `DATE=` and `LATE=0` |
 | `make undrop` | Delete the last batch |
 | `make landing` | List the landing files by day |
 | `make tables` | List every table in each layer, with row counts |

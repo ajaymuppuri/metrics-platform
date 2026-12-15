@@ -3,9 +3,9 @@
     python packages/generator/landing.py init            starting history from examples/landing/
     python packages/generator/landing.py generate        the synthetic SaaS history (saas.py)
     python packages/generator/landing.py drop            next day + a few late rows for earlier days
-    python packages/generator/landing.py drop --date D   one batch for day D only
+    python packages/generator/landing.py drop --date D   one batch for day D only (spike_events)
     python packages/generator/landing.py drop --days 3   three new days, one batch each
-    python packages/generator/landing.py drop --late 0   no late rows
+    python packages/generator/landing.py drop --late 0   no late rows (spike_events)
     python packages/generator/landing.py undrop          delete the last batch
     python packages/generator/landing.py status          what's in the landing folder
 
@@ -60,7 +60,7 @@ PRICES = {"starter": 10, "pro": 49, "enterprise": 499}
 BATCH_FILE = re.compile(r"batch-(\d+)\.csv$")
 REFRESH_HINT = (
     "With `make run`, Dagster reloads those days into raw within seconds.\n"
-    "Then materialize the daily tables for those days (http://localhost:3000), or run make lake."
+    "Then materialize the daily tables for those days in Dagster (http://localhost:3000)."
 )
 
 
@@ -348,7 +348,7 @@ def cmd_drop_saas() -> None:
     if day > date.today():
         sys.exit(f"{day} is in the future; Dagster only has partitions up to {date.today()}.")
     batch = max(batch_number(p) for p in saas_files()) + 1
-    tables = saas._simulate(cfg, day)
+    tables = saas.simulate(cfg, through=day)
     rng = random.Random(f"{cfg.seed}:resend:{batch}")
     changed = []
     for table, column in DATE_COLUMN.items():
@@ -359,7 +359,8 @@ def cmd_drop_saas() -> None:
     print(f"Dropped batch {batch:04d} ({len(changed)} files) for {day}")
     for path in changed:
         print(f"  + {path.relative_to(landing_root())}")
-    print(f"\nDays changed: {day}")
+    folders = sorted({p.parent.name.split("=")[1] for p in changed})
+    print(f"\nDays changed: {', '.join(folders)}")
     print(REFRESH_HINT)
 
 
