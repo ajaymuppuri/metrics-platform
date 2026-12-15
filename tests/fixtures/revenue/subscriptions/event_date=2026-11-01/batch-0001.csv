@@ -1,0 +1,7 @@
+subscription_id,account_id,plan_id,started_date,cancelled_date,changed_date
+sub_a1,a1,pro_monthly_eur,2026-11-01,,2026-11-01
+sub_a2,a2,pro_monthly_eur,2026-11-01,,2026-11-01
+sub_a3,a3,pro_monthly_usd,2026-11-01,,2026-11-01
+sub_a4,a4,pro_monthly_usd,2026-11-01,,2026-11-01
+sub_a5,a5,starter_monthly_inr,2026-11-01,,2026-11-01
+sub_a6,a6,enterprise_annual_eur,2026-11-01,,2026-11-01

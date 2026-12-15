@@ -1,0 +1,5 @@
+plan_id,plan_tier,billing_interval,currency,list_price
+pro_monthly_eur, Pro,monthly,EUR,49.00
+pro_monthly_usd,pro ,monthly,usd,"59,00"
+starter_monthly_inr,Starter,monthly,INR,799.00
+enterprise_annual_eur,enterprise,annual,EUR,4990.00

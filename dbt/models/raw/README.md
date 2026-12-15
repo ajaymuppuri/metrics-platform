@@ -2,9 +2,22 @@
 
 Data exactly as it arrived: same columns and values, no cleaning. dbt never transforms data in this layer.
 
-- `raw.spike_events` is loaded from the landing folder, `data/landing/spike_events/event_date=<day>/batch-NNNN.csv`, by `packages/orchestration/raw_loader.py` (Dagster asset `raw/spike_events`, or `make lake`). Loading a day replaces it with the rows in all of that day's files.
-- The files come from the synthetic source (`make lake`, `make drop`, `make undrop`). They're deliberately messy: mixed-case plan names, amounts written differently, events sometimes re-sent in a later batch. `base` cleans that up.
-- Values are kept as text, as delivered. `event_date` comes from the day, `_batch` is the delivery, and `_file` is the landing file each row came from.
+- Every raw table is loaded from the landing folder by `packages/orchestration/raw_loader.py` (Dagster asset `raw/<table>`, or `make lake`). `RAW_TABLES` there lists each table as `daily` or `full`:
+  - **daily** tables land in `data/landing/<table>/event_date=<day>/batch-NNNN.csv`. Loading days replaces them with the rows in all files of those days' folders; any number of days is one DELETE and one INSERT. Daily tables are partitioned by `event_date`.
+  - **full** tables (`organizations`, `countries`, `plans`) land in `data/landing/<table>/full/batch-NNNN.csv`. The latest batch is the table; loading replaces the whole table.
+- The tables: `fx_rates`, `accounts`, `subscriptions`, `invoice_lines`, `purchases`, `payments`, `refunds`, `credits`, `chargebacks` (daily), `organizations`, `countries`, `plans` (full) and the spike's `spike_events` (daily, until #36). Their columns are in ADR-0008.
+- The files come from the synthetic source (`make generate`, `make drop`, `make undrop`, or the fixture in `tests/fixtures/revenue/`). They're deliberately messy: mixed-case and padded codes, amounts written with a comma, rows sometimes re-sent in a later batch. `base` cleans that up.
+
+## Column contract
+
+| Column | Tables | Value |
+|---|---|---|
+| every landed column | all | Text, exactly as delivered. An empty cell stays an empty string (not NULL), dates stay text. |
+| `event_date` | daily | `DATE`: the day of the folder the file sits in. Rows whose own `event_date` column disagrees are rejected (spike). For chargebacks it is the original payment's date (`payment_date`), not the `status_date`. |
+| `_batch` | all | `INTEGER`: the delivery, from the file name (`batch-0002.csv` is 2). |
+| `_file` | all | The landing file name each row came from. |
+
+Raw keeps every row, including re-sent ones, so a re-sent invoice line appears twice with different `_batch`. `base` removes duplicates.
 
 Only `base` models read from `raw`.
 
@@ -16,7 +29,7 @@ Only `base` models read from `raw`.
 |---|---|---|---|
 | `sources[].name` | `raw` | The source name used in `source('raw', …)`. | Matches the layer. |
 | `sources[].schema` | `raw` | The schema the tables live in. | |
-| `tables[].name` | `spike_events` | One raw table. | |
-| `tables[].config.event_time` | `event_date` | Tells dbt which column dates each row. | `base` microbatch models then read only the batch's day from this table. |
+| `tables[].name` | one per raw table | One raw table. | |
+| `tables[].config.event_time` | `event_date` (daily tables only) | Tells dbt which column dates each row. | `base` microbatch models then read only the batch's day from this table. Whole tables have no `event_date` and no `event_time`. |
 
-The raw table itself is created by the loader with `PARTITIONED BY (event_date)`, so each day is its own folder like every other layer.
+Daily raw tables are created by the loader with `PARTITIONED BY (event_date)`, so each day is its own folder like every other layer.

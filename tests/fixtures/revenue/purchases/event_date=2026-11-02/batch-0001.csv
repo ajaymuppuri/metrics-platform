@@ -1,0 +1,3 @@
+purchase_id,account_id,purchase_date,product,currency,amount
+pur_a1,a1,2026-11-02,data_export,EUR,20.00
+pur_a3,a3,2026-11-02,extra_seats,USD,25.00

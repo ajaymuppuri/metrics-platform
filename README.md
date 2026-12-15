@@ -98,10 +98,10 @@ landing files → raw/spike_events → base/spike_events → core_metrics/spike_
 ```
 
 - **Lineage** (left menu) shows the graph. Groups start collapsed: right-click one and choose **Expand all groups** to see each asset.
-- **Materialize** from the graph or an asset's page. Event tables are partitioned by day from `lake_start_date`: pick one day, a range or all of them. A range runs as one dbt invocation. `raw/spike_events` reloads each selected day from its landing files; the time spine isn't partitioned and is rebuilt whole.
+- **Materialize** from the graph or an asset's page. Event tables are partitioned by day from `lake_start_date`: pick one day, a range or all of them. A range runs as one dbt invocation. each `raw/<table>` reloads the selected days (or, for a whole table, the table) from its landing files; the time spine isn't partitioned and is rebuilt whole.
 - dbt tests show up as **checks** on each asset.
 - Only one run writes to the lake at a time (the `lake_writer` pool); others queue.
-- **The landing sensor is on:** after `make drop` or `make undrop`, Dagster reloads the touched days into `raw/spike_events` by itself (about 30–40 s for a typical drop). It checks every 5 s; `make run SENSOR_INTERVAL=1` checks every second. Switch it off under **Automation** in the UI.
+- **The landing sensor is on:** after `make drop` or `make undrop`, Dagster reloads the touched days of the touched raw tables by itself (about 30–40 s for a typical drop). It checks every 5 s; `make run SENSOR_INTERVAL=1` checks every second. Switch it off under **Automation** in the UI.
 - **Automatic refresh is on:** when a day of `raw` changes, Dagster rebuilds the same day in `base` → `core_metrics` → `presentation` as one run (the `automation` sensor, same interval). A typical drop reaches `presentation` in about 1–2 minutes. Switch it off under **Automation** in the UI.
 
 ## Query the lake

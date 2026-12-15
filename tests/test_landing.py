@@ -80,8 +80,8 @@ def test_drop_is_deterministic_and_undrop_removes_the_batch(tmp_path):
 
 def test_loading_a_day_replaces_it_from_its_files(tmp_path, loader):
     generator(tmp_path, "init")
-    for day in loader.landed_days():
-        loader.load_day(day)
+    for day in loader.landed_days("spike_events"):
+        loader.load_day("spike_events", day)
     assert raw_rows(tmp_path) == {
         "2026-11-01": 4,
         "2026-11-02": 3,
@@ -99,22 +99,22 @@ def test_loading_a_day_replaces_it_from_its_files(tmp_path, loader):
         )
         - 1
     )
-    loader.load_day(date(2026, 11, 2))
+    loader.load_day("spike_events", date(2026, 11, 2))
     assert raw_rows(tmp_path)["2026-11-02"] == 3 + added
 
     generator(tmp_path, "undrop")
-    loader.load_day(date(2026, 11, 2))
+    loader.load_day("spike_events", date(2026, 11, 2))
     assert raw_rows(tmp_path)["2026-11-02"] == 3  # back to the starting history
 
 
 def test_a_day_with_no_files_left_is_emptied(tmp_path, loader):
     generator(tmp_path, "init")
     generator(tmp_path, "drop", "--late", "0")  # only a new day, 2026-11-06
-    loader.load_day(date(2026, 11, 6))
+    loader.load_day("spike_events", date(2026, 11, 6))
     assert raw_rows(tmp_path).get("2026-11-06", 0) > 0
 
     generator(tmp_path, "undrop")
-    loader.load_day(date(2026, 11, 6))
+    loader.load_day("spike_events", date(2026, 11, 6))
     assert "2026-11-06" not in raw_rows(tmp_path)
 
 
@@ -125,4 +125,26 @@ def test_rows_in_the_wrong_day_folder_are_rejected(tmp_path, loader):
         "event_id,event_date,plan_tier,amount_eur,_batch\n1,2026-11-02,pro,49,1\n"
     )
     with pytest.raises(ValueError, match="doesn't match its folder"):
-        loader.load_day(date(2026, 11, 1))
+        loader.load_day("spike_events", date(2026, 11, 1))
+
+
+def test_fixture_copies_the_revenue_files_into_an_empty_landing_folder(tmp_path):
+    out = generator(tmp_path, "fixture")
+    assert "17 files" in out
+    landed = sorted(
+        str(p.relative_to(tmp_path / "landing")) for p in (tmp_path / "landing").glob("*/*/*")
+    )
+    assert len(landed) == 17
+    assert (
+        "chargebacks/event_date=2026-11-01/batch-0002.csv" in landed
+    )  # filed under the payment date
+    assert "organizations/full/batch-0001.csv" in landed
+    assert not any(name.startswith(".") or name.endswith(".tmp") for name in landed)
+    again = subprocess.run(
+        [sys.executable, str(GENERATOR), "fixture"],
+        env={**os.environ, "METRICS_DATA_DIR": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert again.returncode != 0 and "make lake-reset" in again.stderr

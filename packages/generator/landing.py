@@ -2,6 +2,7 @@
 
     python packages/generator/landing.py init            starting history from examples/landing/
     python packages/generator/landing.py generate        the synthetic SaaS history (saas.py)
+    python packages/generator/landing.py fixture         the hand-written revenue fixture (tests/fixtures/revenue/)
     python packages/generator/landing.py drop            next day + a few late rows for earlier days
     python packages/generator/landing.py drop --date D   one batch for day D only (spike_events)
     python packages/generator/landing.py drop --days 3   three new days, one batch each
@@ -22,6 +23,9 @@ folders) and the chargeback rows whose status date is that day (they land in the
 the original payment's date, `payment_date`), plus about 1% of earlier rows re-sent;
 `undrop` deletes the last batch.
 
+`fixture` copies the hand-written revenue fixture (three days, two batches; see its README) into
+an empty landing folder. The tests load it and check hand-worked numbers.
+
 Landing contract (what Dagster's landing sensor and raw loader rely on):
 - data/landing/<table>/event_date=YYYY-MM-DD/batch-NNNN.csv
 - One file per batch per day. A batch is one delivery from the source system;
@@ -41,6 +45,7 @@ import json
 import os
 import random
 import re
+import shutil
 import sys
 from datetime import date, timedelta
 from pathlib import Path
@@ -52,6 +57,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TABLE = "spike_events"
 COLUMNS = ["event_id", "event_date", "plan_tier", "amount_eur", "_batch"]
 EXAMPLE = ROOT / "examples" / "landing" / f"{TABLE}.csv"
+FIXTURE = ROOT / "tests" / "fixtures" / "revenue"
 SEED = 42
 
 # How plan names and amounts may be written by the "source system".
@@ -394,6 +400,20 @@ def cmd_generate(cfg: "saas.Config") -> None:
         print(f"  {table:<14} {len(tables[table]):>6} rows")
 
 
+def cmd_fixture() -> None:
+    root = landing_root()
+    if root.exists() and any(root.iterdir()):
+        sys.exit(f"{root} isn't empty. To start over: make lake-reset")
+    files = sorted(FIXTURE.glob("*/*/batch-*.csv"))
+    for path in files:
+        target = root / path.relative_to(FIXTURE)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(f".{target.name}.tmp")  # atomic, like every landing write
+        shutil.copyfile(path, tmp)
+        os.replace(tmp, target)
+    print(f"Copied the revenue fixture ({len(files)} files) to {root}")
+
+
 def last_landed_day() -> date:
     return max(
         date.fromisoformat(p.parent.name.split("=")[1])
@@ -469,6 +489,7 @@ def main() -> None:
     )
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("init", help="write the starting history from examples/landing/")
+    sub.add_parser("fixture", help="copy the revenue fixture into an empty landing folder")
     gen = sub.add_parser("generate", help="write the synthetic SaaS history into an empty landing")
     gen.add_argument("--accounts", type=int, default=500)
     gen.add_argument("--days", type=int, default=180)
@@ -489,6 +510,8 @@ def main() -> None:
 
     if args.command == "init":
         cmd_init()
+    elif args.command == "fixture":
+        cmd_fixture()
     elif args.command == "generate":
         cmd_generate(saas.Config(args.seed, args.accounts, args.days, args.as_of, args.start))
     elif args.command == "drop" and saas_present():

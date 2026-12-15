@@ -28,7 +28,7 @@ metrics-platform/
 │
 ├── packages/                 Python code, one folder per component
 │   ├── generator/
-│   │   ├── landing.py        Synthetic source: make lake / generate / drop / undrop / landing
+│   │   ├── landing.py        Synthetic source: make lake / generate / drop / undrop / landing, and `fixture`
 │   │   └── saas.py           The SaaS simulation (reference data, FX rates, accounts, subscriptions, invoice lines, purchases, payments, refunds, credits, chargebacks); no file writing
 │   ├── metrics_api/          Metrics API (make api)
 │   │   ├── service.py        MetricFlow adapter: definitions, lineage, compile, read-only run (MCP uses it too)
@@ -36,8 +36,8 @@ metrics-platform/
 │   ├── mcp_server/
 │   │   └── server.py         MCP server for Claude (stdio): four read-only tools over metrics_api/service.py
 │   └── orchestration/        Dagster
-│       ├── definitions.py    raw asset + dbt models as assets (layer/table), daily partitions, landing sensor, automation, lake_writer pool; ClickHouse copies when CLICKHOUSE_ENABLED=1
-│       ├── raw_loader.py     Loads a day of landing files into raw (Dagster asset and make lake)
+│       ├── definitions.py    one raw asset per raw table + dbt models as assets (layer/table), daily partitions, landing sensor, automation, lake_writer pool; ClickHouse copies when CLICKHOUSE_ENABLED=1
+│       ├── raw_loader.py     RAW_TABLES registry; loads days (or a whole table) of landing files into raw (Dagster assets and make lake)
 │       ├── clickhouse_sink.py  Copies and checks a day of a core_metrics table in ClickHouse (Dagster asset and make ch-load)
 │       ├── clickhouse/core_metrics/  ClickHouse DDL, one .sql per copied table (table + staging table)
 │       └── dagster.yaml      Instance settings, copied to data/dagster_home/ (telemetry off, one writer per pool)
@@ -50,7 +50,8 @@ metrics-platform/
 ├── tests/                    pytest suite (make test)
 │   ├── test_dbt_ducklake.py  dbt + DuckLake + MetricFlow: layers, values, rebuilds, concurrency
 │   ├── test_orchestration.py Dagster: asset graph mirrors the layers; one day vs a range
-│   ├── test_landing.py       Spike generator and raw loader
+│   ├── test_landing.py       Spike generator and raw loader; the revenue fixture command
+│   ├── test_raw_loading.py   Raw loading of every table on the revenue fixture: rows per day, whole tables, a second batch
 │   ├── test_generator.py     SaaS generator: determinism, integrity, FX, cross-border share, money consistency, late refunds and credits, chargeback lifecycle, drop equals a full generation
 │   ├── test_landing_sensor.py Landing sensor, evaluated directly
 │   ├── test_auto_refresh.py  Automation conditions, evaluated directly
@@ -58,6 +59,7 @@ metrics-platform/
 │   ├── test_mcp_server.py    MCP tools through the MCP SDK client, in-process and over stdio
 │   ├── test_clickhouse_spike.py  ClickHouse mechanics for the sink: Arrow insert, REPLACE PARTITION, empty days
 │   ├── test_clickhouse_sink.py   The sink against ClickHouse: copy, one day only, empty days, check, the Dagster asset
+│   ├── fixtures/revenue/     Hand-written landing fixture for the revenue tables (3 days, 2 batches); `landing.py fixture` copies it; README has the layout
 │   └── conftest.py           Shared fixtures: ClickHouse client and a throwaway database per test
 │
 ├── docs/
@@ -95,7 +97,7 @@ metrics-platform/
 
 | New thing | Where | Also |
 |---|---|---|
-| Raw input table | Loader in `packages/orchestration/raw_loader.py` + a Dagster asset; declared in `dbt/models/raw/_raw_sources.yml` | `event_time: event_date` on the source |
+| Raw input table | One line in `RAW_TABLES` in `packages/orchestration/raw_loader.py` (the Dagster asset and sensor follow); declared in `dbt/models/raw/_raw_sources.yml` | `event_time: event_date` on the source |
 | Cleaned version of a raw table | `dbt/models/base/base_<table>.sql` + YAML with tests | Microbatch config if it's an event table |
 | Business rule, join or daily rollup | `dbt/models/core_metrics/core_metrics_<table>.sql` | Reconciliation test against base |
 | Metric or semantic model | YAML next to its table in `dbt/models/core_metrics/` | Dimensions must exist in the table; `make mf ARGS="validate-configs"` |

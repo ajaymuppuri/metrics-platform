@@ -17,6 +17,21 @@ from test_dbt_ducklake import EXPECTED_DAILY_TOTALS, write_landing_and_load_raw
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW = AssetKey(["raw", "spike_events"])
+EXPECTED_RAW_TABLES = {  # raw_loader.RAW_TABLES, written out so a change to it is a deliberate edit
+    "organizations": "full",
+    "countries": "full",
+    "plans": "full",
+    "fx_rates": "daily",
+    "accounts": "daily",
+    "subscriptions": "daily",
+    "invoice_lines": "daily",
+    "purchases": "daily",
+    "payments": "daily",
+    "refunds": "daily",
+    "credits": "daily",
+    "chargebacks": "daily",
+    "spike_events": "daily",
+}
 DAILY_TABLES = [
     AssetKey(["base", "spike_events"]),
     AssetKey(["core_metrics", "spike_daily_revenue"]),
@@ -57,7 +72,7 @@ def test_assets_mirror_the_lake_layers(defs_module):
     graph = defs_module.defs.get_repository_def().asset_graph
     expected = {
         # asset: (group, partitioned, upstream)
-        "raw/spike_events": ("raw", True, set()),
+        **{f"raw/{t}": ("raw", k == "daily", set()) for t, k in EXPECTED_RAW_TABLES.items()},
         "base/spike_events": ("base", True, {"raw/spike_events"}),
         "core_metrics/metricflow_time_spine": ("core_metrics", False, set()),
         "core_metrics/spike_daily_revenue": ("core_metrics", True, {"base/spike_events"}),
@@ -74,6 +89,21 @@ def test_assets_mirror_the_lake_layers(defs_module):
         assert (node.partitions_def is not None) == partitioned, path
         assert {"/".join(p.path) for p in node.parent_keys} == upstream, path
         assert node.pools == {"lake_writer"}, path
+
+
+def test_one_raw_asset_per_registry_entry(defs_module):
+    """Daily tables are partitioned with single-run backfills, whole tables are not."""
+    assert defs_module.raw_loader.RAW_TABLES == EXPECTED_RAW_TABLES
+    graph = defs_module.defs.get_repository_def().asset_graph
+    for table, kind in EXPECTED_RAW_TABLES.items():
+        node = graph.get(AssetKey(["raw", table]))
+        assert node.group_name == "raw"
+        assert node.pools == {"lake_writer"}
+        if kind == "daily":
+            assert node.partitions_def == defs_module.daily_partitions, table
+            assert node.backfill_policy.max_partitions_per_run is None, table  # single run
+        else:
+            assert node.partitions_def is None, table
 
 
 def test_partitions_start_at_lake_start_date(defs_module):
@@ -138,7 +168,7 @@ def presentation_totals(data_dir: Path) -> dict[str, str]:
 def test_materialize_one_day_then_a_range(defs_module, tmp_path, monkeypatch):
     monkeypatch.setenv("METRICS_DATA_DIR", str(tmp_path))
     d = defs_module
-    assets = [d.raw_spike_events, d.dbt_daily_tables, d.dbt_whole_tables]
+    assets = [*d.raw_assets, d.dbt_daily_tables, d.dbt_whole_tables]
     with DagsterInstance.ephemeral() as instance:
         write_landing_and_load_raw(tmp_path)  # landing files for the starting history
         whole = materialize([d.dbt_whole_tables], resources=d.defs.resources, instance=instance)

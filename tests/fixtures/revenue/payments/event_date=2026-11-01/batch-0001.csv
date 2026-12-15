@@ -1,0 +1,7 @@
+payment_id,account_id,payment_date,source_type,source_id,method,currency,amount
+pay_inv_a1,a1,2026-11-01,invoice,inv_a1,card,EUR,39.20
+pay_inv_a2,a2,2026-11-01,invoice,inv_a2,sepa,EUR,49.00
+pay_inv_a3,a3,2026-11-01,invoice,inv_a3,card,USD,59.00
+pay_inv_a4,a4,2026-11-01,invoice,inv_a4,card,USD,59.00
+pay_inv_a5,a5,2026-11-01,invoice,inv_a5,card,INR,799.00
+pay_inv_a6,a6,2026-11-01,invoice,inv_a6,bank_transfer,EUR,4491.00
