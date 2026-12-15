@@ -199,6 +199,105 @@ def test_next_day_at_the_default_size():
     check_next_day(saas.Config(as_of=AS_OF))
 
 
+def test_money_is_consistent():
+    tables = saas.simulate(saas.Config(as_of=AS_OF))
+    accounts = {a["account_id"]: a for a in tables["accounts"]}
+    orgs = {o["org_id"]: o["currency"] for o in tables["organizations"]}
+    plan_of = {s["subscription_id"]: s["plan_id"] for s in tables["subscriptions"]}
+    sub_account = {s["subscription_id"]: s["account_id"] for s in tables["subscriptions"]}
+    sub_of = {s["subscription_id"]: s for s in tables["subscriptions"]}  # latest row wins
+    plans = {p["plan_id"]: p for p in tables["plans"]}
+    lines = tables["invoice_lines"]
+    assert len(lines) > 500
+    for line in lines:
+        account = accounts[line["account_id"]]
+        assert orgs[account["org_id"]] == line["currency"]
+        assert line["invoice_date"] >= account["created_date"]
+        assert 0 <= line["discount_amount"] < line["amount"]
+        assert sub_account[line["subscription_id"]] == line["account_id"]
+        sub = sub_of[line["subscription_id"]]
+        assert line["invoice_date"] >= sub["started_date"]
+        if sub["cancelled_date"]:
+            assert line["invoice_date"] <= sub["cancelled_date"]
+        plan = plans[plan_of[line["subscription_id"]]]
+        assert plan["currency"] == line["currency"] and plan["list_price"] == line["amount"]
+    discounted = sum(line["discount_amount"] > 0 for line in lines) / len(lines)
+    assert 0.08 <= discounted <= 0.22  # 15% by design
+    pct = [line["discount_amount"] / line["amount"] for line in lines if line["discount_amount"]]
+    assert all(Decimal("0.0999") <= p <= Decimal("0.3001") for p in pct)
+    # One invoice per subscription per billing anniversary: no duplicates.
+    assert len({(l["subscription_id"], l["invoice_date"]) for l in lines}) == len(lines)
+
+
+def test_payments_match_invoices_and_purchases_one_to_one():
+    tables = saas.simulate(saas.Config(as_of=AS_OF))
+    accounts = {a["account_id"]: a for a in tables["accounts"]}
+    due = {}
+    for line in tables["invoice_lines"]:
+        due[line["invoice_id"]] = ("invoice", line)
+    assert len(due) == len(tables["invoice_lines"])  # one line per invoice
+    for p in tables["purchases"]:
+        assert p["amount"] > 0 and p["product"] in saas.PRODUCTS
+        due[p["purchase_id"]] = ("purchase", p)
+    payments = tables["payments"]
+    assert sorted(p["source_id"] for p in payments) == sorted(due)
+    for pay in payments:
+        kind, source = due[pay["source_id"]]
+        assert pay["source_type"] == kind and pay["account_id"] == source["account_id"]
+        assert pay["currency"] == source["currency"]
+        assert pay["amount"] == source["amount"] - source.get("discount_amount", 0)
+        assert pay["payment_date"] == source.get("invoice_date", source.get("purchase_date"))
+        assert pay["method"] == accounts[pay["account_id"]]["payment_method"]
+    # purchases per account-month, over every account's age (cancelled ones included)
+    account_months = sum((AS_OF - a["created_date"]).days + 1 for a in tables["accounts"]) / 30
+    per_month = len(tables["purchases"]) / account_months
+    assert 0.2 <= per_month <= 0.6  # 0.2 to 0.6 by tier, mostly starter and pro
+
+
+def test_refunds_and_credits_are_bounded_and_some_arrive_late():
+    tables = saas.simulate(saas.Config(as_of=AS_OF))
+    paid = {p["source_id"]: p for p in tables["payments"]}
+    refunds, credits = tables["refunds"], tables["credits"]
+    assert len(refunds) > 20 and len(credits) > 5
+    for r in refunds:
+        pay = paid[r["source_id"]]
+        assert 0 < r["amount"] <= pay["amount"] and r["currency"] == pay["currency"]
+        assert r["source_type"] == pay["source_type"]
+        assert pay["payment_date"] <= r["refund_date"] <= pay["payment_date"] + timedelta(14)
+    assert len({r["source_id"] for r in refunds}) == len(refunds)
+    for table, date_column, max_late in [
+        (refunds, "refund_date", 14),
+        (credits, "credit_date", 7),
+    ]:
+        late = [(r["arrival_date"] - r[date_column]).days for r in table]
+        assert min(late) == 0 and 0 < max(late) <= max_late
+        assert 0.3 <= sum(d > 0 for d in late) / len(late) <= 0.7
+        assert all(r["arrival_date"] <= AS_OF for r in table)
+    assert all(0 < c["amount"] for c in credits)
+    refunded = len(refunds) / (len(tables["invoice_lines"]) + len(tables["purchases"]))
+    assert 0.02 <= refunded <= 0.06  # 3% of invoice lines, 5% of purchases
+
+
+def test_drop_writes_late_rows_into_earlier_folders_and_lists_those_days(tmp_path):
+    # Seed 7 at this as-of: these rows are dated before 2026-04-01 but arrive on it.
+    late = [
+        ("refunds", "2026-03-22", "ref_inv_20260226_001_2_20260316"),
+        ("refunds", "2026-03-23", "ref_inv_20251112_001_1_20260312"),
+        ("credits", "2026-03-25", "cr_20251214_001_20260325"),
+    ]
+    generator(tmp_path, "generate", "--as-of", str(AS_OF), "--seed", "7")
+    out = generator(tmp_path, "drop")
+    changed = out.split("Days changed: ")[1].splitlines()[0].split(", ")
+    assert changed[-1] == "2026-04-01"
+    for table, day, row_id in late:
+        folder = tmp_path / "landing" / table / f"event_date={day}"
+        assert day in changed
+        assert row_id in (folder / "batch-0002.csv").read_text()
+        first = folder / "batch-0001.csv"  # may not exist: no row that day arrived on time
+        assert not first.exists() or row_id not in first.read_text()
+    check_next_day(saas.Config(7, as_of=AS_OF))
+
+
 def test_undrop_deletes_the_last_batch_of_every_table(tmp_path):
     generator(tmp_path, "generate", *SMALL_ARGS, str(AS_OF))
     before = landing(tmp_path)
