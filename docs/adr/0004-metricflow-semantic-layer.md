@@ -20,3 +20,6 @@ Metric definitions must be the single source of truth, published by an API and u
 - SQL is deterministic and governed; the AI layer never hand-writes SQL.
 - Only rollup dimensions are sliceable; new dimensions require changing `core_metrics.daily_revenue`.
 - The dbt open-source stack has no Semantic Layer HTTP API (that is dbt platform only), so we build our own.
+
+## Update (2026-12-15, ADR-0008)
+Semantic models stay on the rollup, `core_metrics.daily_revenue` (now by parent org, business unit, country, region, plan tier, billing interval, payment method and currency). `core_metrics.revenue_events` is the event-level table for analysis (and ClickHouse), not a semantic model. See [ADR-0008](0008-revenue-data-model.md).
