@@ -90,6 +90,6 @@ Always go through `make`; run `make` alone to list targets.
 - **Agents working in parallel each use their own git worktree**, not just their own branch in a shared checkout: switching branches there changes the files under everyone else. Claude Code creates one with `isolation: worktree` on a subagent, or `claude --worktree`. A single person or agent working alone can use a plain branch.
   - A new worktree has no `.venv` or lake. Run `make install CLICKHOUSE=0` there first.
   - Ports and ClickHouse are shared with the other checkouts. `make test` starts no services. To start them, choose free ports and leave ClickHouse off: `make run DAGSTER_PORT=3101 API_PORT=8101 CLICKHOUSE=0`. Don't run `make ch-load` from a worktree: it writes to the same ClickHouse tables as the main checkout.
-- **Don't push or open PRs unless the user asks.**
+- **Don't push or open PRs unless the user asks.** Running `/run-epic` is asking, for that epic's issues. Merging is always up to the user.
 - Before pushing to an existing PR branch, check the PR is still open. Commits pushed after a merge never reach `main`.
 - One topic per PR. The description says what changed, how it was tested, and what wasn't tested.
