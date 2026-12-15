@@ -29,7 +29,7 @@ metrics-platform/
 ├── packages/                 Python code, one folder per component
 │   ├── generator/
 │   │   ├── landing.py        Synthetic source: make lake / generate / drop / undrop / landing
-│   │   └── saas.py           The SaaS simulation (reference data, FX rates, accounts, subscriptions, invoice lines, purchases, payments, refunds, credits); no file writing
+│   │   └── saas.py           The SaaS simulation (reference data, FX rates, accounts, subscriptions, invoice lines, purchases, payments, refunds, credits, chargebacks); no file writing
 │   ├── metrics_api/          Metrics API (make api)
 │   │   ├── service.py        MetricFlow adapter: definitions, lineage, compile, read-only run (MCP uses it too)
 │   │   └── app.py            FastAPI endpoints over service.py

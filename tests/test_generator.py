@@ -382,9 +382,11 @@ def test_some_disputes_are_still_open_at_the_end_of_the_window():
 def test_drop_files_the_resolution_of_an_old_dispute_under_the_payment_date(tmp_path):
     # Seed 50 at this as-of: the payment dated 2026-01-26 is lost on 2026-04-01 (the drop day).
     generator(tmp_path, "generate", "--as-of", str(AS_OF), "--seed", "50")
+    opened = tmp_path / "landing/chargebacks/event_date=2026-01-26/batch-0001.csv"
     first = "".join(
         p.read_text() for p in (tmp_path / "landing/chargebacks").glob("*/batch-0001.csv")
     )
+    assert "cb_inv_20251103_001_2_20260126" in opened.read_text()  # filed under the payment date
     assert "cb_inv_20251103_001_2_20260126,pay_inv_20251103_001_2_20260126" in first  # opened
     out = generator(tmp_path, "drop")
     assert "chargebacks/event_date=2026-01-26/batch-0002.csv" in out

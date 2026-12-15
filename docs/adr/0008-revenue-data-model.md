@@ -60,7 +60,7 @@ Event and change tables keep the current contract, `data/landing/<table>/event_d
 - **Net revenue** = gross billed + purchases − discounts − credits − refunds − lost chargebacks. A lost chargeback reduces NR on the date of the original payment.
 - **Chargeback fees** are a separate metric, on the date of the original payment (not the day the chargeback opens).
 - Open and won chargebacks do not reduce NR.
-- **Chargeback rate** = chargebacks opened / card payments.
+- **Chargeback rate**, per payment day = disputes (one per `chargeback_id`, whatever the latest status) on card payments made that day / card payments that day. Recent days rise as disputes open, up to 56 days later.
 - Metrics: `gross_billed_revenue`, `purchases_revenue`, `discounts`, `credits`, `refunds`, `lost_chargebacks`, `chargeback_fees`, `net_revenue` (synonyms "NR", "net revenue"), `chargeback_rate`.
 - Revenue stays on the event date (no recognition over service periods, as in ADR-0001).
 
@@ -89,7 +89,7 @@ Default: **500 accounts, 180 days ending today, seed 42**. Output is reproducibl
 
 ## Consequences
 - Every sub-issue of epic #25 builds on the tables and columns above; changing them needs a change to this record.
-- Late refunds and credits land in earlier days, so those days rebuild in the lake and in ClickHouse. Chargeback rows (openings and resolutions) are filed under the original payment's date, so late refunds, credits and chargeback status changes all land in earlier days and those days rebuild. A dispute lost weeks later restates the payment day's NR.
+- Chargeback rows (openings and resolutions) are filed under the original payment's date, so late refunds, credits and chargeback status changes all land in earlier days and those days rebuild in the lake and in ClickHouse. A dispute lost weeks later restates the payment day's NR.
 - A payment can be both refunded and disputed; if the chargeback is lost, NR subtracts the money twice. The generator does not prevent it; #32 (net revenue) must decide how to handle it.
 - `invoice_lines` carry no `plan_id`, so plan tier comes from the latest subscription: a late rebuild of an old day re-slices it by the current plan until `make run` rebuilds from scratch.
 - `fx_rates` is a daily table: a late or changed rate rebuilds that day's EUR amounts.
