@@ -17,14 +17,16 @@ If CLICKHOUSE_FINDINGS names a file, `record_finding` appends a line to it; CI t
 those lines into notices on the run.
 
 Parallel runs (pytest-xdist, `-n auto --dist loadfile` in pyproject.toml): a test file runs
-in one worker, and every fixture and temporary folder is per worker or per test. What the
-workers share is `dbt/target`, which is only read while they run: `pytest_configure` below
+in one worker, and fixtures and temporary folders are per worker or per test, except
+`starting_history`, which the workers build once and share. They also share `dbt/target`,
+whose top-level artifacts are only read while they run: `pytest_configure` below
 makes sure `dbt parse` has written it before they start, and tests that run dbt send its
 artifacts and log to their own lake folder (`test_dbt_ducklake.run`).
 """
 
 from __future__ import annotations
 
+import fcntl
 import os
 import subprocess
 import sys
@@ -41,19 +43,11 @@ def pytest_configure(config) -> None:
     """Once per run, before xdist starts its workers: bring dbt/target up to date.
 
     Tests read dbt/target (Dagster definitions, `mf`, the sink's table list) but never write
-    it, so parallel workers can't clobber each other's manifest. It's rewritten here, serially,
-    only if the project changed since the last parse (the same test as in definitions.py).
+    its top-level artifacts, so parallel workers can't clobber each other's manifest. It's
+    rewritten here, serially, by an unconditional `dbt parse` (about a second): a staleness
+    check would duplicate definitions.dbt_manifest_is_stale and could drift from it.
     """
     if hasattr(config, "workerinput"):  # an xdist worker: the controller already did this
-        return
-    manifest = DBT_PROJECT / "target" / "manifest.json"
-    sources = [DBT_PROJECT / "dbt_project.yml", DBT_PROJECT / "profiles.yml"]
-    sources += [p for folder in ("models", "macros") for p in (DBT_PROJECT / folder).rglob("*")]
-    if (
-        manifest.exists()
-        and manifest.with_name("semantic_manifest.json").exists()
-        and not any(p.is_file() and p.stat().st_mtime > manifest.stat().st_mtime for p in sources)
-    ):
         return
     env = {
         **os.environ,
@@ -77,8 +71,11 @@ def record_finding(text: str) -> None:
     """Note something a ClickHouse test observed (CI shows it on the run's summary)."""
     path = os.environ.get("CLICKHOUSE_FINDINGS")
     if path:
+        line = text.replace("\n", " ") + "\n"
+        if Path(path).exists() and line in Path(path).read_text().splitlines(keepends=True):
+            return  # workers each see the same server: one line is enough
         with open(path, "a") as f:
-            f.write(text.replace("\n", " ") + "\n")
+            f.write(line)
 
 
 @pytest.fixture(scope="session")
@@ -116,18 +113,28 @@ def ch_database(ch) -> str:
 
 
 @pytest.fixture(scope="session")
-def starting_history(tmp_path_factory) -> Path:
+def starting_history(tmp_path_factory, worker_id) -> Path:
     """The starting history (examples/landing) landed, loaded into raw and built through
-    every layer, once per pytest process, for tests that only read the lake.
+    every layer, once per pytest run, for tests that only read the lake.
 
     READ-ONLY: no test that takes this may write to the lake (dbt, raw loader, landing). A test
-    that changes the lake builds its own. With pytest-xdist a test file runs in one worker, and
-    each worker builds this once, the first time one of its files asks for it. dbt's artifacts
-    are in `dbt_target(lake)`.
+    that changes the lake builds its own. Under pytest-xdist the lake lives in the workers'
+    shared base folder; the first worker to ask builds it under a file lock and the others
+    wait, then reuse it (a marker file says it is done). dbt's artifacts are in
+    `dbt_target(lake)`.
     """
     from test_dbt_ducklake import run, write_landing_and_load_raw
 
-    data_dir = tmp_path_factory.mktemp("starting_history")
-    write_landing_and_load_raw(data_dir)
-    run("dbt", "build", "--full-refresh", data_dir=data_dir)
+    base = tmp_path_factory.getbasetemp()
+    if worker_id != "master":  # under xdist, basetemp is per worker: use the shared parent
+        base = base.parent
+    data_dir = base / "starting_history"
+    marker = base / "starting_history.done"
+    with open(base / "starting_history.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not marker.exists():
+            data_dir.mkdir()
+            write_landing_and_load_raw(data_dir)
+            run("dbt", "build", "--full-refresh", data_dir=data_dir)
+            marker.touch()
     return data_dir
