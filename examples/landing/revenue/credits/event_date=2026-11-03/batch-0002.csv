@@ -1,0 +1,2 @@
+credit_id,account_id,credit_date,currency,amount,reason
+cr_a5,a5,2026-11-03,INR,100.00,goodwill

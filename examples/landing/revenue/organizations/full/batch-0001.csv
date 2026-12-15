@@ -1,0 +1,5 @@
+org_id,name,parent_org_id,entity_country,currency
+acme_group,Acme Group,,,EUR
+org_a,Acme Europe GmbH,acme_group,DE,EUR
+org_b,Acme Americas Inc.,acme_group,US, usd
+org_c,Acme India Pvt. Ltd.,acme_group,IN,INR 

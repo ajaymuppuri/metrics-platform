@@ -1,0 +1,2 @@
+invoice_line_id,invoice_id,subscription_id,account_id,invoice_date,currency,amount,discount_amount
+il_a4,inv_a4,sub_a4,a4,2026-11-01,USD,59.00,0.00

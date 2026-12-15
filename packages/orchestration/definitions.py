@@ -2,9 +2,10 @@
 
 - Asset keys follow the lake's naming: [layer, table], e.g. base/spike_events.
   Assets are grouped by layer.
-- raw/spike_events is loaded from the landing folder (data/landing/spike_events/,
-  written by `make drop`) by raw_loader.load_day(): one day is replaced by the rows
-  in all of that day's files.
+- raw/<table> for every table in raw_loader.RAW_TABLES is loaded from the landing folder
+  (data/landing/<table>/): daily tables are partitioned by day and replace the selected days
+  with the rows in all of those days' files (a range is one load); whole tables
+  (organizations, countries, plans) are unpartitioned and replaced from their latest batch.
 - Event tables are partitioned by day from lake_start_date up to today. The dbt
   microbatch models run dbt with --event-time-start/--event-time-end for the day;
   a range runs as one dbt invocation (single-run backfill).
@@ -12,8 +13,9 @@
 - dbt tests appear as asset checks.
 - Every lake write uses the "lake_writer" pool, limited to 1 in dagster.yaml:
   the SQLite DuckLake catalog allows one writer at a time (DESIGN.md §5).
-- landing_sensor (on by default, every SENSOR_INTERVAL seconds) reloads raw/spike_events
-  for every day whose landing files were added, changed or deleted.
+- landing_sensor (on by default, every SENSOR_INTERVAL seconds) reloads the raw tables whose
+  landing files were added, changed or deleted: one run per table and contiguous range of
+  changed days, and one run for a changed whole table.
 - automation (on by default, same interval): when a day of an upstream table changes,
   the same day of base, core_metrics and presentation is rebuilt, layer by layer.
 - ClickHouse (only when CLICKHOUSE_ENABLED=1, which `make run` sets unless CLICKHOUSE=0):
@@ -29,7 +31,7 @@ import json
 import os
 import sys
 from collections.abc import Mapping
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -75,7 +77,6 @@ CLICKHOUSE_POOL = "clickhouse_writer"
 CLICKHOUSE_ENABLED = os.environ.get("CLICKHOUSE_ENABLED") == "1"
 # How often sensors check for changes, in seconds. `make run` passes SENSOR_INTERVAL (default 5).
 SENSOR_INTERVAL = int(os.environ.get("SENSOR_INTERVAL", "5"))
-RAW_SPIKE_EVENTS = AssetKey(["raw", "spike_events"])
 LAKE_START_DATE = yaml.safe_load((DBT_DIR / "dbt_project.yml").read_text())["vars"][
     "lake_start_date"
 ]
@@ -141,71 +142,121 @@ class LayerTranslator(DagsterDbtTranslator):
 translator = LayerTranslator()
 
 
-@asset(
-    key=RAW_SPIKE_EVENTS,
-    group_name="raw",
-    partitions_def=daily_partitions,
-    backfill_policy=BackfillPolicy.single_run(),
-    pool=LAKE_WRITER_POOL,
-    kinds={"duckdb"},
-    description="Spike events as delivered: each day reloaded from all files in data/landing/spike_events/event_date=<day>/.",
-)
-def raw_spike_events(context: AssetExecutionContext) -> MaterializeResult:
-    """Load one day, or every day of a range (single-run backfill)."""
-    loaded = {}
-    for key in context.partition_keys:
-        result = raw_loader.load_day(date.fromisoformat(key))
-        loaded[key] = result["rows"]
-        context.log.info(
-            f"raw.spike_events {key}: {result['rows']} rows from {len(result['files'])} file(s)"
-        )
-    return MaterializeResult(
-        metadata={"days": len(loaded), "rows": sum(loaded.values()), "rows_per_day": loaded}
+def raw_key(table: str) -> AssetKey:
+    return AssetKey(["raw", table])
+
+
+def raw_asset(table: str, kind: str):
+    """raw/<table>: a daily table's selected days (or a whole range), or a whole table, reloaded."""
+    daily = kind == "daily"
+    folder = "event_date=<day>" if daily else "full"
+
+    @asset(
+        key=raw_key(table),
+        group_name="raw",
+        partitions_def=daily_partitions if daily else None,
+        backfill_policy=BackfillPolicy.single_run() if daily else None,
+        pool=LAKE_WRITER_POOL,
+        kinds={"duckdb"},
+        description=f"{table} as delivered, reloaded from all files in data/landing/{table}/{folder}/.",
     )
+    def raw_table(context: AssetExecutionContext) -> MaterializeResult:
+        if daily:
+            days = [date.fromisoformat(key) for key in context.partition_keys]
+            result = raw_loader.load_days(table, days)
+        else:
+            result = raw_loader.load_full(table)
+        context.log.info(raw_loader.describe(table, f"{len(result['files'])} file(s)", result))
+        return MaterializeResult(metadata={"rows": result["rows"], "files": result["files"]})
+
+    return raw_table
+
+
+raw_assets = [raw_asset(table, kind) for table, kind in raw_loader.RAW_TABLES.items()]
 
 
 def landing_fingerprints() -> dict[str, str]:
-    """Per landed day: a fingerprint of its files (name, size, modified time)."""
-    root = raw_loader.data_dir() / "landing" / raw_loader.TABLE
-    days: dict[str, list[str]] = {}
-    for path in sorted(root.glob("event_date=*/batch-*.csv")):
-        stat = path.stat()
-        days.setdefault(path.parent.name.split("=")[1], []).append(
-            f"{path.name}:{stat.st_size}:{stat.st_mtime_ns}"
-        )
+    """Per table and landed folder ("<table>/<day>" or "<table>/full"): a fingerprint of its
+    files (name, size, modified time)."""
+    root = raw_loader.data_dir() / "landing"
+    folders: dict[str, list[str]] = {}
+    for table in raw_loader.RAW_TABLES:
+        for path in sorted((root / table).glob("*/batch-*.csv")):
+            stat = path.stat()
+            folder = path.parent.name.removeprefix("event_date=")
+            folders.setdefault(f"{table}/{folder}", []).append(
+                f"{path.name}:{stat.st_size}:{stat.st_mtime_ns}"
+            )
     return {
-        day: hashlib.sha1("|".join(files).encode()).hexdigest()[:12] for day, files in days.items()
+        key: hashlib.sha1("|".join(files).encode()).hexdigest()[:12]
+        for key, files in folders.items()
     }
+
+
+def contiguous_ranges(days: list[date]) -> list[tuple[date, date]]:
+    """Sorted days grouped into runs of consecutive days: (first, last) for each."""
+    ranges: list[tuple[date, date]] = []
+    for day in days:
+        if ranges and day - ranges[-1][1] == timedelta(days=1):
+            ranges[-1] = (ranges[-1][0], day)
+        else:
+            ranges.append((day, day))
+    return ranges
 
 
 @sensor(
     name="landing_sensor",
-    asset_selection=[RAW_SPIKE_EVENTS],
+    asset_selection=[raw_key(table) for table in raw_loader.RAW_TABLES],
     minimum_interval_seconds=SENSOR_INTERVAL,
     default_status=DefaultSensorStatus.RUNNING,
-    description="Reloads raw/spike_events for every day whose landing files were added, changed or deleted.",
+    description=(
+        "Reloads raw/<table> for landing files that were added, changed or deleted: one run per "
+        "table and range of consecutive changed days, one run for a changed whole table."
+    ),
 )
 def landing_sensor(context: SensorEvaluationContext) -> SensorResult:
     previous: dict[str, str] = json.loads(context.cursor) if context.cursor else {}
     current = landing_fingerprints()
     changed = sorted(
-        day for day in previous.keys() | current.keys() if previous.get(day) != current.get(day)
+        key for key in previous.keys() | current.keys() if previous.get(key) != current.get(key)
     )
 
+    def change(key: str) -> str:
+        # Key on the change (before -> after), not the new state: after `make undrop` a day
+        # returns to an earlier state, and Dagster never launches the same run_key twice.
+        return f"{key}:{previous.get(key, 'new')}->{current.get(key, 'emptied')}"
+
     known = set(daily_partitions.get_partition_keys())
-    requests = [
-        RunRequest(
-            partition_key=day,
-            asset_selection=[RAW_SPIKE_EVENTS],
-            # Key on the change (before -> after), not the new state: after `make undrop` a day
-            # returns to an earlier state, and Dagster never launches the same run_key twice.
-            run_key=f"{day}:{previous.get(day, 'new')}->{current.get(day, 'emptied')}",
-            tags={"landing/day": day},
-        )
-        for day in changed
-        if day in known
-    ]
-    outside = [day for day in changed if day not in known]
+    requests, outside = [], []
+    for table, kind in raw_loader.RAW_TABLES.items():
+        keys = [k for k in changed if k.split("/")[0] == table]
+        if kind == "full":
+            if keys:
+                requests.append(
+                    RunRequest(
+                        asset_selection=[raw_key(table)],
+                        run_key="|".join(change(k) for k in keys),
+                        tags={"landing/table": table},
+                    )
+                )
+            continue
+        days = [k.split("/")[1] for k in keys]
+        outside += [f"{table} {day}" for day in days if day not in known]
+        in_range = sorted(date.fromisoformat(day) for day in days if day in known)
+        for first, last in contiguous_ranges(in_range):
+            span = [k for k in keys if first.isoformat() <= k.split("/")[1] <= last.isoformat()]
+            digest = hashlib.sha1("|".join(change(k) for k in span).encode()).hexdigest()[:12]
+            requests.append(
+                RunRequest(
+                    asset_selection=[raw_key(table)],
+                    run_key=f"{table}:{first}..{last}:{digest}",
+                    tags={
+                        "dagster/asset_partition_range_start": first.isoformat(),
+                        "dagster/asset_partition_range_end": last.isoformat(),
+                        "landing/table": table,
+                    },
+                )
+            )
     if outside:
         context.log.warning(
             f"Ignoring landing days outside {LAKE_START_DATE}..today: {', '.join(outside)}"
@@ -314,7 +365,7 @@ def clickhouse_assets() -> list:
 
 
 defs = Definitions(
-    assets=[raw_spike_events, dbt_daily_tables, dbt_whole_tables]
+    assets=[*raw_assets, dbt_daily_tables, dbt_whole_tables]
     + (clickhouse_assets() if CLICKHOUSE_ENABLED else []),
     sensors=[landing_sensor, automation_sensor],
     resources={"dbt": DbtCliResource(project_dir=dbt_project, profiles_dir=DBT_DIR)},

@@ -1,0 +1,2 @@
+refund_id,account_id,refund_date,source_type,source_id,currency,amount
+ref_inv_a2,a2,2026-11-02,invoice,inv_a2,EUR,49.00

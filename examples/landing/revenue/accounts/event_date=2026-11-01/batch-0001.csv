@@ -1,0 +1,7 @@
+account_id,org_id,country_code,company_name,payment_method,created_date
+a1,org_a,DE,Alpha GmbH,card,2026-11-01
+a2,org_a,FR,Beta SARL,sepa,2026-11-01
+a3,org_b,US,Gamma Inc,card,2026-11-01
+a4,org_b,DE,Delta GmbH,card,2026-11-01
+a5,org_c,IN,Epsilon Pvt,card,2026-11-01
+a6,org_a,DE,Zeta AG,bank_transfer,2026-11-01
