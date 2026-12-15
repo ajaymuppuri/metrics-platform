@@ -317,3 +317,70 @@ def test_feed_is_messy_but_clean_after_normalising(tmp_path):
     assert len(currencies) > 3  # EUR / eur / " EUR" ...
     assert {c.strip().upper() for c in currencies} == {"EUR", "USD", "INR"}
     assert plans.count("\n") == 19
+
+
+def test_chargebacks_follow_card_payments_and_their_lifecycle():
+    tables = saas.simulate(saas.Config(as_of=AS_OF))
+    paid = {p["payment_id"]: p for p in tables["payments"]}
+    by_id: dict[str, list[dict]] = {}
+    for row in tables["chargebacks"]:
+        by_id.setdefault(row["chargeback_id"], []).append(row)
+    assert len(by_id) >= 10
+    for rows in by_id.values():
+        opened = [r for r in rows if r["status"] == "opened"]
+        resolved = [r for r in rows if r["status"] != "opened"]
+        assert len(opened) == 1 and len(resolved) <= 1  # at most one resolution
+        pay = paid[opened[0]["payment_id"]]
+        assert pay["method"] == "card"  # only card payments are disputed
+        for r in rows:
+            assert (r["payment_id"], r["account_id"]) == (pay["payment_id"], pay["account_id"])
+            assert r["amount"] == pay["amount"] and r["currency"] == pay["currency"]
+            assert r["arrival_date"] == r["status_date"] <= AS_OF
+        assert opened[0]["fee"] == Decimal(saas.CHARGEBACK_FEE[pay["currency"]])
+        assert pay["payment_date"] + timedelta(7) <= opened[0]["status_date"]
+        assert opened[0]["status_date"] <= pay["payment_date"] + timedelta(56)
+        if resolved:
+            gap = resolved[0]["status_date"] - opened[0]["status_date"]
+            assert resolved[0]["status"] in {"won", "lost"} and resolved[0]["fee"] == 0
+            assert timedelta(14) <= gap <= timedelta(42)
+    assert saas.CHARGEBACK_FEE == {"EUR": 15, "USD": 15, "INR": 1200}
+
+
+def test_chargeback_shares_and_open_disputes_over_several_seeds():
+    # Pooled over 20 seeds at the default size: about 176 disputes resolved.
+    # Tolerances are about 3 standard deviations: lost share 60% +- 11 points (n=176);
+    # opened share of card payments old enough to have opened (> 56 days): 1%, tested 0.8-1.2%.
+    opened = resolved = lost = open_now = old_card = 0
+    for seed in range(42, 62):
+        tables = saas.simulate(saas.Config(seed, as_of=AS_OF))
+        rows = tables["chargebacks"]
+        done = {r["chargeback_id"] for r in rows if r["status"] != "opened"}
+        cutoff = AS_OF - timedelta(days=56)
+        old = {p["payment_id"] for p in tables["payments"] if p["payment_date"] <= cutoff}
+        opened += sum(r["status"] == "opened" and r["payment_id"] in old for r in rows)
+        lost += sum(r["status"] == "lost" for r in rows)
+        resolved += len(done)
+        open_now += sum(r["status"] == "opened" and r["chargeback_id"] not in done for r in rows)
+        old_card += sum(
+            p["method"] == "card" and p["payment_id"] in old for p in tables["payments"]
+        )
+    assert open_now > 0 and resolved > 0
+    assert 0.49 <= lost / resolved <= 0.71
+    assert 0.008 <= opened / old_card <= 0.012
+
+
+def test_drop_delivers_the_resolution_of_an_old_dispute_in_the_drop_days_folder(tmp_path):
+    # Seed 50 at this as-of: the payment dated 2026-01-26 is lost on 2026-04-01.
+    generator(tmp_path, "generate", "--as-of", str(AS_OF), "--seed", "50")
+    first = "".join(
+        p.read_text() for p in (tmp_path / "landing/chargebacks").glob("*/batch-0001.csv")
+    )
+    assert "cb_inv_20251103_001_2_20260126,pay_inv_20251103_001_2_20260126" in first  # opened
+    out = generator(tmp_path, "drop")
+    assert "chargebacks/event_date=2026-04-01/batch-0002.csv" in out
+    text = (tmp_path / "landing/chargebacks/event_date=2026-04-01/batch-0002.csv").read_text()
+    row = next(line for line in text.splitlines() if "cb_inv_20251103_001_2_20260126" in line)
+    assert row.split(",")[4].strip().lower() == "lost"
+    check_next_day(saas.Config(50, as_of=AS_OF))
+    for seed in range(42, 52):  # the drop equals a full generation, chargebacks included
+        check_next_day(saas.Config(seed, as_of=AS_OF))
