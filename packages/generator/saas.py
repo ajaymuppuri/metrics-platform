@@ -15,12 +15,19 @@ window starts. `drop` therefore extends the original window (`simulate(cfg, thro
 so its day equals a full generation with the same history start (`Config.start`), not one
 that starts later. `days` only sizes the account volume; `start` and `as_of` set the window.
 
-Money (invoice lines, purchases, payments, refunds, credits): every row also carries
+Money (invoice lines, purchases, payments, refunds, credits, chargebacks): every row also carries
 `arrival_date`, the day the source delivers it (not a landing column). It is decided by
 seeded draws keyed on the row's own id, never on `as_of`, so a row arrives on the same day
 in any window. `simulate(cfg, through=D)` returns the rows with `arrival_date <= D`; the
 rows arriving exactly on D are what a drop of D writes. Invoices, purchases and payments
 arrive on their event date; some refunds (up to 14 days) and credits (up to 7) arrive later.
+
+Chargebacks come from card payments, decided by draws keyed on the payment id: about 1% are
+disputed, opened 7-56 days after the payment, then won or lost 14-42 days after opening.
+Each status change is a row that arrives on its `status_date` but carries the original
+payment's date as `payment_date` (its event date, so it lands in that day's folder): a drop can
+deliver the resolution of an old dispute into an earlier day. Disputes resolved after the
+window stay open.
 """
 
 import random
@@ -50,6 +57,11 @@ PRODUCTS = {  # one-off add-ons and usage packs: price per currency
     "premium_support": {"EUR": 99, "USD": 109, "INR": 7999},
     "data_export": {"EUR": 15, "USD": 18, "INR": 1299},
 }
+CHARGEBACK_SHARE = 0.01  # of card payments
+CHARGEBACK_OPEN_DAYS = (7, 56)  # from the payment to the dispute opening
+CHARGEBACK_RESOLVE_DAYS = (14, 42)  # from opening to won / lost
+CHARGEBACK_LOST_SHARE = 0.6
+CHARGEBACK_FEE = {"EUR": 15, "USD": 15, "INR": 1200}  # per dispute, on the opened row
 CREDIT_REASONS = ["goodwill", "service_outage", "billing_error"]
 
 ORGANIZATIONS = [
@@ -239,6 +251,38 @@ def _money_on(cfg: Config, day: date, active: dict, accounts: dict, out: dict) -
             )
 
 
+def _chargebacks(seed: int, payments: list[dict]) -> list[dict]:
+    """The status rows of every disputed card payment (all dates; the caller cuts at `through`)."""
+    rows = []
+    for pay in payments:
+        rng = random.Random(f"{seed}:chargebacks:{pay['payment_id']}")
+        if pay["method"] != "card" or rng.random() >= CHARGEBACK_SHARE:
+            continue
+        cb_id = f"cb_{pay['payment_id'][4:]}"
+        opened = pay["payment_date"] + timedelta(days=rng.randint(*CHARGEBACK_OPEN_DAYS))
+        resolved = opened + timedelta(days=rng.randint(*CHARGEBACK_RESOLVE_DAYS))
+        status = "lost" if rng.random() < CHARGEBACK_LOST_SHARE else "won"
+        for day, state, fee in [
+            (opened, "opened", CHARGEBACK_FEE[pay["currency"]]),
+            (resolved, status, 0),
+        ]:
+            rows.append(
+                {
+                    "chargeback_id": cb_id,
+                    "payment_id": pay["payment_id"],
+                    "account_id": pay["account_id"],
+                    "payment_date": pay["payment_date"],
+                    "status_date": day,
+                    "status": state,
+                    "currency": pay["currency"],
+                    "amount": pay["amount"],
+                    "fee": money(fee),
+                    "arrival_date": day,
+                }
+            )
+    return rows
+
+
 def fx_rates(seed: int, start: date, through: date) -> list[dict]:
     """One row per day and currency: a seeded walk from FX_EPOCH, pulled gently to its base."""
     rows = []
@@ -385,6 +429,7 @@ def simulate(config: Config, through: date | None = None) -> dict[str, list[dict
         _money_on(cfg, day, active, by_id, money_rows)
         day += timedelta(days=1)
 
+    money_rows["chargebacks"] = _chargebacks(cfg.seed, money_rows["payments"])
     for table, rows in money_rows.items():  # delivered by arrival; stable for any `through`
         id_column = table[:-1] + "_id"
         rows[:] = sorted(

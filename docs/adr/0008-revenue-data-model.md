@@ -33,7 +33,7 @@ The dimension is the customer's **billing country**, rolled up to a region:
 An account is served by the unit of its region (DACH and Europe by Org A, North America by Org B, APAC by Org C), with about **10% cross-border**: served by another unit. So "Org A in Germany" and "Org A in France" both exist, and so does "Org B in Germany".
 
 ### Currencies
-Amounts are in the **billing unit's currency** (EUR, USD or INR). A synthetic, seeded, daily `fx_rates` table (EUR per one unit of USD and INR; EUR is 1) converts every amount to EUR **at the rate of its own event date**: an invoice at its invoice date, a refund at its refund date, a chargeback at the date it is lost. Rows keep the original amount and currency next to the EUR amount. Rates are synthetic because the platform is fully local; real rates from an external source are out of scope.
+Amounts are in the **billing unit's currency** (EUR, USD or INR). A synthetic, seeded, daily `fx_rates` table (EUR per one unit of USD and INR; EUR is 1) converts every amount to EUR **at the rate of its own event date**: an invoice at its invoice date, a refund at its refund date, a chargeback at the date of its original card payment. Rows keep the original amount and currency next to the EUR amount. Rates are synthetic because the platform is fully local; real rates from an external source are out of scope.
 
 ### Source tables (the landing contract)
 The generator, the raw loader and `base` share these columns.
@@ -51,16 +51,16 @@ The generator, the raw loader and `base` share these columns.
 | `payments` | payment_id, account_id, payment_date, source_type (invoice / purchase), source_id, method (card / sepa / bank_transfer), currency, amount | daily |
 | `refunds` | refund_id, account_id, refund_date, source_type, source_id, currency, amount | daily; some late (up to 14 days) |
 | `credits` | credit_id, account_id, credit_date, currency, amount, reason | daily; some late (up to 7 days) |
-| `chargebacks` | chargeback_id, payment_id, account_id, status_date, status (opened / won / lost), currency, amount, fee | one row per status change; opened 7 to 56 days after the card payment, resolved 14 to 42 days later |
+| `chargebacks` | chargeback_id, payment_id, account_id, payment_date, status_date, status (opened / won / lost), currency, amount, fee | one row per status change, filed under the original payment's date (`payment_date` is the event date and the landing folder); the row arrives on its `status_date`: opened 7 to 56 days after the card payment, resolved 14 to 42 days later |
 
 ### Landing layout
 Event and change tables keep the current contract, `data/landing/<table>/event_date=YYYY-MM-DD/batch-NNNN.csv`; the folder date is the table's date column (the "by" column above). Whole tables land as `data/landing/<table>/full/batch-NNNN.csv`, and the **latest batch is the table**. Landing files are never edited in place: a delivery is a new batch file, an undo deletes the batch.
 
 ### Metrics
-- **Net revenue** = gross billed + purchases − discounts − credits − refunds − lost chargebacks. A lost chargeback reduces NR on the day it is lost.
-- **Chargeback fees** are a separate metric, on the day the chargeback opens.
+- **Net revenue** = gross billed + purchases − discounts − credits − refunds − lost chargebacks. A lost chargeback reduces NR on the date of the original payment.
+- **Chargeback fees** are a separate metric, on the date of the original payment (not the day the chargeback opens).
 - Open and won chargebacks do not reduce NR.
-- **Chargeback rate** = chargebacks opened / card payments.
+- **Chargeback rate**, per payment day = disputes (one per `chargeback_id`, whatever the latest status) on card payments made that day / card payments that day. Recent days rise as disputes open, up to 56 days later.
 - Metrics: `gross_billed_revenue`, `purchases_revenue`, `discounts`, `credits`, `refunds`, `lost_chargebacks`, `chargeback_fees`, `net_revenue` (synonyms "NR", "net revenue"), `chargeback_rate`.
 - Revenue stays on the event date (no recognition over service periods, as in ADR-0001).
 
@@ -89,8 +89,11 @@ Default: **500 accounts, 180 days ending today, seed 42**. Output is reproducibl
 
 ## Consequences
 - Every sub-issue of epic #25 builds on the tables and columns above; changing them needs a change to this record.
-- Late refunds, credits and chargeback status changes land in earlier days, so those days rebuild in the lake and in ClickHouse.
+- Chargeback rows (openings and resolutions) are filed under the original payment's date, so late refunds, credits and chargeback status changes all land in earlier days and those days rebuild in the lake and in ClickHouse. A dispute lost weeks later restates the payment day's NR.
+- A payment can be both refunded and disputed; if the chargeback is lost, NR subtracts the money twice. The generator does not prevent it; #32 (net revenue) must decide how to handle it.
 - `invoice_lines` carry no `plan_id`, so plan tier comes from the latest subscription: a late rebuild of an old day re-slices it by the current plan until `make run` rebuilds from scratch.
 - `fx_rates` is a daily table: a late or changed rate rebuilds that day's EUR amounts.
 - NR in ClickHouse SQL over `revenue_events` and through MetricFlow over `daily_revenue` must agree; a golden test pins it on the fixture.
 - The spike tables, metric and examples are retired (last sub-issue of the epic).
+
+Note: filing chargebacks under the payment date was the owner's decision on 2026-12-15, overriding the original wording of #29 (folder = status date).

@@ -13,12 +13,14 @@ Run through make: `make lake`, `make generate`, `make drop`, `make undrop`, `mak
 
 `generate [--accounts N] [--days N] [--as-of D] [--seed N]` writes every SaaS table
 (organizations, countries, plans, fx_rates, accounts, subscriptions, invoice_lines,
-purchases, payments, refunds, credits) as batch 1 into an
+purchases, payments, refunds, credits, chargebacks) as batch 1 into an
 empty landing folder: whole tables under <table>/full/, the others under
 <table>/event_date=<day>/ (ADR-0008). Once those tables exist, `drop`, `undrop` and
 `status` work on them instead of on spike_events: `drop` appends the next day as a new
 batch, plus the late refunds and credits that arrive that day (they land in earlier days'
-folders), plus about 1% of earlier rows re-sent, `undrop` deletes the last batch.
+folders) and the chargeback rows whose status date is that day (they land in the folder of
+the original payment's date, `payment_date`), plus about 1% of earlier rows re-sent;
+`undrop` deletes the last batch.
 
 Landing contract (what Dagster's landing sensor and raw loader rely on):
 - data/landing/<table>/event_date=YYYY-MM-DD/batch-NNNN.csv
@@ -288,6 +290,17 @@ COLUMNS_BY_TABLE = {
         "amount",
     ],
     "credits": ["credit_id", "account_id", "credit_date", "currency", "amount", "reason"],
+    "chargebacks": [
+        "chargeback_id",
+        "payment_id",
+        "account_id",
+        "payment_date",
+        "status_date",
+        "status",
+        "currency",
+        "amount",
+        "fee",
+    ],
 }
 WHOLE_TABLES = ["organizations", "countries", "plans"]  # the latest batch is the table
 DATE_COLUMN = {
@@ -299,8 +312,9 @@ DATE_COLUMN = {
     "payments": "payment_date",
     "refunds": "refund_date",
     "credits": "credit_date",
+    "chargebacks": "payment_date",
 }
-DECIMAL_COLUMNS = ["list_price", "amount", "discount_amount"]  # some written with a comma
+DECIMAL_COLUMNS = ["list_price", "amount", "discount_amount", "fee"]  # some written with a comma
 RESEND_SHARE = 0.01
 CONFIG_FILE = "saas_config.json"  # next to the tables: drop needs the seed and window
 
@@ -316,7 +330,7 @@ def csv_row(table: str, row: dict, rng: random.Random) -> dict[str, str]:
         value = row[column]
         if value is None:
             out[column] = ""
-        elif column == "currency":
+        elif column == "currency" or column == "status":
             out[column] = spell_code(rng, value)
         elif column == "plan_tier":
             out[column] = rng.choice(TIER_SPELLINGS[value])

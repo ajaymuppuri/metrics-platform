@@ -317,3 +317,86 @@ def test_feed_is_messy_but_clean_after_normalising(tmp_path):
     assert len(currencies) > 3  # EUR / eur / " EUR" ...
     assert {c.strip().upper() for c in currencies} == {"EUR", "USD", "INR"}
     assert plans.count("\n") == 19
+
+
+def test_chargebacks_follow_card_payments_and_their_lifecycle():
+    tables = saas.simulate(saas.Config(as_of=AS_OF))
+    paid = {p["payment_id"]: p for p in tables["payments"]}
+    by_id: dict[str, list[dict]] = {}
+    for row in tables["chargebacks"]:
+        by_id.setdefault(row["chargeback_id"], []).append(row)
+    assert len(by_id) >= 10
+    for rows in by_id.values():
+        opened = [r for r in rows if r["status"] == "opened"]
+        resolved = [r for r in rows if r["status"] != "opened"]
+        assert len(opened) == 1 and len(resolved) <= 1  # at most one resolution
+        pay = paid[opened[0]["payment_id"]]
+        assert pay["method"] == "card"  # only card payments are disputed
+        for r in rows:
+            assert (r["payment_id"], r["account_id"]) == (pay["payment_id"], pay["account_id"])
+            assert r["amount"] == pay["amount"] and r["currency"] == pay["currency"]
+            assert r["arrival_date"] == r["status_date"] <= AS_OF
+            assert r["payment_date"] == pay["payment_date"]  # filed under the payment's date
+        assert opened[0]["fee"] == Decimal(saas.CHARGEBACK_FEE[pay["currency"]])
+        assert pay["payment_date"] + timedelta(7) <= opened[0]["status_date"]
+        assert opened[0]["status_date"] <= pay["payment_date"] + timedelta(56)
+        if resolved:
+            gap = resolved[0]["status_date"] - opened[0]["status_date"]
+            assert resolved[0]["status"] in {"won", "lost"} and resolved[0]["fee"] == 0
+            assert timedelta(14) <= gap <= timedelta(42)
+    assert saas.CHARGEBACK_FEE == {"EUR": 15, "USD": 15, "INR": 1200}
+
+
+def test_chargeback_shares_over_many_card_payments():
+    # 20,000 synthetic card payments (deterministic ids), so about 200 are disputed.
+    # Disputed share 1%, tested 0.8-1.2% (about 3 sd = 0.2 points); lost share of
+    # resolutions 60%, tested 49-71% (about 3 sd = 11 points at n = 200).
+    payments = [
+        {
+            "payment_id": f"pay_{i:06d}",
+            "account_id": "acc_1",
+            "method": "card",
+            "currency": "EUR",
+            "amount": Decimal("100.00"),
+            "payment_date": date(2025, 1, 1),
+        }
+        for i in range(20_000)
+    ]
+    rows = saas._chargebacks(42, payments)
+    disputed = len({r["chargeback_id"] for r in rows})
+    lost = sum(r["status"] == "lost" for r in rows)
+    resolved = sum(r["status"] != "opened" for r in rows)
+    assert resolved == disputed
+    assert 0.008 <= disputed / len(payments) <= 0.012
+    assert 0.49 <= lost / resolved <= 0.71
+
+
+def test_some_disputes_are_still_open_at_the_end_of_the_window():
+    tables = saas.simulate(saas.Config(42, as_of=AS_OF))
+    rows = tables["chargebacks"]
+    done = {r["chargeback_id"] for r in rows if r["status"] != "opened"}
+    assert any(r["status"] == "opened" and r["chargeback_id"] not in done for r in rows)
+    assert done
+
+
+def test_drop_files_the_resolution_of_an_old_dispute_under_the_payment_date(tmp_path):
+    # Seed 50 at this as-of: the payment dated 2026-01-26 is lost on 2026-04-01 (the drop day).
+    generator(tmp_path, "generate", "--as-of", str(AS_OF), "--seed", "50")
+    opened = tmp_path / "landing/chargebacks/event_date=2026-01-26/batch-0001.csv"
+    first = "".join(
+        p.read_text() for p in (tmp_path / "landing/chargebacks").glob("*/batch-0001.csv")
+    )
+    assert "cb_inv_20251103_001_2_20260126" in opened.read_text()  # filed under the payment date
+    assert "cb_inv_20251103_001_2_20260126,pay_inv_20251103_001_2_20260126" in first  # opened
+    out = generator(tmp_path, "drop")
+    assert "chargebacks/event_date=2026-01-26/batch-0002.csv" in out
+    assert "chargebacks/event_date=2026-04-01" not in out
+    assert "2026-01-26" in out.split("Days changed:")[1]
+    text = (tmp_path / "landing/chargebacks/event_date=2026-01-26/batch-0002.csv").read_text()
+    row = next(line for line in text.splitlines() if "cb_inv_20251103_001_2_20260126" in line)
+    cells = row.split(
+        ","
+    )  # chargeback_id, payment_id, account_id, payment_date, status_date, status
+    assert cells[3] == "2026-01-26" and cells[4] == "2026-04-01"
+    assert cells[5].strip().lower() == "lost"
+    check_next_day(saas.Config(50, as_of=AS_OF))
