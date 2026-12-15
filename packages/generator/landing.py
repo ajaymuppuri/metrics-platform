@@ -1,14 +1,22 @@
 """Synthetic source system: write batches of spike events into the landing folder.
 
     python packages/generator/landing.py init            starting history from examples/landing/
+    python packages/generator/landing.py generate        the synthetic SaaS history (saas.py)
     python packages/generator/landing.py drop            next day + a few late rows for earlier days
-    python packages/generator/landing.py drop --date D   one batch for day D only
+    python packages/generator/landing.py drop --date D   one batch for day D only (spike_events)
     python packages/generator/landing.py drop --days 3   three new days, one batch each
-    python packages/generator/landing.py drop --late 0   no late rows
+    python packages/generator/landing.py drop --late 0   no late rows (spike_events)
     python packages/generator/landing.py undrop          delete the last batch
     python packages/generator/landing.py status          what's in the landing folder
 
-Run through make: `make lake`, `make drop`, `make undrop`, `make landing`.
+Run through make: `make lake`, `make generate`, `make drop`, `make undrop`, `make landing`.
+
+`generate [--accounts N] [--days N] [--as-of D] [--seed N]` writes every SaaS table
+(organizations, countries, plans, fx_rates, accounts, subscriptions) as batch 1 into an
+empty landing folder: whole tables under <table>/full/, the others under
+<table>/event_date=<day>/ (ADR-0008). Once those tables exist, `drop`, `undrop` and
+`status` work on them instead of on spike_events: `drop` appends the next day as a new
+batch (plus about 1% of earlier rows re-sent), `undrop` deletes the last batch.
 
 Landing contract (what Dagster's landing sensor and raw loader rely on):
 - data/landing/<table>/event_date=YYYY-MM-DD/batch-NNNN.csv
@@ -25,12 +33,16 @@ writes the same files.
 
 import argparse
 import csv
+import json
 import os
 import random
 import re
 import sys
 from datetime import date, timedelta
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import saas
 
 ROOT = Path(__file__).resolve().parents[2]
 TABLE = "spike_events"
@@ -47,14 +59,17 @@ TIER_SPELLINGS = {
 PRICES = {"starter": 10, "pro": 49, "enterprise": 499}
 BATCH_FILE = re.compile(r"batch-(\d+)\.csv$")
 REFRESH_HINT = (
-    "With `make run`, Dagster reloads those days into raw/spike_events within seconds.\n"
-    "Then materialize the daily tables for those days (http://localhost:3000), or run make lake."
+    "With `make run`, Dagster reloads those days into raw within seconds.\n"
+    "Then materialize the daily tables for those days in Dagster (http://localhost:3000)."
 )
 
 
+def landing_root() -> Path:
+    return Path(os.environ.get("METRICS_DATA_DIR", ROOT / "data")) / "landing"
+
+
 def landing_dir() -> Path:
-    data = Path(os.environ.get("METRICS_DATA_DIR", ROOT / "data"))
-    return data / "landing" / TABLE
+    return landing_root() / TABLE
 
 
 def day_dir(day: date) -> Path:
@@ -77,6 +92,17 @@ def read_rows(paths: list[Path]) -> list[dict[str, str]]:
     return rows
 
 
+def write_csv(path: Path, columns: list[str], rows: list[dict[str, str]]) -> None:
+    # Write under a temporary name, then rename: the landing sensor only reads
+    # batch-*.csv, so it never sees a half-written file.
+    tmp = path.with_name(f".{path.name}.tmp")
+    with tmp.open("w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=columns)
+        writer.writeheader()
+        writer.writerows(rows)
+    os.replace(tmp, path)
+
+
 def write_batch(batch: int, rows: list[dict[str, str]]) -> list[tuple[date, int, Path]]:
     """Write one batch: one file per day it touches. Returns (day, rows, path) per file."""
     by_day: dict[date, list[dict[str, str]]] = {}
@@ -88,14 +114,7 @@ def write_batch(batch: int, rows: list[dict[str, str]]) -> list[tuple[date, int,
         if path.exists():
             sys.exit(f"{path} already exists; refusing to overwrite a delivered batch")
         path.parent.mkdir(parents=True, exist_ok=True)
-        # Write under a temporary name, then rename: the landing sensor only reads
-        # batch-*.csv, so it never sees a half-written file.
-        tmp = path.with_name(f".{path.name}.tmp")
-        with tmp.open("w", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=COLUMNS)
-            writer.writeheader()
-            writer.writerows(day_rows)
-        os.replace(tmp, path)
+        write_csv(path, COLUMNS, day_rows)
         written.append((day, len(day_rows), path))
     return written
 
@@ -211,12 +230,191 @@ def cmd_status() -> None:
     print(f"\n{len(files)} files, last batch {max(batch_number(p) for p in files):04d}")
 
 
+# ---------------------------------------------------------------------------
+# The SaaS tables (saas.py): generate, and drop / undrop / status once they exist
+# ---------------------------------------------------------------------------
+
+COLUMNS_BY_TABLE = {
+    "organizations": ["org_id", "name", "parent_org_id", "entity_country", "currency"],
+    "countries": ["country_code", "name", "region"],
+    "plans": ["plan_id", "plan_tier", "billing_interval", "currency", "list_price"],
+    "fx_rates": ["rate_date", "currency", "eur_per_unit"],
+    "accounts": [
+        "account_id",
+        "org_id",
+        "country_code",
+        "company_name",
+        "payment_method",
+        "created_date",
+    ],
+    "subscriptions": [
+        "subscription_id",
+        "account_id",
+        "plan_id",
+        "started_date",
+        "cancelled_date",
+        "changed_date",
+    ],
+}
+WHOLE_TABLES = ["organizations", "countries", "plans"]  # the latest batch is the table
+DATE_COLUMN = {"fx_rates": "rate_date", "accounts": "created_date", "subscriptions": "changed_date"}
+RESEND_SHARE = 0.01
+CONFIG_FILE = "saas_config.json"  # next to the tables: drop needs the seed and window
+
+
+def spell_code(rng: random.Random, value: str) -> str:
+    return rng.choice([value, value.lower(), f" {value}", f"{value} ", value.capitalize()])
+
+
+def csv_row(table: str, row: dict, rng: random.Random) -> dict[str, str]:
+    """One row as text, deliberately messy like a real feed. Amounts get a comma decimal now and then."""
+    out = {}
+    for column in COLUMNS_BY_TABLE[table]:
+        value = row[column]
+        if value is None:
+            out[column] = ""
+        elif column == "currency":
+            out[column] = spell_code(rng, value)
+        elif column == "plan_tier":
+            out[column] = rng.choice(TIER_SPELLINGS[value])
+        elif column == "list_price":
+            out[column] = str(value).replace(".", ",") if rng.random() < 0.2 else str(value)
+        else:
+            out[column] = value.isoformat() if isinstance(value, date) else str(value)
+    return out
+
+
+def saas_present() -> bool:
+    return (landing_root() / "accounts").exists()
+
+
+def saas_files() -> list[Path]:
+    return sorted(landing_root().glob("*/*/batch-*.csv"))
+
+
+def write_table_file(table: str, folder: str, batch: int, rows: list[dict], seed: int) -> Path:
+    path = landing_root() / table / folder / f"batch-{batch:04d}.csv"
+    if path.exists():
+        sys.exit(f"{path} already exists; refusing to overwrite a delivered batch")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rng = random.Random(f"{seed}:messy:{table}:{folder}")
+    write_csv(path, COLUMNS_BY_TABLE[table], [csv_row(table, r, rng) for r in rows])
+    return path
+
+
+def write_event_rows(table: str, batch: int, rows: list[dict], seed: int) -> list[Path]:
+    column = DATE_COLUMN[table]
+    by_day: dict[date, list[dict]] = {}
+    for row in rows:
+        by_day.setdefault(row[column], []).append(row)
+    return [
+        write_table_file(table, f"event_date={day}", batch, day_rows, seed)
+        for day, day_rows in sorted(by_day.items())
+    ]
+
+
+def cmd_generate(cfg: "saas.Config") -> None:
+    root = landing_root()
+    if root.exists() and any(root.iterdir()):
+        sys.exit(f"{root} isn't empty. To start over: make lake-reset")
+    tables = saas.simulate(cfg)
+    root.mkdir(parents=True, exist_ok=True)
+    for table in WHOLE_TABLES:
+        write_table_file(table, "full", 1, tables[table], cfg.seed)
+    for table in DATE_COLUMN:
+        write_event_rows(table, 1, tables[table], cfg.seed)
+    config = {
+        "seed": cfg.seed,
+        "accounts": cfg.accounts,
+        "days": cfg.days,
+        "as_of": str(cfg.as_of),
+        "start": str(cfg.start),
+    }
+    (root / f".{CONFIG_FILE}.tmp").write_text(json.dumps(config))
+    os.replace(root / f".{CONFIG_FILE}.tmp", root / CONFIG_FILE)
+    print(f"Generated {cfg.accounts} accounts over {cfg.start} .. {cfg.as_of} into {root}")
+    for table in COLUMNS_BY_TABLE:
+        print(f"  {table:<14} {len(tables[table]):>6} rows")
+
+
+def last_landed_day() -> date:
+    return max(
+        date.fromisoformat(p.parent.name.split("=")[1])
+        for p in saas_files()
+        if p.parent.parent.name == "fx_rates"
+    )
+
+
+def cmd_drop_saas() -> None:
+    saved = json.loads((landing_root() / CONFIG_FILE).read_text())
+    cfg = saas.Config(
+        saved["seed"],
+        saved["accounts"],
+        saved["days"],
+        date.fromisoformat(saved["as_of"]),
+        date.fromisoformat(saved["start"]),
+    )
+    day = last_landed_day() + timedelta(days=1)
+    if day > date.today():
+        sys.exit(f"{day} is in the future; Dagster only has partitions up to {date.today()}.")
+    batch = max(batch_number(p) for p in saas_files()) + 1
+    tables = saas.simulate(cfg, through=day)
+    rng = random.Random(f"{cfg.seed}:resend:{batch}")
+    changed = []
+    for table, column in DATE_COLUMN.items():
+        rows = [r for r in tables[table] if r[column] == day]
+        # Now and then the source re-sends a row it already delivered.
+        rows += [r for r in tables[table] if r[column] < day and rng.random() < RESEND_SHARE]
+        changed += write_event_rows(table, batch, rows, cfg.seed)
+    print(f"Dropped batch {batch:04d} ({len(changed)} files) for {day}")
+    for path in changed:
+        print(f"  + {path.relative_to(landing_root())}")
+    folders = sorted({p.parent.name.split("=")[1] for p in changed})
+    print(f"\nDays changed: {', '.join(folders)}")
+    print(REFRESH_HINT)
+
+
+def cmd_undrop_saas() -> None:
+    files = saas_files()
+    batch = max(batch_number(p) for p in files)
+    if batch == 1:
+        sys.exit("Only the first batch is left; to start over: make lake-reset")
+    last = [p for p in files if batch_number(p) == batch]
+    for path in last:
+        path.unlink()
+        if not any(path.parent.iterdir()):
+            path.parent.rmdir()
+    days = sorted({p.parent.name.split("=")[1] for p in last})
+    print(f"Removed batch {batch:04d} ({len(last)} files). Days changed: {', '.join(days)}")
+    print(REFRESH_HINT)
+
+
+def cmd_status_saas() -> None:
+    files = saas_files()
+    print(f"{landing_root()}")
+    for table in COLUMNS_BY_TABLE:
+        paths = [p for p in files if p.parent.parent.name == table]
+        print(
+            f"  {table:<14} {len(paths):>4} files   {len(read_rows(paths)):>6} rows"
+            f"   last batch {max(batch_number(p) for p in paths):04d}"
+        )
+    print(f"\n{len(files)} files, last batch {max(batch_number(p) for p in files):04d}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("init", help="write the starting history from examples/landing/")
+    gen = sub.add_parser("generate", help="write the synthetic SaaS history into an empty landing")
+    gen.add_argument("--accounts", type=int, default=500)
+    gen.add_argument("--days", type=int, default=180)
+    gen.add_argument("--as-of", type=date.fromisoformat, default=date.today())
+    gen.add_argument(
+        "--start", type=date.fromisoformat, help="history start (default: --days back)"
+    )
+    gen.add_argument("--seed", type=int, default=42)
     drop = sub.add_parser("drop", help="drop the next batch")
     drop.add_argument(
         "--date", type=date.fromisoformat, help="one batch for this day only (YYYY-MM-DD)"
@@ -229,10 +427,19 @@ def main() -> None:
 
     if args.command == "init":
         cmd_init()
+    elif args.command == "generate":
+        cmd_generate(saas.Config(args.seed, args.accounts, args.days, args.as_of, args.start))
+    elif args.command == "drop" and saas_present():
+        if args.date:
+            sys.exit("--date isn't supported for the SaaS tables: drop writes the next day.")
+        for _ in range(args.days):
+            cmd_drop_saas()
     elif args.command == "drop":
         cmd_drop(args.date, args.days, args.late)
     elif args.command == "undrop":
-        cmd_undrop()
+        cmd_undrop_saas() if saas_present() else cmd_undrop()
+    elif saas_present():
+        cmd_status_saas()
     else:
         cmd_status()
 

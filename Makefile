@@ -45,7 +45,7 @@ export DO_NOT_TRACK := 1
 
 .PHONY: help install install-uv install-python install-duckdb install-clickhouse dagster-config \
         run dagster clickhouse api mcp mcp-register mcp-config stop status logs ch-client ch-load dbt mf tables show sql \
-        lake drop undrop landing lake-reset reset \
+        lake generate drop undrop landing lake-reset reset \
         test lint format readme
 
 help: ## Show this help
@@ -206,7 +206,12 @@ lake: ## Build the lake: starting history into data/landing (if empty), load raw
 	@$(UV) run --frozen python packages/orchestration/raw_loader.py load-all
 	cd $(DBT_PROJECT) && $(UV) run --frozen dbt build --full-refresh
 
-drop: ## Drop the next batch into data/landing (DATE=YYYY-MM-DD, DAYS=n, LATE=n)
+generate: ## Write a fresh synthetic history into data/landing (ACCOUNTS=, DAYS=, AS_OF=, SEED=)
+	@if [ -n "$$(ls -A $(DATA)/landing 2>/dev/null)" ]; then echo "$(DATA)/landing isn't empty. To start over: make lake-reset"; exit 1; fi
+	@mkdir -p $(DATA)
+	@$(UV) run --frozen python $(GENERATOR) generate $(if $(ACCOUNTS),--accounts $(ACCOUNTS)) $(if $(DAYS),--days $(DAYS)) $(if $(AS_OF),--as-of $(AS_OF)) $(if $(SEED),--seed $(SEED))
+
+drop: ## Drop the next batch into data/landing (DAYS=n; DATE= and LATE= only for the spike's spike_events)
 	@$(UV) run --frozen python $(GENERATOR) drop $(if $(DATE),--date $(DATE)) $(if $(DAYS),--days $(DAYS)) $(if $(LATE),--late $(LATE))
 
 undrop: ## Delete the last batch from data/landing
