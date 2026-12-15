@@ -116,6 +116,6 @@ Don't create these early or somewhere else; they belong to the roadmap PR shown.
 
 | Path | Roadmap PR |
 |---|---|
-| SaaS tables in `packages/generator/` (accounts, plans, invoices, refunds, credits) | Epic #25 (#27–#29): synthetic SaaS data |
-| Raw assets and landing sensor for every declared source table (in `packages/orchestration/`) | Next: generic raw tables |
-| `core_metrics.daily_revenue`, `presentation.daily_revenue` | Epic #25 (#32–#33): core metrics and presentation |
+| SaaS tables in `packages/generator/` (organizations, countries, plans, fx_rates, accounts, subscriptions, invoice_lines, purchases, payments, refunds, credits, chargebacks) | Epic #25 (#27–#29): synthetic SaaS data |
+| Raw assets and landing sensor for every declared source table (in `packages/orchestration/`) | Epic #25 (#30): generic raw tables |
+| `core_metrics.revenue_events`, `core_metrics.daily_revenue`, `presentation.daily_revenue` | Epic #25 (#32–#33): core metrics and presentation |

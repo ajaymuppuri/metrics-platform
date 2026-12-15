@@ -135,7 +135,7 @@ dbt needs unique model names, so model files are prefixed with their layer (`bas
 | Layer | Tables | dbt models | Grain | Materialization |
 |---|---|---|---|---|
 | raw | one table per source table of §3 (`raw.organizations`, `raw.countries`, `raw.plans`, `raw.fx_rates`, `raw.accounts`, `raw.subscriptions`, `raw.invoice_lines`, `raw.purchases`, `raw.payments`, `raw.refunds`, `raw.credits`, `raw.chargebacks`) | none (dbt sources) | as landed | Loaded by Dagster ingestion assets (not dbt) |
-| base | one cleaned table per source table: `base.organizations`, `base.countries`, `base.plans`, `base.fx_rates`, `base.accounts`, `base.subscriptions`, `base.invoice_lines`, `base.purchases`, `base.payments`, `base.refunds`, `base.credits`, `base.chargebacks` | `base_<table>` | one row per entity / event | Microbatch on `event_date` for event and change tables; `organizations`, `countries` and `plans` as tables |
+| base | one cleaned table per source table: `base.organizations`, `base.countries`, `base.plans`, `base.fx_rates`, `base.accounts`, `base.subscriptions`, `base.invoice_lines`, `base.purchases`, `base.payments`, `base.refunds`, `base.credits`, `base.chargebacks` | `base_<table>` | one row per entity / event | Microbatch on `event_date` for `fx_rates` and the money tables (`invoice_lines`, `purchases`, `payments`, `refunds`, `credits`, `chargebacks`); `organizations`, `countries`, `plans`, `accounts` and `subscriptions` as plain tables holding the latest state per id |
 | core_metrics (**metrics layer**) | `core_metrics.revenue_events`, `core_metrics.daily_revenue`, `core_metrics.metricflow_time_spine` | `core_metrics_<table>` | `revenue_events`: one signed row per money movement; `daily_revenue`: event_date × parent org × business unit × country × region × plan_tier × billing_interval × payment_method × currency | Microbatch on `event_date` |
 | presentation | `presentation.daily_revenue` | `presentation_<table>` | event_date (+ the same dims) | Microbatch; month-to-date, week-over-week, net revenue breakdown |
 
@@ -165,7 +165,7 @@ Semantic models sit on the rollup in the **core metrics layer** (`core_metrics.d
 | `lost_chargebacks` | simple | sum of chargeback amounts, on the day the chargeback is lost |
 | `chargeback_fees` | simple | sum of chargeback fees, on the day the chargeback opens |
 | `net_revenue` | derived | gross_billed_revenue + purchases_revenue − discounts − credits − refunds − lost_chargebacks |
-| `chargeback_rate` | ratio | chargebacks opened / card payments |
+| `chargeback_rate` | ratio | chargebacks opened / card payments; needs two simple metrics for its numerator (chargebacks opened) and denominator (card payments) |
 
 Open and won chargebacks, and chargeback fees, don't reduce `net_revenue`. Amounts are converted to EUR at the rate of their own event date (§3).
 
@@ -201,13 +201,12 @@ Code: `packages/orchestration/definitions.py`; instance settings: `packages/orch
 - **ClickHouse copies** (only with `CLICKHOUSE_ENABLED=1`, §7a): every daily `core_metrics` table gets `clickhouse/core_metrics/<table>` in group `clickhouse`, with the same partitions and `eager_any_day`, so a changed day reaches ClickHouse in the same evaluation. They use the `clickhouse_writer` pool (limited to 1 by `pools.default_limit`), not `lake_writer`: they only read the lake.
 - dbt is re-parsed only when files under `dbt/` changed since the last parse; every run re-imports the definitions, and an unconditional parse added ~6 s per run.
 
-**Planned (roadmap PR 3):**
+**Planned (epic #25, issue #30):**
 - `DailyPartitionsDefinition(start_date=<backfill start>)`, shared by every event-dated asset.
 - **Landing asset** (`generator`): partitioned, `AutomationCondition.on_cron("0 6 * * *")` (Europe/Berlin), lands the new day.
 - **Late-data sensor**: watches the landing zone (file manifest + mtimes), finds `event_date` partitions whose files changed since the last cursor and requests materialization of the matching `raw.*` partitions.
 - **Raw ingestion assets**: load one landing partition into the DuckLake `raw` table (delete+insert for that `event_date`).
-- **dbt assets**: `@dbt_assets` over the dbt manifest with the daily partitions definition; each run passes `--event-time-start` / `--event-time-end` from `context.partition_time_window` (dbt microbatch, §5). Unpartitioned dimensions (`base.plans`, `base.accounts`) are a separate unpartitioned asset selection.
-- **Declarative automation**: dbt assets use `AutomationCondition.eager()`, so a changed upstream partition cascades through base → core_metrics → presentation for those dates only.
+- **dbt assets**: `@dbt_assets` over the dbt manifest with the daily partitions definition; each run passes `--event-time-start` / `--event-time-end` from `context.partition_time_window` (dbt microbatch, §5). Unpartitioned dimensions (`base.organizations`, `base.countries`, `base.plans`, `base.accounts`, `base.subscriptions`) are a separate unpartitioned asset selection.
 - **Asset checks**: dbt tests become asset checks, including the reconciliation check.
 - **One lake writer at a time:** runs that write to DuckLake share the `lake_writer` pool, limited to 1 (see §5 findings); read-only work is not limited. In place now.
 - Local run: `dagster dev` with the SQLite instance under `data/dagster_home/`.

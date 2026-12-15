@@ -68,7 +68,9 @@ Event and change tables keep the current contract, `data/landing/<table>/event_d
 - `core_metrics.revenue_events`: one signed row per money movement (invoice line, discount, purchase, refund, credit, lost chargeback, chargeback fee), with the amount in the original currency and in EUR, and every dimension joined in. The event-level table for analysis.
 - `core_metrics.daily_revenue`: the daily rollup by parent org, business unit, country, region, plan tier, billing interval, payment method and currency. MetricFlow sits on it.
 
-Both are daily (microbatch) tables, so the ClickHouse sink (ADR-0007) copies both, each with a DDL file. `base` is not copied.
+Only `fx_rates` and the money tables (`invoice_lines`, `purchases`, `payments`, `refunds`, `credits`, `chargebacks`) are microbatch in `base`. `accounts` and `subscriptions` are plain tables (latest state per id), like `organizations`, `countries` and `plans`: microbatch filtering would leave `revenue_events` for day D with only the accounts and subscriptions changed on D, losing the dimensions. A dimension change does not restate past days; it applies from the next build of a day.
+
+Both `core_metrics` tables are daily (microbatch) tables, so the ClickHouse sink (ADR-0007) copies both, each with a DDL file. `base` is not copied.
 
 ### Volume and determinism
 Default: **500 accounts, 180 days ending today, seed 42**. Output is reproducible, and a drop of day D writes exactly what a full generation up to D would have produced for D. Tests use a small hand-written fixture with hand-worked expected values, not the default volume.
