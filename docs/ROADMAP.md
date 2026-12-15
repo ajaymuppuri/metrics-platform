@@ -2,7 +2,7 @@
 
 Implementation is split into PRs, each independently reviewable and green in CI. Trigger them in order; each lists its scope and acceptance criteria. See [DESIGN.md](DESIGN.md) for the architecture.
 
-Dagster arrives early (PR 3) so the refresh loop can be watched from then on: drop synthetic files with `make drop`, and watch Dagster rebuild only the affected dates.
+Dagster arrived early (PR 3, now part of epic #25) so the refresh loop can be watched from then on: drop synthetic files with `make drop`, and watch Dagster rebuild only the affected dates.
 
 ---
 
@@ -14,50 +14,34 @@ Dagster arrives early (PR 3) so the refresh loop can be watched from then on: dr
 - Spike model, semantic model and metric; `tests/test_dbt_ducklake.py` proves partitioned writes, single-day rebuilds (dbt microbatch), MetricFlow queries and concurrent reads.
 - Finding: the SQLite catalog allows one writer at a time, so dbt uses one thread and Dagster must serialize lake writes (DESIGN.md §5).
 
-## PR 2 — Synthetic data generator and `make drop`
+## Revenue data (epic #25)
 
-**Scope**
-- Seeded generator for plans, accounts, subscriptions, invoice lines (with discounts), refunds and credits, starting at `lake_start_date`.
-- Writes Parquet batches to `data/landing/<table>/event_date=YYYY-MM-DD/batch-NNNN.parquet`; CSVs with the same columns are accepted too.
-- `make generate`: the initial history (default 30 days, 1,000 accounts, fixed seed).
-- `make drop`: one batch for the next day plus a few late refunds/credits for earlier dates; prints what changed. Options `DATE=`, `DAYS=`, `LATE=0`.
-- `make undrop`: delete the last batch.
-- `examples/landing/` CSV template for hand-written rows.
+Replaces PRs 2, 3 and 4 of the original plan. The data model is in [ADR-0008](adr/0008-revenue-data-model.md). Each sub-issue is one PR that leaves `main` working, in this order:
 
-**Acceptance**
-- Same seed and same sequence of drops → identical files.
-- Unit tests for referential integrity and the late-data share.
+1. #26 Decision record and docs (ADR-0008; docs only) ✅
+2. #27 Generator: reference data (organizations, countries, plans), FX rates, accounts, subscriptions; `make generate`, `make drop`, `make undrop` for them; 500 accounts, 180 days, seed 42.
+3. #28 Generator: invoice lines, purchases, payments, refunds, credits (late refunds up to 14 days, credits up to 7).
+4. #29 Generator: chargebacks with a dispute lifecycle (opened, then won or lost; fee).
+5. #30 Raw loading and the landing sensor for every table, including whole tables (`full/`). Adds an automation condition: a plain base dimension table rebuilds when any day of its raw source changes, and the affected `core_metrics` days run after it in the same evaluation (ADR-0008).
+6. #31 `base` models for every source, with tests; the spike model leaves the cascade here or in #36.
+7. #32 `core_metrics`: FX conversion, `revenue_events`, `daily_revenue`, time spine; reconciliation test.
+8. #33 MetricFlow metrics (gross billed, purchases, discounts, credits, refunds, lost chargebacks, chargeback fees, `net_revenue`, `chargeback_rate`), `presentation`, API and MCP on the new data; golden queries.
+9. #34 ClickHouse copies of both `core_metrics` tables (DDL files) and example analyses.
+10. #35 `make run` rebuilds from scratch (`FRESH=0` keeps the data).
+11. #36 Retire the spike data: tables, metric, examples and the spike-only tests.
 
-## PR 3 — Dagster, raw loading and the dbt base layer
+**Acceptance (epic)**
+- After `make run`, a fresh 500-account, 180-day dataset is generated, built through every layer and present in ClickHouse.
+- NR for Org A in Germany for a month is the same in ClickHouse SQL, `POST /query/run` and Claude's `run_metric_query`; a golden test pins it on the fixture.
+- `make drop` adds a day plus late refunds, credits and chargeback updates for earlier days, and only those days are rebuilt, in the lake and in ClickHouse.
 
-**Done early** (Dagster lineage PR, on the spike data): dbt seeds and models as Dagster assets keyed `layer/table` and grouped by layer; daily partitions from `lake_start_date` with single-run backfills; dbt tests as asset checks; the `lake_writer` pool limited to 1; telemetry off. Materialized from the UI.
+**Kept from the original PR 3** (done on the spike data): dbt models as Dagster assets keyed `layer/table`, daily partitions with single-run backfills, dbt tests as asset checks, the `lake_writer` pool limited to 1, telemetry off.
 
-**Scope**
-- Raw ingestion assets: load one landing date into DuckLake `raw.*`, replacing that date (all files currently there).
-- Landing sensor (on by default, every 30 s): new, changed or deleted files → materialize the matching raw partitions.
-- dbt `base.*` models from generated data (replacing the spike), with `AutomationCondition.eager()` on the dbt assets.
-- `make lake` (generate + materialize everything), `make lake-rebuild`; `make run` loads the real definitions. Spike model removed.
-
-**Acceptance**
-- `make drop` → within about a minute, only the touched dates rerun through raw → base, visible in the Dagster UI.
-- `make undrop` → those dates rerun and the base rows go back.
-
-## PR 4 — Core metrics layer, semantic layer and presentation
-
-**Scope**
-- `core_metrics.daily_revenue` (event_date × plan_tier × billing_interval × country), `core_metrics.metricflow_time_spine`.
-- Semantic model and metrics: `gross_billed_revenue`, `discounts`, `credits`, `refunds`, `net_revenue` (derived) with governance `meta`.
-- `presentation.daily_revenue`. All join the Dagster cascade automatically.
-- Reconciliation test (core_metrics vs base); golden queries comparing MetricFlow output to hand-written SQL.
-- `make metrics`: daily net revenue in the terminal.
-
-**Acceptance**
-- `mf validate-configs` passes; golden queries match exactly on the seeded dataset.
-- A late refund from `make drop` changes that date's `net_revenue` and nothing else.
+---
 
 ## PR 5 — Dagster orchestration
 
-Folded into PR 3 and PR 4. The daily schedule (off by default) arrives with PR 3.
+Folded into the revenue data epic (#25).
 
 ## PR 6 — Metrics API ✅ (on the spike metric)
 
@@ -66,7 +50,7 @@ Folded into PR 3 and PR 4. The daily schedule (off by default) arrives with PR 3
 - Execution on its own DuckDB connection: lake attached read-only, one SELECT only, file access limited to `data/`, row cap and timeout. Structured errors.
 - `tests/test_metrics_api.py` against the spike lake; governance `meta` (owner, synonyms, …) on `spike_revenue`.
 - `make run` starts the API with ClickHouse and Dagster.
-- Not yet: golden query for `net_revenue` (arrives with PR 4).
+- Not yet: golden query for `net_revenue` (arrives with #33 of epic #25).
 
 **Scope**
 - FastAPI: `/health`, `/metrics`, `/metrics/{name}` (with lineage), `/dimensions`, `/query/compile`, `/query/run`.
@@ -74,14 +58,14 @@ Folded into PR 3 and PR 4. The daily schedule (off by default) arrives with PR 3
 
 **Acceptance**
 - Contract tests for every endpoint on a tiny seeded lake.
-- `/query/run` for `net_revenue` by day matches the golden query.
+- `/query/run` for `net_revenue` by day matches the golden query (on the new data from #33).
 
 ## PR 7 — MCP server and Claude setup ✅ (on the spike metric)
 
 **Done**
 - `packages/mcp_server/server.py` (MCP Python SDK 2, stdio) with the four tools; it calls `metrics_api/service.py` in-process, so Claude needs no running API (DESIGN.md §9).
 - `make mcp`, `make mcp-register` (Claude Code), `make mcp-config` (desktop app); `docs/claude-setup.md`.
-- `tests/test_mcp_server.py`: tools through the SDK client, in-process and over stdio. Synonym lookup is tested with `SR` → `spike_revenue`; "NR" → `net_revenue` waits for PR 4.
+- `tests/test_mcp_server.py`: tools through the SDK client, in-process and over stdio. Synonym lookup is tested with `SR` → `spike_revenue`; "NR" → `net_revenue` waits for #33 of epic #25.
 
 **Scope**
 - MCP server (stdio): `list_metrics` (name + synonym search), `describe_metric`, `compile_metric_query`, `run_metric_query`.
@@ -94,8 +78,8 @@ Folded into PR 3 and PR 4. The daily schedule (off by default) arrives with PR 3
 ## PR 8 — End-to-end CI and demo
 
 **Scope**
-- CI runs the full pipeline on a tiny dataset: ruff, generator, dbt build, MetricFlow validation, golden queries, pytest.
-- `make demo`: backfill, then answer "what is my daily NR revenue?" through the API.
+- CI runs the full pipeline on a tiny dataset (the hand-written fixture of epic #25): ruff, generator, dbt build, MetricFlow validation, golden queries, pytest.
+- `make demo`: backfill, then answer "what is my daily NR revenue?" through the API (`make run` rebuilds from scratch since #35).
 - README with quick start and architecture diagram.
 
 **Acceptance**
@@ -103,7 +87,7 @@ Folded into PR 3 and PR 4. The daily schedule (off by default) arrives with PR 3
 
 ## PR 9 — ClickHouse analysis sink (optional)
 
-Copies the `core_metrics` tables into a local ClickHouse. See DESIGN.md §7a and ADR-0007. Split in two: 9a proves the ClickHouse mechanics in CI, 9b builds the sink on the spike table `core_metrics.spike_daily_revenue` (it doesn't need to wait for PR 4: `core_metrics.daily_revenue` gets its copy automatically once it exists).
+Copies the `core_metrics` tables into a local ClickHouse. See DESIGN.md §7a and ADR-0007. Split in two: 9a proves the ClickHouse mechanics in CI, 9b builds the sink on the spike table `core_metrics.spike_daily_revenue` (it doesn't need to wait for the revenue epic: `core_metrics.revenue_events` and `core_metrics.daily_revenue` get their copies automatically once they exist; DDL files arrive with #34).
 
 ### PR 9a — ClickHouse in CI and a spike on the copy mechanics (issue #21) ✅
 
