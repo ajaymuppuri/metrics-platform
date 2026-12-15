@@ -1,0 +1,195 @@
+"""The SaaS generator (packages/generator/saas.py and the generate / drop commands).
+
+Generated data can't have hand-worked totals, so these check invariants on a small
+config (20 accounts, 14 days, fixed as_of) and the default one.
+"""
+
+import os
+import subprocess
+import sys
+from datetime import date, timedelta
+from decimal import Decimal
+from itertools import pairwise
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+GENERATOR = ROOT / "packages" / "generator" / "landing.py"
+sys.path.insert(0, str(GENERATOR.parent))
+import saas
+
+AS_OF = date(2026, 3, 31)
+SMALL = saas.Config(seed=42, accounts=20, days=14, as_of=AS_OF)
+SMALL_ARGS = ["--accounts", "20", "--days", "14", "--as-of"]
+
+
+def generator(data_dir: Path, *args: str) -> str:
+    env = {**os.environ, "METRICS_DATA_DIR": str(data_dir)}
+    return subprocess.run(
+        [sys.executable, str(GENERATOR), *args], env=env, capture_output=True, text=True, check=True
+    ).stdout
+
+
+def landing(data_dir: Path) -> dict[str, str]:
+    root = data_dir / "landing"
+    return {str(p.relative_to(root)): p.read_text() for p in sorted(root.glob("*/*/*.csv"))}
+
+
+def day_files(data_dir: Path, day: date) -> dict[str, str]:
+    """The files for one day, without the batch number in the name."""
+    return {
+        f"{p.parent.parent.name}/{p.parent.name}": p.read_text()
+        for p in sorted((data_dir / "landing").glob(f"*/event_date={day}/batch-*.csv"))
+    }
+
+
+def test_same_seed_gives_identical_files_and_another_seed_differs(tmp_path):
+    for name, seed in [("a", "42"), ("b", "42"), ("c", "7")]:
+        generator(tmp_path / name, "generate", *SMALL_ARGS, str(AS_OF), "--seed", seed)
+    assert landing(tmp_path / "a") == landing(tmp_path / "b")
+    assert landing(tmp_path / "a") != landing(tmp_path / "c")
+
+
+def test_generate_writes_every_table_as_batch_1_and_refuses_a_second_time(tmp_path):
+    generator(tmp_path, "generate", *SMALL_ARGS, str(AS_OF))
+    files = landing(tmp_path)
+    for table in ["organizations", "countries", "plans"]:
+        assert f"{table}/full/batch-0001.csv" in files
+    assert f"fx_rates/event_date={AS_OF}/batch-0001.csv" in files
+    assert f"fx_rates/event_date={AS_OF - timedelta(days=13)}/batch-0001.csv" in files
+    assert not any("batch-0002" in name for name in files)
+    again = subprocess.run(
+        [sys.executable, str(GENERATOR), "generate"],
+        env={**os.environ, "METRICS_DATA_DIR": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert again.returncode != 0 and "make lake-reset" in again.stderr
+
+
+def test_reference_data_is_fixed():
+    tables = saas.simulate(SMALL)
+    assert [o["org_id"] for o in tables["organizations"]] == [
+        "acme_group",
+        "org_a",
+        "org_b",
+        "org_c",
+    ]
+    assert len(tables["countries"]) == 12
+    assert {c["region"] for c in tables["countries"]} == {
+        "DACH",
+        "Western Europe",
+        "Southern Europe",
+        "North America",
+        "APAC",
+    }
+    plans = {p["plan_id"]: p for p in tables["plans"]}
+    assert len(plans) == 18  # 3 tiers x 2 intervals x 3 currencies
+    assert plans["pro_monthly_eur"]["list_price"] == Decimal(49)
+    assert plans["pro_annual_usd"]["list_price"] == Decimal(590)  # 10 x 59
+    assert plans["enterprise_monthly_inr"]["list_price"] == Decimal(39999)
+    assert plans["enterprise_annual_inr"]["list_price"] == Decimal(399990)
+
+
+def test_referential_integrity_and_plan_currency():
+    tables = saas.simulate(SMALL)
+    orgs = {o["org_id"]: o for o in tables["organizations"]}
+    countries = {c["country_code"] for c in tables["countries"]}
+    plans = {p["plan_id"]: p for p in tables["plans"]}
+    accounts = {a["account_id"]: a for a in tables["accounts"]}
+    assert len(accounts) == 20
+    for a in accounts.values():
+        assert a["org_id"] in orgs and a["org_id"] != "acme_group"
+        assert a["country_code"] in countries
+        assert a["payment_method"] in {"card", "sepa", "bank_transfer"}
+        if a["payment_method"] == "sepa":
+            assert orgs[a["org_id"]]["currency"] == "EUR"
+    subs = tables["subscriptions"]
+    for s in subs:
+        account = accounts[s["account_id"]]
+        assert plans[s["plan_id"]]["currency"] == orgs[account["org_id"]]["currency"]
+        assert s["started_date"] >= account["created_date"]
+    firsts = {
+        s["account_id"]
+        for s in subs
+        if s["started_date"] == accounts[s["account_id"]]["created_date"]
+    }
+    assert firsts == set(accounts)  # every account starts a subscription on its created date
+
+
+def test_fx_rates_cover_every_day_once_per_currency():
+    tables = saas.simulate(SMALL)
+    rates = tables["fx_rates"]
+    days = [AS_OF - timedelta(days=n) for n in range(13, -1, -1)]
+    assert sorted((r["rate_date"], r["currency"]) for r in rates) == sorted(
+        (d, c) for d in days for c in ["EUR", "USD", "INR"]
+    )
+    assert {r["eur_per_unit"] for r in rates if r["currency"] == "EUR"} == {Decimal(1)}
+    for currency, base in [("USD", 0.92), ("INR", 0.011)]:
+        series = [float(r["eur_per_unit"]) for r in rates if r["currency"] == currency]
+        assert all(abs(b / a - 1) <= 0.0051 for a, b in pairwise(series))
+        assert all(abs(x / base - 1) < 0.25 for x in series)
+
+
+def test_default_config_cross_border_share_and_size():
+    tables = saas.simulate(saas.Config(as_of=AS_OF))
+    accounts = tables["accounts"]
+    assert len(accounts) == 500
+    assert len(tables["fx_rates"]) == 180 * 3
+    assert (
+        sum(a["created_date"] == AS_OF - timedelta(days=179) for a in accounts) > 50
+    )  # day 1 has customers
+    regions = {c["country_code"]: c["region"] for c in tables["countries"]}
+    home = {"DACH": "org_a", "Western Europe": "org_a", "Southern Europe": "org_a"}
+    home |= {"North America": "org_b", "APAC": "org_c"}
+    cross = sum(home[regions[a["country_code"]]] != a["org_id"] for a in accounts) / 500
+    # 10% by design; with 500 accounts one standard deviation is 1.3 points, so 5% to 15% is safe.
+    assert 0.05 <= cross <= 0.15
+    assert {s["plan_id"] for s in tables["subscriptions"]} <= {
+        p["plan_id"] for p in tables["plans"]
+    }
+
+
+def test_a_day_does_not_depend_on_the_days_before_it():
+    full = saas.simulate(SMALL)
+    shorter = saas.simulate(saas.Config(42, 20, 10, AS_OF))  # starts 4 days later
+    last = AS_OF
+    assert [r for r in full["fx_rates"] if r["rate_date"] == last] == [
+        r for r in shorter["fx_rates"] if r["rate_date"] == last
+    ]
+    assert [a for a in full["accounts"] if a["created_date"] == last] == [
+        a for a in shorter["accounts"] if a["created_date"] == last
+    ]
+
+
+def test_drop_writes_the_next_day_as_a_full_generation_would(tmp_path):
+    day = AS_OF + timedelta(days=1)
+    generator(tmp_path / "drop", "generate", *SMALL_ARGS, str(AS_OF))
+    out = generator(tmp_path / "drop", "drop")
+    assert f"Days changed: {day}" in out
+    generator(tmp_path / "full", "generate", *SMALL_ARGS, str(day))
+    dropped, generated = day_files(tmp_path / "drop", day), day_files(tmp_path / "full", day)
+    assert "fx_rates/event_date=" + str(day) in dropped
+    assert dropped == generated
+    assert (tmp_path / "drop/landing/fx_rates" / f"event_date={day}" / "batch-0002.csv").exists()
+
+
+def test_undrop_deletes_the_last_batch_of_every_table(tmp_path):
+    generator(tmp_path, "generate", *SMALL_ARGS, str(AS_OF))
+    before = landing(tmp_path)
+    generator(tmp_path, "drop")
+    assert any("batch-0002" in name for name in landing(tmp_path))
+    generator(tmp_path, "undrop")
+    assert landing(tmp_path) == before
+    assert "last batch 0001" in generator(tmp_path, "status")
+    assert "accounts" in generator(tmp_path, "status")
+
+
+def test_feed_is_messy_but_clean_after_normalising(tmp_path):
+    generator(tmp_path, "generate", "--as-of", str(AS_OF))
+    plans = (tmp_path / "landing/plans/full/batch-0001.csv").read_text()
+    fx = "".join(p.read_text() for p in (tmp_path / "landing/fx_rates").glob("*/*.csv"))
+    currencies = {line.split(",")[1] for line in fx.splitlines()[1:] if line[0].isdigit()}
+    assert len(currencies) > 3  # EUR / eur / " EUR" ...
+    assert {c.strip().upper() for c in currencies} == {"EUR", "USD", "INR"}
+    assert plans.count("\n") == 19

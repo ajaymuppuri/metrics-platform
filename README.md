@@ -209,6 +209,7 @@ Larger work is planned as an epic on GitHub, then built by agents. Start Claude 
 | `make dbt` | Run dbt against the lake (`make dbt ARGS="build --select core_metrics_spike_daily_revenue"`; default `build`) |
 | `make mf` | Run MetricFlow (`make mf ARGS="query --metrics spike_revenue --group-by metric_time__day"`) |
 | `make lake` | Build the lake: starting history into `data/landing/` (if empty), load `raw`, build every layer |
+| `make generate` | Write a fresh synthetic SaaS history (organizations, countries, plans, FX rates, accounts, subscriptions) into an empty `data/landing/` (`ACCOUNTS=`, `DAYS=`, `AS_OF=`, `SEED=`); refuses if it isn't empty. Afterwards `make drop` adds the next day and `make undrop` removes it |
 | `make drop` | Drop the next batch of synthetic files: a new day plus late rows (`DATE=`, `DAYS=`, `LATE=0`) |
 | `make undrop` | Delete the last batch |
 | `make landing` | List the landing files by day |
