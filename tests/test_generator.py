@@ -172,9 +172,7 @@ def test_drop_writes_the_next_day_as_a_full_generation_would(tmp_path):
         p.parent.name.split("=")[1] for p in (tmp_path / "drop/landing").glob("*/*/batch-0002.csv")
     }
     assert changed == sorted(folders) and str(day) in changed
-    generator(
-        tmp_path / "full", "generate", *SMALL_ARGS, str(day), "--start", str(SMALL.start)
-    )
+    generator(tmp_path / "full", "generate", *SMALL_ARGS, str(day), "--start", str(SMALL.start))
     dropped, generated = day_files(tmp_path / "drop", day), day_files(tmp_path / "full", day)
     assert "fx_rates/event_date=" + str(day) in dropped
     assert dropped == generated

@@ -323,7 +323,10 @@ def cmd_generate(cfg: "saas.Config") -> None:
         write_table_file(table, "full", 1, tables[table], cfg.seed)
     for table in DATE_COLUMN:
         write_event_rows(table, 1, tables[table], cfg.seed)
-    config = {"seed": cfg.seed, "accounts": cfg.accounts, "days": cfg.days,
+    config = {
+        "seed": cfg.seed,
+        "accounts": cfg.accounts,
+        "days": cfg.days,
         "as_of": str(cfg.as_of),
         "start": str(cfg.start),
     }
@@ -345,7 +348,9 @@ def last_landed_day() -> date:
 def cmd_drop_saas() -> None:
     saved = json.loads((landing_root() / CONFIG_FILE).read_text())
     cfg = saas.Config(
-        saved["seed"], saved["accounts"], saved["days"],
+        saved["seed"],
+        saved["accounts"],
+        saved["days"],
         date.fromisoformat(saved["as_of"]),
         date.fromisoformat(saved["start"]),
     )
@@ -406,7 +411,9 @@ def main() -> None:
     gen.add_argument("--accounts", type=int, default=500)
     gen.add_argument("--days", type=int, default=180)
     gen.add_argument("--as-of", type=date.fromisoformat, default=date.today())
-    gen.add_argument("--start", type=date.fromisoformat, help="history start (default: --days back)")
+    gen.add_argument(
+        "--start", type=date.fromisoformat, help="history start (default: --days back)"
+    )
     gen.add_argument("--seed", type=int, default=42)
     drop = sub.add_parser("drop", help="drop the next batch")
     drop.add_argument(
