@@ -187,8 +187,6 @@ def check_next_day(cfg: saas.Config) -> None:
     assert dropped == full
     for table, rows in landed.items():  # drop leaves what is already landed unchanged
         assert dropped[table][: len(rows)] == rows
-    day_rows = [r for r in dropped["payments"] if r["arrival_date"] == day]
-    assert day_rows == [r for r in full["payments"] if r["arrival_date"] == day]
     assert dropped["fx_rates"][-3:] == [r for r in full["fx_rates"] if r["rate_date"] == day]
 
 
@@ -243,8 +241,9 @@ def test_payments_match_invoices_and_purchases_one_to_one():
         assert pay["amount"] == source["amount"] - source.get("discount_amount", 0)
         assert pay["payment_date"] == source.get("invoice_date", source.get("purchase_date"))
         assert pay["method"] == accounts[pay["account_id"]]["payment_method"]
-    per_month = len(tables["purchases"]) / (len(tables["accounts"]) * 6)
-    assert 0.1 <= per_month <= 0.5  # about 0.3 per active account and month
+    account_months = sum((AS_OF - a["created_date"]).days + 1 for a in tables["accounts"]) / 30
+    per_month = len(tables["purchases"]) / account_months
+    assert 0.2 <= per_month <= 0.6  # 0.2 to 0.6 by tier, mostly starter and pro
 
 
 def test_refunds_and_credits_are_bounded_and_some_arrive_late():
@@ -272,17 +271,23 @@ def test_refunds_and_credits_are_bounded_and_some_arrive_late():
 
 
 def test_drop_writes_late_rows_into_earlier_folders_and_lists_those_days(tmp_path):
-    generator(tmp_path, "generate", "--as-of", str(AS_OF))
+    # Seed 7 at this as-of: these rows are dated before 2026-04-01 but arrive on it.
+    late = [
+        ("refunds", "2026-03-22", "ref_inv_20260226_001_2_20260316"),
+        ("refunds", "2026-03-23", "ref_inv_20251112_001_1_20260312"),
+        ("credits", "2026-03-25", "cr_20251214_001_20260325"),
+    ]
+    generator(tmp_path, "generate", "--as-of", str(AS_OF), "--seed", "7")
     out = generator(tmp_path, "drop")
     changed = out.split("Days changed: ")[1].splitlines()[0].split(", ")
-    late = [d for d in changed if d < str(AS_OF + timedelta(days=1))]
-    assert changed[-1] == str(AS_OF + timedelta(days=1)) and late
-    for day in late:  # a late refund or credit, or a re-sent row
-        assert any((tmp_path / "landing").glob(f"*/event_date={day}/batch-0002.csv"))
-    assert any(
-        (tmp_path / "landing" / t).glob("event_date=*/batch-0002.csv")
-        for t in ["refunds", "credits"]
-    )
+    assert changed[-1] == "2026-04-01"
+    for table, day, row_id in late:
+        folder = tmp_path / "landing" / table / f"event_date={day}"
+        assert day in changed
+        assert row_id in (folder / "batch-0002.csv").read_text()
+        first = folder / "batch-0001.csv"  # may not exist: no row that day arrived on time
+        assert not first.exists() or row_id not in first.read_text()
+    check_next_day(saas.Config(7, as_of=AS_OF))
 
 
 def test_undrop_deletes_the_last_batch_of_every_table(tmp_path):

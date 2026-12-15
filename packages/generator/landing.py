@@ -406,10 +406,13 @@ def cmd_drop_saas() -> None:
     changed = []
     for table, column in DATE_COLUMN.items():
         # Everything that arrives today: today's rows, and late rows for earlier days.
-        arrives = {id(r): r.get("arrival_date", r[column]) for r in tables[table]}
-        rows = [r for r in tables[table] if arrives[id(r)] == day]
+        rows = [r for r in tables[table] if r.get("arrival_date", r[column]) == day]
         # Now and then the source re-sends a row it already delivered.
-        rows += [r for r in tables[table] if arrives[id(r)] < day and rng.random() < RESEND_SHARE]
+        rows += [
+            r
+            for r in tables[table]
+            if r.get("arrival_date", r[column]) < day and rng.random() < RESEND_SHARE
+        ]
         changed += write_event_rows(table, batch, rows, cfg.seed)
     print(f"Dropped batch {batch:04d} ({len(changed)} files) for {day}")
     for path in changed:
