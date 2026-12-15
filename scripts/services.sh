@@ -5,13 +5,13 @@
 #   scripts/services.sh status    print the summary for whatever is running now
 #   scripts/services.sh stop      stop everything started by `run`
 #   scripts/services.sh installed print the summary of what `make install` installed
-#   scripts/services.sh running   exit 0 if any service is running (used by make reset)
+#   scripts/services.sh running   exit 0 if any service of this checkout is running (used by make reset)
 #
 # Called by the Makefile, which sets the variables below.
 
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 DATA="$ROOT/data"
 LOGS="$DATA/logs"
 UV="${UV:-uv}"
@@ -52,6 +52,18 @@ dagster_pid()   { [[ -f "$DAGSTER_PID_FILE" ]] && cat "$DAGSTER_PID_FILE"; }
 api_up()        { curl -fs --max-time 2 "http://localhost:$API_PORT/health" >/dev/null 2>&1; }
 api_pid()       { [[ -f "$API_PID_FILE" ]] && cat "$API_PID_FILE"; }
 
+# Another checkout's service may answer on our port. ours <port> tells them apart by the folder
+# the listening process runs in. Without lsof we can't tell, so assume it's ours.
+ours() {
+  command -v lsof >/dev/null 2>&1 || return 0
+  local pid
+  for pid in $(lsof -nP -t -iTCP:"$1" -sTCP:LISTEN 2>/dev/null); do
+    lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | grep -Fxq "n$ROOT" && return 0
+  done
+  return 1
+}
+NOT_OURS="is in use by another checkout or program; stop it, or pick another port"
+
 # wait_for <check> <seconds> [pid]: poll until the check passes; stop early if pid dies.
 wait_for() {
   local check=$1 seconds=$2 pid=${3:-} i
@@ -86,7 +98,9 @@ clickhouse_line() {
 }
 
 dagster_line() {
-  if dagster_up; then
+  if dagster_up && ! ours "$DAGSTER_PORT"; then
+    fail "Dagster" "port $DAGSTER_PORT $NOT_OURS (DAGSTER_PORT=...)"
+  elif dagster_up; then
     ok "Dagster" "http://localhost:$DAGSTER_PORT"
   else
     fail "Dagster" "not responding on port $DAGSTER_PORT"
@@ -95,7 +109,9 @@ dagster_line() {
 }
 
 api_line() {
-  if api_up; then
+  if api_up && ! ours "$API_PORT"; then
+    fail "Metrics API" "port $API_PORT $NOT_OURS (API_PORT=...)"
+  elif api_up; then
     ok "Metrics API" "http://localhost:$API_PORT   (docs: /docs)"
   else
     fail "Metrics API" "not responding on port $API_PORT"
@@ -131,6 +147,7 @@ stop_clickhouse() {
 
 start_dagster() {
   if dagster_up; then
+    ours "$DAGSTER_PORT" || return 0   # the summary reports it
     echo "Dagster is already running on port $DAGSTER_PORT."
     return 0
   fi
@@ -166,6 +183,7 @@ stop_dagster() {
 # /health then reports "degraded" and queries return lake_missing).
 start_api() {
   if api_up; then
+    ours "$API_PORT" || return 0   # the summary reports it
     echo "Metrics API is already running on port $API_PORT."
     return 0
   fi
@@ -243,6 +261,14 @@ cmd_stop() {
   stop_all
 }
 
+# Only this checkout's services matter: the others use their own data/. A worktree has no
+# ClickHouse of its own, so the main checkout's server doesn't count there.
+cmd_running() {
+  if [[ -f "$CLICKHOUSE_DIR/.initialised" ]] && clickhouse_up; then return 0; fi
+  if dagster_up && ours "$DAGSTER_PORT"; then return 0; fi
+  api_up && ours "$API_PORT"
+}
+
 cmd_installed() {
   mkdir -p "$LOGS"
   heading "Installed"
@@ -285,6 +311,6 @@ case "${1:-}" in
   status) cmd_status ;;
   stop) cmd_stop ;;
   installed) cmd_installed ;;
-  running) clickhouse_up || dagster_up || api_up ;;
+  running) cmd_running ;;
   *) echo "usage: $0 run|status|stop|installed|running" >&2; exit 2 ;;
 esac

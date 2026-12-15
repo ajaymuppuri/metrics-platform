@@ -320,6 +320,8 @@ metrics-platform/
 
 DuckDB is embedded, so `make run` has nothing to start for it; the summary checks that DuckDB and its extensions load. `DAGSTER_HOME` is `data/dagster_home`, so run history survives restarts. Start, stop and health checks live in `scripts/services.sh`; the Metrics API (`uvicorn`, port `API_PORT`, default 8000) runs in its own process group like Dagster, is healthy when `/health` answers, and logs to `data/logs/api.log`. Telemetry is off: `dagster.yaml` for Dagster, `DO_NOT_TRACK=1` for `clickhousectl`.
 
+**Worktrees:** every change is made in its own git worktree under `.claude/worktrees/` (`scripts/worktree.sh`), so people and agents can work at the same time. The lake's path is already relative to the checkout, so each worktree has its own lake and its own single writer. `data/worktree.mk` gives it ports (3101 and 8101 upwards) and a ClickHouse database. `services.sh` checks which folder the process on a port runs in (`lsof`), so one checkout never takes another's Dagster or API for its own.
+
 ## 12. Technology stack
 
 Pinned in `pyproject.toml` and locked in `uv.lock` (resolved 2026-12-12):

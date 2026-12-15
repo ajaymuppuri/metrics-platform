@@ -43,6 +43,7 @@ metrics-platform/
 │
 ├── scripts/                  Helper scripts called by the Makefile
 │   ├── services.sh           Start / stop / health-check services; the ✓ / ✗ summaries
+│   ├── worktree.sh           Create, set up, list and remove git worktrees (make worktree)
 │   ├── lake.py               Read-only SQL on the lake (make tables / show / sql)
 │   └── update_readme_packages.py   Regenerates the README package table from uv.lock
 │
@@ -56,6 +57,7 @@ metrics-platform/
 │   ├── test_mcp_server.py    MCP tools through the MCP SDK client, in-process and over stdio
 │   ├── test_clickhouse_spike.py  ClickHouse mechanics for the sink: Arrow insert, REPLACE PARTITION, empty days
 │   ├── test_clickhouse_sink.py   The sink against ClickHouse: copy, one day only, empty days, check, the Dagster asset
+│   ├── test_worktrees.py     Worktrees: separate ports and databases, and whose service is on a port
 │   └── conftest.py           Shared fixtures: ClickHouse client and a throwaway database per test
 │
 ├── docs/
@@ -80,6 +82,8 @@ metrics-platform/
 | `data/dagster_home/` | Dagster run history, schedules, sensor state | `make run` |
 | `data/clickhouse/` | Local ClickHouse server config and data | `make install`, `make run` |
 | `data/logs/` | Service logs | `make run` |
+| `data/worktree.mk` | A worktree's own ports and ClickHouse database, included by the Makefile | `make worktree`, `make worktree-setup` |
+| `.claude/worktrees/` | Git worktrees, one per change, each with its own copy of everything above | `make worktree`, Claude Code |
 | `dbt/target/`, `dbt/logs/` | dbt build output and logs | dbt |
 
 `make lake-reset` deletes the lake; `make reset` also clears Dagster history, logs and dbt output.
