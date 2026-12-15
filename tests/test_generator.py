@@ -9,8 +9,11 @@ import subprocess
 import sys
 from datetime import date, timedelta
 from decimal import Decimal
+from functools import cache
 from itertools import pairwise
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 GENERATOR = ROOT / "packages" / "generator" / "landing.py"
@@ -20,6 +23,14 @@ import saas
 AS_OF = date(2026, 3, 31)
 SMALL = saas.Config(seed=42, accounts=20, days=14, as_of=AS_OF)
 SMALL_ARGS = ["--accounts", "20", "--days", "14", "--as-of"]
+SMALL_ARGS_100 = ["--accounts", "100", "--days", "60", "--as-of"]
+
+
+@cache
+def default_tables() -> dict[str, list[dict]]:
+    """The default config (seed 42, 500 accounts, 180 days), simulated once per process.
+    Tests only read it."""
+    return saas.simulate(saas.Config(as_of=AS_OF))
 
 
 def generator(data_dir: Path, *args: str) -> str:
@@ -132,7 +143,7 @@ def test_fx_rates_cover_every_day_once_per_currency():
 
 
 def test_default_config_cross_border_share_and_size():
-    tables = saas.simulate(saas.Config(as_of=AS_OF))
+    tables = default_tables()
     accounts = tables["accounts"]
     assert len(accounts) == 500
     assert len(tables["fx_rates"]) == 180 * 3
@@ -195,12 +206,14 @@ def test_next_day_equals_a_full_generation_with_the_same_start():
         check_next_day(saas.Config(seed, 20, 14, AS_OF))
 
 
-def test_next_day_at_the_default_size():
-    check_next_day(saas.Config(as_of=AS_OF))
+def test_next_day_with_the_default_number_of_accounts():
+    # The default 500 accounts over 60 of the default 180 days: the property doesn't depend on
+    # the history length, and this is about 3 times cheaper than the whole default size.
+    check_next_day(saas.Config(accounts=500, days=60, as_of=AS_OF))
 
 
 def test_money_is_consistent():
-    tables = saas.simulate(saas.Config(as_of=AS_OF))
+    tables = default_tables()
     accounts = {a["account_id"]: a for a in tables["accounts"]}
     orgs = {o["org_id"]: o["currency"] for o in tables["organizations"]}
     plan_of = {s["subscription_id"]: s["plan_id"] for s in tables["subscriptions"]}
@@ -230,7 +243,7 @@ def test_money_is_consistent():
 
 
 def test_payments_match_invoices_and_purchases_one_to_one():
-    tables = saas.simulate(saas.Config(as_of=AS_OF))
+    tables = default_tables()
     accounts = {a["account_id"]: a for a in tables["accounts"]}
     due = {}
     for line in tables["invoice_lines"]:
@@ -255,7 +268,7 @@ def test_payments_match_invoices_and_purchases_one_to_one():
 
 
 def test_refunds_and_credits_are_bounded_and_some_arrive_late():
-    tables = saas.simulate(saas.Config(as_of=AS_OF))
+    tables = default_tables()
     paid = {p["source_id"]: p for p in tables["payments"]}
     refunds, credits = tables["refunds"], tables["credits"]
     assert len(refunds) > 20 and len(credits) > 5
@@ -278,24 +291,28 @@ def test_refunds_and_credits_are_bounded_and_some_arrive_late():
     assert 0.02 <= refunded <= 0.06  # 3% of invoice lines, 5% of purchases
 
 
-def test_drop_writes_late_rows_into_earlier_folders_and_lists_those_days(tmp_path):
-    # Seed 7 at this as-of: these rows are dated before 2026-04-01 but arrive on it.
-    late = [
-        ("refunds", "2026-03-22", "ref_inv_20260226_001_2_20260316"),
-        ("refunds", "2026-03-23", "ref_inv_20251112_001_1_20260312"),
-        ("credits", "2026-03-25", "cr_20251214_001_20260325"),
-    ]
-    generator(tmp_path, "generate", "--as-of", str(AS_OF), "--seed", "7")
+@pytest.mark.parametrize(
+    ("seed", "table", "day", "row_id"),
+    [
+        # 100 accounts, 60 days, as_of 2026-03-31: each row is dated before 2026-04-01 (the drop
+        # day) but arrives on it. Found by trying seeds; a change to the generator may move them.
+        (7, "refunds", "2026-03-22", "ref_inv_20260226_001_2_20260316"),
+        (29, "credits", "2026-03-31", "cr_20260304_001_20260331"),
+    ],
+)
+def test_drop_writes_late_rows_into_earlier_folders_and_lists_those_days(
+    tmp_path, seed, table, day, row_id
+):
+    generator(tmp_path, "generate", *SMALL_ARGS_100, str(AS_OF), "--seed", str(seed))
     out = generator(tmp_path, "drop")
     changed = out.split("Days changed: ")[1].splitlines()[0].split(", ")
     assert changed[-1] == "2026-04-01"
-    for table, day, row_id in late:
-        folder = tmp_path / "landing" / table / f"event_date={day}"
-        assert day in changed
-        assert row_id in (folder / "batch-0002.csv").read_text()
-        first = folder / "batch-0001.csv"  # may not exist: no row that day arrived on time
-        assert not first.exists() or row_id not in first.read_text()
-    check_next_day(saas.Config(7, as_of=AS_OF))
+    folder = tmp_path / "landing" / table / f"event_date={day}"
+    assert day in changed
+    assert row_id in (folder / "batch-0002.csv").read_text()
+    first = folder / "batch-0001.csv"  # may not exist: no row that day arrived on time
+    assert not first.exists() or row_id not in first.read_text()
+    check_next_day(saas.Config(seed, 100, 60, AS_OF))
 
 
 def test_undrop_deletes_the_last_batch_of_every_table(tmp_path):
@@ -320,7 +337,7 @@ def test_feed_is_messy_but_clean_after_normalising(tmp_path):
 
 
 def test_chargebacks_follow_card_payments_and_their_lifecycle():
-    tables = saas.simulate(saas.Config(as_of=AS_OF))
+    tables = default_tables()
     paid = {p["payment_id"]: p for p in tables["payments"]}
     by_id: dict[str, list[dict]] = {}
     for row in tables["chargebacks"]:
@@ -372,7 +389,7 @@ def test_chargeback_shares_over_many_card_payments():
 
 
 def test_some_disputes_are_still_open_at_the_end_of_the_window():
-    tables = saas.simulate(saas.Config(42, as_of=AS_OF))
+    tables = default_tables()
     rows = tables["chargebacks"]
     done = {r["chargeback_id"] for r in rows if r["status"] != "opened"}
     assert any(r["status"] == "opened" and r["chargeback_id"] not in done for r in rows)
@@ -380,23 +397,35 @@ def test_some_disputes_are_still_open_at_the_end_of_the_window():
 
 
 def test_drop_files_the_resolution_of_an_old_dispute_under_the_payment_date(tmp_path):
-    # Seed 50 at this as-of: the payment dated 2026-01-26 is lost on 2026-04-01 (the drop day).
-    generator(tmp_path, "generate", "--as-of", str(AS_OF), "--seed", "50")
-    opened = tmp_path / "landing/chargebacks/event_date=2026-01-26/batch-0001.csv"
+    # 100 accounts, 100 days, seed 97, as_of 2026-03-31: the payment dated 2026-02-04 is lost on
+    # 2026-04-01 (the drop day). Found by trying seeds; a change to the generator may move it.
+    generator(
+        tmp_path,
+        "generate",
+        "--accounts",
+        "100",
+        "--days",
+        "100",
+        "--as-of",
+        str(AS_OF),
+        "--seed",
+        "97",
+    )
+    opened = tmp_path / "landing/chargebacks/event_date=2026-02-04/batch-0001.csv"
     first = "".join(
         p.read_text() for p in (tmp_path / "landing/chargebacks").glob("*/batch-0001.csv")
     )
-    assert "cb_inv_20251103_001_2_20260126" in opened.read_text()  # filed under the payment date
-    assert "cb_inv_20251103_001_2_20260126,pay_inv_20251103_001_2_20260126" in first  # opened
+    assert "cb_inv_20260104_001_1_20260204" in opened.read_text()  # filed under the payment date
+    assert "cb_inv_20260104_001_1_20260204,pay_inv_20260104_001_1_20260204" in first  # opened
     out = generator(tmp_path, "drop")
-    assert "chargebacks/event_date=2026-01-26/batch-0002.csv" in out
+    assert "chargebacks/event_date=2026-02-04/batch-0002.csv" in out
     assert "chargebacks/event_date=2026-04-01" not in out
-    assert "2026-01-26" in out.split("Days changed:")[1]
-    text = (tmp_path / "landing/chargebacks/event_date=2026-01-26/batch-0002.csv").read_text()
-    row = next(line for line in text.splitlines() if "cb_inv_20251103_001_2_20260126" in line)
+    assert "2026-02-04" in out.split("Days changed:")[1]
+    text = (tmp_path / "landing/chargebacks/event_date=2026-02-04/batch-0002.csv").read_text()
+    row = next(line for line in text.splitlines() if "cb_inv_20260104_001_1_20260204" in line)
     cells = row.split(
         ","
     )  # chargeback_id, payment_id, account_id, payment_date, status_date, status
-    assert cells[3] == "2026-01-26" and cells[4] == "2026-04-01"
+    assert cells[3] == "2026-02-04" and cells[4] == "2026-04-01"
     assert cells[5].strip().lower() == "lost"
-    check_next_day(saas.Config(50, as_of=AS_OF))
+    check_next_day(saas.Config(97, 100, 100, AS_OF))

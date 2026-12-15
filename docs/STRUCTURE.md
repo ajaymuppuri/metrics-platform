@@ -60,7 +60,7 @@ metrics-platform/
 │   ├── test_clickhouse_spike.py  ClickHouse mechanics for the sink: Arrow insert, REPLACE PARTITION, empty days
 │   ├── test_clickhouse_sink.py   The sink against ClickHouse: copy, one day only, empty days, check, the Dagster asset
 │   ├── fixtures/revenue/     Hand-written landing fixture for the revenue tables (3 days, 2 batches); `landing.py fixture` copies it; README has the layout
-│   └── conftest.py           Shared fixtures: ClickHouse client and a throwaway database per test
+│   └── conftest.py           Shared fixtures: ClickHouse client and a throwaway database per test; the read-only starting-history lake; one `dbt parse` before the workers start
 │
 ├── docs/
 │   ├── DESIGN.md             Architecture, layers, naming, stack, risks
