@@ -527,7 +527,7 @@ def main() -> None:
         start = args.start
         if start is None and args.days is None:
             start = lake_start_date()  # base tables keep every generated day
-        days = args.days or (args.as_of - start).days + 1
+        days = args.days if args.days is not None else (args.as_of - start).days + 1
         if days < 1:
             sys.exit(f"--as-of {args.as_of} is before the history start {start}")
         cmd_generate(saas.Config(args.seed, args.accounts, days, args.as_of, start))

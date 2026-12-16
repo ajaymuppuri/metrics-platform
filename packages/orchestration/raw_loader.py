@@ -97,14 +97,17 @@ def loaded_files() -> dict[str, set[str]]:
         f"ATTACH 'ducklake:sqlite:{d}/catalog.sqlite' AS lake (DATA_PATH '{d}/lake/', READ_ONLY)"
     )
     loaded: dict[str, set[str]] = {}
-    for table, kind in RAW_TABLES.items():
-        if not table_exists(con, table):
-            continue
-        day = "event_date" if kind == "daily" else "'full'"
-        for folder, name in con.sql(
-            f"SELECT DISTINCT {day}, _file FROM lake.raw.{table}"
-        ).fetchall():
-            loaded.setdefault(f"{table}/{folder}", set()).add(name)
+    try:
+        for table, kind in RAW_TABLES.items():
+            if not table_exists(con, table):
+                continue
+            day = "event_date" if kind == "daily" else "'full'"
+            for folder, name in con.sql(
+                f"SELECT DISTINCT {day}, _file FROM lake.raw.{table}"
+            ).fetchall():
+                loaded.setdefault(f"{table}/{folder}", set()).add(name)
+    finally:
+        con.close()
     return loaded
 
 

@@ -206,8 +206,13 @@ lake: ## Build the lake: generate the history into data/landing (if empty), load
 	$(require_stopped)
 	@$(MAKE) --no-print-directory lake-build
 
-# The build itself, without the running check: make run FRESH=1 calls it with ClickHouse already up.
+# The build itself, without require_stopped: make run FRESH=1 calls it with ClickHouse already up.
+# Dagster and the API still must not run: the build writes the lake under them.
 lake-build:
+	@if $(SERVICES) writers-running; then \
+		echo "Dagster or the Metrics API is running. Stop it first (make stop)."; \
+		exit 1; \
+	fi
 	@mkdir -p $(DATA)
 	@if [ -z "$$(ls -A $(DATA)/landing 2>/dev/null)" ]; then $(MAKE) --no-print-directory generate; fi
 	@# The spike model still builds until #36 retires it, so its starting history lands too.

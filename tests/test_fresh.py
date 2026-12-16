@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 from datetime import date
@@ -80,3 +81,96 @@ def test_generate_starts_on_lake_start_date_unless_days_is_given(tmp_path):
     # An explicit --days wins: 3 days ending 2026-11-10 start on 2026-11-08.
     short = generate("short", "--as-of", "2026-11-10", "--days", "3")
     assert (short["start"], short["days"]) == ("2026-11-08", 3)
+
+
+def test_summary_without_generated_data_exits_with_a_message(tmp_path):
+    for data in (tmp_path / "missing", tmp_path / "empty"):
+        (tmp_path / "empty" / "landing").mkdir(parents=True, exist_ok=True)
+        done = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "fresh.py"), "summary"],
+            env={"METRICS_DATA_DIR": str(data), "PATH": ""},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert done.returncode == 1 and "No generated data" in done.stderr
+        assert "Traceback" not in done.stderr
+
+
+# --- record-build: a lake built outside Dagster must not block the automation -------------
+
+DAY = "2026-11-02"  # the fixture's refunds land on this day
+
+
+def requested(defs, result) -> dict[str, list[str]]:
+    return {
+        "/".join(key.path): sorted(result.get_requested_partitions(key))
+        for key in defs.resolve_asset_graph().get_all_asset_keys()
+        if result.get_num_requested(key)
+    }
+
+
+def automation_after_a_late_refund(tmp_path, monkeypatch, record: bool) -> dict[str, list[str]]:
+    """Requests once raw/refunds of DAY is reloaded, on an instance that
+    starts empty (as after the wipe), with or without the build recorded first."""
+    from dagster import (
+        AssetKey,
+        AssetMaterialization,
+        DagsterInstance,
+        evaluate_automation_conditions,
+    )
+
+    monkeypatch.setenv("METRICS_DATA_DIR", str(tmp_path))
+    env = {**os.environ, "METRICS_DATA_DIR": str(tmp_path)}
+    subprocess.run([sys.executable, str(GENERATOR), "fixture"], env=env, check=True)
+    defs = fresh.load_definitions(clickhouse=False)
+
+    def materialize(instance, *path):
+        instance.report_runless_asset_event(
+            AssetMaterialization(asset_key=AssetKey(list(path)), partition=DAY)
+        )
+
+    with DagsterInstance.ephemeral() as instance:
+        if record:
+            assert fresh.record_build(defs, instance) > 0
+        cursor = evaluate_automation_conditions(defs, instance).cursor
+        materialize(instance, "raw", "refunds")
+        result = evaluate_automation_conditions(defs, instance, cursor=cursor)
+        return requested(defs, result)
+
+
+def test_after_recording_the_build_a_late_day_reaches_core_metrics(tmp_path, monkeypatch):
+    got = automation_after_a_late_refund(tmp_path, monkeypatch, record=True)
+    # The whole chain below raw/refunds, for that day only (one run, layer by layer).
+    assert got == {
+        "base/refunds": [DAY],
+        "core_metrics/revenue_events": [DAY],
+        "core_metrics/daily_revenue": [DAY],
+        "presentation/daily_revenue": [DAY],
+    }
+
+
+def test_without_recording_the_build_core_metrics_stays_blocked(tmp_path, monkeypatch):
+    # The bug record-build fixes: base tables the build made are "missing" to Dagster.
+    got = automation_after_a_late_refund(tmp_path, monkeypatch, record=False)
+    assert "core_metrics/revenue_events" not in got and "core_metrics/daily_revenue" not in got
+
+
+def test_record_build_splits_the_clickhouse_copies_from_the_rest(tmp_path, monkeypatch):
+    from dagster import DagsterInstance
+
+    monkeypatch.setenv("METRICS_DATA_DIR", str(tmp_path))
+    subprocess.run(
+        [sys.executable, str(GENERATOR), "fixture"],
+        env={**os.environ, "METRICS_DATA_DIR": str(tmp_path)},
+        check=True,
+    )
+    defs = fresh.load_definitions(clickhouse=True)
+    with DagsterInstance.ephemeral() as instance:
+        fresh.record_build(defs, instance, clickhouse=False)
+        assert not [k for k in instance.get_asset_keys() if k.path[0] == "clickhouse"]
+        # The fixture lands 2026-11-01 .. 2026-11-03: three days for each daily copy.
+        daily = [
+            k for k in defs.resolve_asset_graph().get_all_asset_keys() if k.path[0] == "clickhouse"
+        ]
+        assert fresh.record_build(defs, instance, clickhouse=True) == 3 * len(daily) > 0

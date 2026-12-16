@@ -6,6 +6,7 @@
 #   scripts/services.sh stop      stop everything started by `run`
 #   scripts/services.sh installed print the summary of what `make install` installed
 #   scripts/services.sh running   exit 0 if any service is running (used by make reset)
+#   scripts/services.sh writers-running   exit 0 if Dagster or the API is running (used by make lake-build)
 #
 # Called by the Makefile, which sets the variables below.
 
@@ -207,12 +208,13 @@ stop_all() {
 # derived data; installed tools stay). Same steps as make lake, so make lake and make run agree.
 # Dagster starts afterwards, so its sensor's first tick finds raw already loaded.
 fresh_data() {
-  local step=0
-  progress() { step=$((step + 1)); printf "[%d/4] %s\n" "$step" "$1"; }
+  local step=0 total=2
+  [[ "$CLICKHOUSE" == "1" ]] && total=4
+  progress() { step=$((step + 1)); printf "[%d/%d] %s\n" "$step" "$total" "$1"; }
   progress "Deleting the old data (landing files, lake, catalog, Dagster history)"
   "$UV" run --frozen python scripts/fresh.py wipe || return 1
-  progress "Starting ClickHouse and dropping its database"
   if [[ "$CLICKHOUSE" == "1" ]]; then
+    progress "Starting ClickHouse and dropping its database"
     start_clickhouse
     clickhouse_up || { echo "ClickHouse didn't start."; show_log "$LOGS/clickhouse.log"; return 1; }
     "$UV" run --frozen python scripts/fresh.py drop-clickhouse || return 1
@@ -220,14 +222,16 @@ fresh_data() {
   progress "Generating the history, loading raw and building every layer (a few minutes)"
   make --no-print-directory lake-build > "$LOGS/fresh.log" 2>&1 \
     || { echo "Building the data failed:"; show_log "$LOGS/fresh.log" 15; return 1; }
-}
-
-# After Dagster and the API are up: copy every day into ClickHouse.
-fresh_clickhouse() {
-  [[ "$FRESH" == "1" && "$CLICKHOUSE" == "1" ]] || return 0
-  echo "[4/4] Copying the data into ClickHouse..."
-  "$UV" run --frozen python packages/orchestration/clickhouse_sink.py load-all > "$LOGS/clickhouse-load.log" 2>&1 \
-    || { echo "The ClickHouse copy failed:"; show_log "$LOGS/clickhouse-load.log" 8; FAILED=1; }
+  # Dagster didn't run the build, so its history is empty: record what exists, or the
+  # automation would treat every asset as missing and never rebuild a changed day.
+  "$UV" run --frozen python scripts/fresh.py record-build >> "$LOGS/fresh.log" 2>&1 \
+    || { echo "Recording the build in Dagster failed:"; show_log "$LOGS/fresh.log" 15; return 1; }
+  if [[ "$CLICKHOUSE" == "1" ]]; then
+    progress "Copying the data into ClickHouse"
+    "$UV" run --frozen python packages/orchestration/clickhouse_sink.py load-all > "$LOGS/clickhouse-load.log" 2>&1 \
+      && "$UV" run --frozen python scripts/fresh.py record-build --clickhouse >> "$LOGS/clickhouse-load.log" 2>&1 \
+      || { echo "The ClickHouse copy failed:"; show_log "$LOGS/clickhouse-load.log" 8; return 1; }
+  fi
 }
 
 data_line() {
@@ -235,8 +239,7 @@ data_line() {
   if line=$("$UV" run --frozen python scripts/fresh.py summary 2>"$LOGS/data.log"); then
     ok "Data" "$line"
   else
-    fail "Data" "no data summary; is the lake built? make lake"
-    show_log "$LOGS/data.log" 4
+    skip "Data" "no generated data in data/landing; make run FRESH=1 builds it"
   fi
 }
 
@@ -256,7 +259,6 @@ cmd_run() {
   start_clickhouse
   start_dagster
   start_api
-  fresh_clickhouse
   summary
   data_line
 
@@ -334,5 +336,6 @@ case "${1:-}" in
   stop) cmd_stop ;;
   installed) cmd_installed ;;
   running) clickhouse_up || dagster_up || api_up ;;
-  *) echo "usage: $0 run|status|stop|installed|running" >&2; exit 2 ;;
+  writers-running) dagster_up || api_up ;;
+  *) echo "usage: $0 run|status|stop|installed|running|writers-running" >&2; exit 2 ;;
 esac

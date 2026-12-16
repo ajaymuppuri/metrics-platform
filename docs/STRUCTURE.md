@@ -44,7 +44,7 @@ metrics-platform/
 │
 ├── scripts/                  Helper scripts called by the Makefile
 │   ├── services.sh           Start / stop / health-check services; the ✓ / ✗ summaries
-│   ├── fresh.py              `make run` FRESH=1: wipe the derived data, drop the ClickHouse database, print the Data line
+│   ├── fresh.py              `make run` FRESH=1: wipe the derived data, drop the ClickHouse database, record the build in Dagster's history (`record-build`), print the Data line
 │   ├── lake.py               Read-only SQL on the lake (make tables / show / sql)
 │   └── update_readme_packages.py   Regenerates the README package table from uv.lock
 │
@@ -57,7 +57,7 @@ metrics-platform/
 │   ├── test_core_metrics.py  core_metrics revenue tables on the revenue fixture: event rows, NR by unit and country, rollup, reconciliation, missing FX rate, late refund and late lost chargeback
 │   ├── test_presentation_revenue.py  presentation.daily_revenue on the revenue fixture: NR per org, one row per day and org, components match core_metrics
 │   ├── test_generator.py     SaaS generator: determinism, integrity, FX, cross-border share, money consistency, late refunds and credits, chargeback lifecycle, drop equals a full generation
-│   ├── test_fresh.py         The wipe step of make run (exact paths, dagster.yaml stays); the generator's default start
+│   ├── test_fresh.py         The wipe step of make run (exact paths, dagster.yaml stays); record-build (a late day reaches core_metrics only with it); the Data line without data; the generator's default start
 │   ├── test_landing_sensor.py Landing sensor, evaluated directly
 │   ├── test_auto_refresh.py  Automation conditions, evaluated directly (daily days, whole tables)
 │   ├── test_metrics_api.py   Metrics API: every endpoint on the revenue fixture lake, golden values, sandbox

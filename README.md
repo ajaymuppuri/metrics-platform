@@ -75,7 +75,7 @@ This table is generated from `uv.lock`. A GitHub Action regenerates it and commi
 
 ## Run
 
-By default (`FRESH=1`) `make run` first replaces the data: it deletes the landing files, the lake and Dagster's run history (installed tools, `.venv` and the DuckDB extensions stay), drops the ClickHouse database, generates a new history, loads `raw`, builds every layer, and copies it into ClickHouse. That takes about 2 minutes with 500 accounts and a month and a half of history. It refuses if services are already running (`make stop` first). `make run FRESH=0` skips all of that and starts on the data in `data/`, untouched. Size the history with `ACCOUNTS=` (default 500), `DAYS=` (default: from 2026-11-01 to today) and `SEED=` (default 42), e.g. `make run ACCOUNTS=100`.
+By default (`FRESH=1`) `make run` first replaces the data: it deletes the landing files, the lake and Dagster's run history (installed tools, `.venv` and the DuckDB extensions stay), drops the ClickHouse database, generates a new history, loads `raw`, builds every layer, copies it into ClickHouse, and tells Dagster what was built (so automatic refresh works from the first drop). That takes about 2 minutes with 500 accounts and a month and a half of history. It refuses if services are already running (`make stop` first). `make run FRESH=0` skips all of that and starts on the data in `data/`, untouched. Size the history with `ACCOUNTS=` (default 500), `DAYS=` (default: from 2026-11-01 to today) and `SEED=` (default 42), e.g. `make run ACCOUNTS=100`.
 
 Then it starts ClickHouse, Dagster and the Metrics API in the background, waits until each one answers, and ends with a summary:
 

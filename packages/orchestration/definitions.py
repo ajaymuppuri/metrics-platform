@@ -255,7 +255,9 @@ def unloaded_folders() -> set[str]:
             )
         if kind == "full" and f"{table}/full" in landed:
             landed[f"{table}/full"] = {max(landed[f"{table}/full"])}
-    return {key for key, files in landed.items() if files != loaded.get(key)}
+    return {
+        key for key in loaded.keys() | landed.keys() if landed.get(key, set()) != loaded.get(key)
+    }
 
 
 def contiguous_ranges(days: list[date]) -> list[tuple[date, date]]:

@@ -247,3 +247,14 @@ def test_first_tick_without_a_lake_requests_everything(sensor_env):
     assert not (data / "catalog.sqlite").exists()
     ranges, _, _ = tick(module, instance, None)
     assert set(ranges) == EVERY_TABLE
+
+
+def test_first_tick_requests_a_day_raw_holds_whose_landing_files_are_gone(sensor_env):
+    module, instance, data = sensor_env
+    generator(data, "fixture")
+    load_raw(data)
+    # The fixture's refunds land on 2026-11-02 only; deleting them leaves raw holding that day.
+    for path in (data / "landing" / "refunds" / "event_date=2026-11-02").glob("batch-*.csv"):
+        path.unlink()
+    ranges, _, _ = tick(module, instance, None)
+    assert ranges == {"refunds": [("2026-11-02", "2026-11-02")]}
