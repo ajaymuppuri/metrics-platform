@@ -252,9 +252,10 @@ def load_raw(data_dir, table: str | None) -> None:
     )
 
 
-def test_a_late_refund_and_a_late_lost_chargeback_change_only_their_own_day(tmp_path):
+def test_a_late_refund_and_a_late_lost_chargeback_land_on_their_own_day(tmp_path):
     """Start as if neither had arrived (raw rows removed), then let each land and rebuild
-    only the day it belongs to.
+    its own day: that day's NR is correct (other days are out of scope: each dbt call
+    is limited to the target day).
 
     Without them, per day (EUR):
       11-01: 49.00 + 49.00 + 53.10 + 53.10 + 8.79 + 4,990.00 - 9.80 - 499.00 = 4,694.19

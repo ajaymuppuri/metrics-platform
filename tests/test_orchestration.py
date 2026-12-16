@@ -197,9 +197,8 @@ def test_every_copied_table_has_clickhouse_ddl(clickhouse_defs):
     manifest = json.loads(Path(clickhouse_defs.dbt_project.manifest_path).read_text())
     tables = clickhouse_sink.tables_from_manifest(manifest)
     assert tables == ["daily_revenue", "revenue_events", "spike_daily_revenue"]
-    # DDL for daily_revenue and revenue_events arrives with #34 (ROADMAP): until then only the
-    # spike table can be copied.
-    assert clickhouse_sink.ddl_path("spike_daily_revenue").exists()
+    for table in tables:
+        assert clickhouse_sink.ddl_path(table).exists(), table
 
 
 def presentation_totals(data_dir: Path) -> dict[str, str]:
