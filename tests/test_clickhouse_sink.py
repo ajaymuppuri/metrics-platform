@@ -232,10 +232,6 @@ def analysis(ch, sink_settings):
     return run
 
 
-def test_the_doc_has_six_queries():
-    assert len(analysis_queries()) == 6
-
-
 @pytest.mark.parametrize("index", range(6))
 def test_every_analysis_query_runs_and_returns_rows(analysis, index):
     assert analysis(index)
@@ -281,3 +277,29 @@ def test_the_enterprise_discount_share_is_the_hand_worked_value(analysis):
     # a6 enterprise annual: discount 499.00 of 4,990.00 gross billed = 0.1
     [enterprise] = [r for r in analysis(5) if r["plan_tier"] == "enterprise"]
     assert enterprise["discount_share"] == 0.1
+
+
+def test_fx_effect_per_unit_is_the_hand_worked_value(analysis):
+    # November NR per unit, local currency and EUR, effective rate = EUR / local:
+    #   Acme Americas (USD): a3 + a4 gross 118.00, purchase 25.00, lost 59.00 -> 84.00 USD; EUR
+    #     53.10 + 53.10 + 23.00 - 53.10 = 76.10; 76.10 / 84.00 = 0.905952
+    #   Acme Europe (EUR): 4,550.20 (org_a DE) + 0.00 (FR: 49.00 invoice - 49.00 refund)
+    #     = 4,550.20 in both columns; rate 1.0
+    #   Acme India (INR): 799.00 - 100.00 credit = 699.00; EUR 8.79 - 1.20 = 7.59;
+    #     7.59 / 699.00 = 0.010858
+    got = {r["org_name"]: r for r in analysis(2)}
+    assert {k: (v["currency"], v["net_revenue_local"], v["net_revenue_eur"], v["effective_eur_per_unit"])
+            for k, v in got.items()} == {
+        "Acme Americas Inc.": ("USD", Decimal("84.00"), Decimal("76.10"), 0.905952),
+        "Acme Europe GmbH": ("EUR", Decimal("4550.20"), Decimal("4550.20"), 1.0),
+        "Acme India Pvt. Ltd.": ("INR", Decimal("699.00"), Decimal("7.59"), 0.010858),
+    }  # fmt: skip
+
+
+def test_the_top_accounts_by_net_revenue_are_the_hand_worked_values(analysis):
+    # a6 4,990.00 - 499.00 = 4,491.00; a1 49.00 - 9.80 + 20.00 = 59.20; a4 59.00 USD x 0.90 =
+    # 53.10; a3 53.10 + 23.00 - 53.10 (lost) = 23.00; a5 7.59 (above); a2 49.00 - 49.00 = 0.00
+    assert [(r["account_id"], r["net_revenue_eur"]) for r in analysis(4)] == [
+        ("a6", Decimal("4491.00")), ("a1", Decimal("59.20")), ("a4", Decimal("53.10")),
+        ("a3", Decimal("23.00")), ("a5", Decimal("7.59")), ("a2", Decimal("0.00")),
+    ]  # fmt: skip

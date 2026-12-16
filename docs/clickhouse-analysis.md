@@ -119,4 +119,4 @@ HAVING gross_eur > 0
 ORDER BY plan_tier;
 ```
 
-`discount_share` is the part of the list price given away as discounts (0.10 means 10%). Purchases and credits have no invoice line, so a tier with only those (`none`) is left out.
+`discount_share` is the part of the list price given away as discounts (0.10 means 10%). Purchases and credits have no invoice line, so they take the account's active subscription tier on their date; `none` means the account had no active subscription then. The `HAVING` drops tiers with no invoice lines (gross billed 0), such as `none`.
