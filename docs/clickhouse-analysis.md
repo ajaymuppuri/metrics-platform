@@ -74,8 +74,9 @@ SELECT
     payment_method,
     sum(card_payments) AS card_payments_n,
     sum(chargebacks_opened) AS opened_n,
+    sum(chargebacks_won) AS won_n,
     sum(chargebacks_lost) AS lost_n,
-    opened_n - lost_n AS not_lost_n,
+    opened_n - won_n - lost_n AS open_n,
     round(opened_n / nullIf(card_payments_n, 0), 4) AS chargeback_rate,
     sum(lost_chargebacks_eur) AS lost_eur
 FROM core_metrics.daily_revenue
@@ -86,7 +87,7 @@ ORDER BY chargeback_rate DESC, country_code, payment_method;
 
 `chargeback_rate` is disputes opened per card payment, counted on the payment's date (that's the date a chargeback is filed under). Only card payments can be disputed, so other payment methods show no rate; they'd appear only if they had chargebacks.
 
-**What the tables can't tell.** The copy has chargebacks opened, lost, and their fees, but not won ones: a won chargeback has no row in `revenue_events` (it moves no money), so `not_lost_n` is "still open or won" and the two can't be told apart here. For that split, look at `base.chargebacks` in the lake (`make show T=base.chargebacks`), which keeps every status change.
+`open_n` is the disputes still undecided: opened, minus won, minus lost. A won chargeback moves no money, so it has a zero-amount `chargeback_won` row in `revenue_events` and a `chargebacks_won` count in `daily_revenue`; only lost ones reduce NR.
 
 ## 5. Top 10 accounts by net revenue, with their unit and country
 

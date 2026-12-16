@@ -20,7 +20,7 @@ models:
           - not_null
           - accepted_values:
               arguments:
-                values: [invoice_line, discount, purchase, refund, credit, chargeback_lost, chargeback_fee, card_payment, chargeback_opened]
+                values: [invoice_line, discount, purchase, refund, credit, chargeback_lost, chargeback_fee, card_payment, chargeback_opened, chargeback_won]
       - name: account_id
         data_tests:
           - not_null

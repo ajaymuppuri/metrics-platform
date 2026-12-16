@@ -1,3 +1,4 @@
 chargeback_id,payment_id,account_id,payment_date,status_date,status,currency,amount,fee
 cb_inv_a3,pay_inv_a3,a3,2026-11-01,2026-11-03,Lost,USD,59.00,0.00
 cb_inv_a1,pay_inv_a1,a1,2026-11-01,2026-11-03,opened,EUR,39.20,15.00
+cb_inv_a1,pay_inv_a1,a1,2026-11-01,2026-11-03,won,EUR,39.20,0.00

@@ -169,12 +169,13 @@ def revenue_events_values(ch, db: str) -> None:
     # NR per day, from the fixture (see tests/test_core_metrics.py):
     #   11-01: org_a DE 4,530.20 (4,550.20 - 20.00 purchase on 11-02) + org_a FR 49.00
     #          + org_b DE 53.10 + org_b US 0.00 (53.10 - 53.10 lost chargeback, filed on the
-    #          payment date) + org_c IN 8.79 (799 INR x 0.011) = 4,641.09; 17 rows
+    #          payment date) + org_c IN 8.79 (799 INR x 0.011) = 4,641.09; 18 rows (17 + a1's
+    #          chargeback_won row: amount 0, so NR is unchanged)
     #   11-02: purchases 20.00 + 23.00 (25.00 USD x 0.92) - refund 49.00 = -6.00; 5 rows
     #   11-03: credit -100 INR x 0.012 = -1.20; 1 row
-    #   total 4,633.89 over 17 + 5 + 1 = 23 rows
+    #   total 4,633.89 over 18 + 5 + 1 = 24 rows
     assert [(d.isoformat(), nr, n) for d, nr, n in rows] == [
-        ("2026-11-01", Decimal("4641.09"), 17),
+        ("2026-11-01", Decimal("4641.09"), 18),
         ("2026-11-02", Decimal("-6.00"), 5),
         ("2026-11-03", Decimal("-1.20"), 1),
     ]
@@ -249,12 +250,31 @@ def test_nr_for_org_a_in_germany_by_month_is_the_hand_worked_value(analysis):
 
 def test_the_chargeback_rate_for_the_us_is_the_hand_worked_value(analysis):
     # org_b US account a3: card payments pay_inv_a3 (11-01) and pay_pur_a3 (11-02) = 2; its
-    # dispute is opened and lost = 1 and 1; lost 59.00 USD x 0.90 = 53.10 EUR (the dispute is
-    # filed on the payment date, 11-01). Rate 1 / 2 = 0.5
+    # dispute is opened and lost = 1 and 1, none won; open = 1 - 0 - 1 = 0; lost 59.00 USD x 0.90
+    # = 53.10 EUR (the dispute is filed on the payment date, 11-01). Rate 1 / 2 = 0.5
     [us] = [r for r in analysis(3) if (r["country_code"], r["payment_method"]) == ("US", "card")]
-    assert (us["card_payments_n"], us["opened_n"], us["lost_n"], us["not_lost_n"]) == (2, 1, 1, 0)
+    assert (us["card_payments_n"], us["opened_n"], us["won_n"], us["lost_n"], us["open_n"]) == (
+        2,
+        1,
+        0,
+        1,
+        0,
+    )
     assert us["chargeback_rate"] == 0.5
     assert us["lost_eur"] == Decimal("53.10")
+    # Germany, card: a1's pay_inv_a1 (11-01) and pay_pur_a1 (11-02), a4's pay_inv_a4 (11-01) = 3
+    # card payments; a1's dispute opened (15.00 fee) and won, none lost; open = 1 - 1 - 0 = 0;
+    # rate 1 / 3 = 0.3333
+    [de] = [r for r in analysis(3) if (r["country_code"], r["payment_method"]) == ("DE", "card")]
+    assert (de["card_payments_n"], de["opened_n"], de["won_n"], de["lost_n"], de["open_n"]) == (
+        3,
+        1,
+        1,
+        0,
+        0,
+    )
+    assert de["chargeback_rate"] == 0.3333
+    assert de["lost_eur"] == Decimal("0.00")
 
 
 def test_the_enterprise_discount_share_is_the_hand_worked_value(analysis):
