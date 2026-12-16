@@ -24,8 +24,6 @@ metrics-platform/
 │       ├── core_metrics/     `core_metrics`: rollups + MetricFlow semantic models and metrics; reads base
 │       └── presentation/     `presentation`: report-ready tables; reads core_metrics
 │
-├── examples/landing/         Starting history for the landing folder (spike_events.csv)
-│
 ├── packages/                 Python code, one folder per component
 │   ├── generator/
 │   │   ├── landing.py        Synthetic source: make lake / generate / drop / undrop / landing, and `fixture`
@@ -51,7 +49,7 @@ metrics-platform/
 ├── tests/                    pytest suite (make test)
 │   ├── test_dbt_ducklake.py  dbt + DuckLake + MetricFlow: layers, values, rebuilds, concurrency
 │   ├── test_orchestration.py Dagster: asset graph mirrors the layers; one day vs a range
-│   ├── test_landing.py       Spike generator and raw loader; the revenue fixture command
+│   ├── test_landing.py       Raw loader and the revenue fixture command
 │   ├── test_raw_loading.py   Raw loading of every table on the revenue fixture: rows per day, whole tables, a second batch
 │   ├── test_base_models.py   base models on the revenue fixture: rows after dedupe, normalised values, types, chargeback keys
 │   ├── test_core_metrics.py  core_metrics revenue tables on the revenue fixture: event rows, NR by unit and country, rollup, reconciliation, missing FX rate, late refund and late lost chargeback
@@ -62,7 +60,7 @@ metrics-platform/
 │   ├── test_auto_refresh.py  Automation conditions, evaluated directly (daily days, whole tables)
 │   ├── test_metrics_api.py   Metrics API: every endpoint on the revenue fixture lake, golden values, sandbox
 │   ├── test_mcp_server.py    MCP tools through the MCP SDK client, in-process and over stdio
-│   ├── test_clickhouse_spike.py  ClickHouse mechanics for the sink: Arrow insert, REPLACE PARTITION, empty days
+│   ├── test_clickhouse_replace_partition.py   The ClickHouse mechanics the sink relies on: Arrow insert, REPLACE PARTITION, DROP PARTITION on an empty day
 │   ├── test_clickhouse_sink.py   The sink against ClickHouse: copy, one day only, empty days, check, the Dagster asset, the revenue tables and every query in docs/clickhouse-analysis.md
 │   ├── fixtures/revenue/     Hand-written landing fixture for the revenue tables (3 days, 2 batches); `landing.py fixture` copies it; README has the layout
 │   └── conftest.py           Shared fixtures: ClickHouse client and a throwaway database per test; the read-only starting-history lake; one `dbt parse` before the workers start

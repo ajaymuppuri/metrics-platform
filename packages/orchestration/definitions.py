@@ -1,6 +1,6 @@
 """Dagster code location for the metrics platform.
 
-- Asset keys follow the lake's naming: [layer, table], e.g. base/spike_events.
+- Asset keys follow the lake's naming: [layer, table], e.g. base/invoice_lines.
   Assets are grouped by layer.
 - raw/<table> for every table in raw_loader.RAW_TABLES is loaded from the landing folder
   (data/landing/<table>/): daily tables are partitioned by day and replace the selected days

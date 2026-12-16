@@ -16,7 +16,7 @@ from typing import Any
 import anyio
 import pytest
 from mcp import Client, StdioServerParameters
-from test_dbt_ducklake import EXPECTED_DAILY_TOTALS, dbt_target
+from test_dbt_ducklake import EXPECTED_DAILY_NR, dbt_target
 
 ROOT = Path(__file__).resolve().parent.parent
 SERVER = ROOT / "packages" / "mcp_server" / "server.py"
@@ -31,7 +31,7 @@ TOOLS = {"list_metrics", "describe_metric", "compile_metric_query", "run_metric_
 
 @pytest.fixture(scope="module")
 def lake(starting_history: Path) -> Path:
-    """The shared starting-history lake (conftest.py). Read-only: no test here writes to it."""
+    """The shared revenue lake (conftest.py). Read-only: no test here writes to it."""
     return starting_history
 
 
@@ -65,9 +65,9 @@ def test_server_offers_the_four_read_only_tools(server):
 
 
 def test_list_metrics_resolves_a_synonym(server):
-    result = call(server, "list_metrics", search="SR")
+    result = call(server, "list_metrics", search="NR revenue")  # a synonym, not a name
     assert not result.is_error
-    assert [m["name"] for m in result.structured_content["metrics"]] == ["spike_revenue"]
+    assert result.structured_content["metrics"][0]["name"] == "net_revenue"
 
 
 def test_list_metrics_says_when_no_metric_matches(server):
@@ -86,23 +86,22 @@ def test_list_metrics_says_when_no_metric_matches(server):
         "net_revenue",
         "purchases_revenue",
         "refunds",
-        "spike_revenue",
     ]
 
 
 def test_describe_metric_includes_lineage(server):
-    content = call(server, "describe_metric", name="spike_revenue").structured_content
-    assert [t["table"] for t in content["lineage"]] == [
-        "core_metrics.spike_daily_revenue",
-        "base.spike_events",
-        "raw.spike_events",
-    ]
+    content = call(server, "describe_metric", name="net_revenue").structured_content
+    lineage = {t["table"]: t["reads"] for t in content["lineage"]}
+    assert lineage["core_metrics.daily_revenue"] == ["core_metrics.revenue_events"]
+    assert "base.invoice_lines" in lineage["core_metrics.revenue_events"]
+    assert lineage["base.invoice_lines"] == ["raw.invoice_lines"]
+    assert lineage["raw.invoice_lines"] == []
 
 
 def test_describe_metric_includes_the_sql_by_day(server):
-    sql = call(server, "describe_metric", name="spike_revenue").structured_content["sql"]
-    assert "SUM(revenue_eur)" in sql
-    assert '"lake"."core_metrics"."spike_daily_revenue"' in sql
+    sql = call(server, "describe_metric", name="net_revenue").structured_content["sql"]
+    assert "SUM(gross_billed_eur)" in sql
+    assert '"lake"."core_metrics"."daily_revenue"' in sql
 
 
 def test_unknown_metric_is_a_structured_tool_error(server):
@@ -120,33 +119,32 @@ def test_unknown_metric_is_a_structured_tool_error(server):
         "net_revenue",
         "purchases_revenue",
         "refunds",
-        "spike_revenue",
     ]
 
 
 def test_compile_returns_sql_without_running(server):
     content = call(
-        server, "compile_metric_query", metrics=["spike_revenue"], group_by=["metric_time__day"]
+        server, "compile_metric_query", metrics=["net_revenue"], group_by=["metric_time__day"]
     ).structured_content
-    assert '"lake"."core_metrics"."spike_daily_revenue"' in content["sql"]
+    assert '"lake"."core_metrics"."daily_revenue"' in content["sql"]
 
 
 def test_run_returns_the_golden_daily_totals_and_the_sql(server):
     content = call(
         server,
         "run_metric_query",
-        metrics=["spike_revenue"],
+        metrics=["net_revenue"],
         group_by=["metric_time__day"],
         order_by=["metric_time__day"],
     ).structured_content
     assert {
         day[:10]: Decimal(str(value)).quantize(Decimal("0.01")) for day, value in content["rows"]
-    } == EXPECTED_DAILY_TOTALS
+    } == EXPECTED_DAILY_NR
     assert content["sql"].lstrip().startswith(("--", "SELECT"))
 
 
 def test_bad_date_is_a_structured_tool_error(server):
-    error = error_of(call(server, "run_metric_query", metrics=["spike_revenue"], start="11/02"))
+    error = error_of(call(server, "run_metric_query", metrics=["net_revenue"], start="11/02"))
     assert error["code"] == "invalid_date"
 
 
@@ -165,12 +163,14 @@ def test_server_runs_over_stdio_like_claude_starts_it(lake: Path):
         async with Client(params) as client:
             return await client.call_tool(
                 "run_metric_query",
-                {"metrics": ["spike_revenue"], "start": "2026-11-01", "end": "2026-11-01"},
+                {"metrics": ["net_revenue"], "start": "2026-11-01", "end": "2026-11-01"},
             )
 
     result = anyio.run(go)
     assert not result.is_error
-    assert result.structured_content["rows"] == [[108.0]]  # 10 + 49 + 49 on 2026-11-01
+    assert result.structured_content["rows"] == [
+        [4641.09]
+    ]  # NR on 2026-11-01, see test_dbt_ducklake
 
 
 def test_list_metrics_resolves_nr_to_net_revenue(server):

@@ -126,7 +126,7 @@ class MetricQuery:
 
     `group_by`, `where` and `order_by` use MetricFlow names: `metric_time__day`,
     `<entity>__<dimension>`, a leading `-` in `order_by` for descending. `where`
-    entries are MetricFlow filters, e.g. `{{ Dimension('spike_revenue_row__plan_tier') }} = 'pro'`.
+    entries are MetricFlow filters, e.g. `{{ Dimension('revenue__plan_tier') }} = 'pro'`.
     `start` and `end` are inclusive days on `metric_time`.
     """
 
@@ -576,12 +576,15 @@ def _table_name(node: dict[str, Any]) -> str:
 
 def _require_single_select(con: duckdb.DuckDBPyConnection, sql: str) -> None:
     """MetricFlow output is one SELECT; refuse anything else (e.g. a filter that smuggles in `;`)."""
-    statements = con.extract_statements(sql)
+    message = (
+        "The generated SQL isn't a single SELECT, so it wasn't run. Check the `where` filters."
+    )
+    try:
+        statements = con.extract_statements(sql)
+    except duckdb.ParserException:  # e.g. a `;` inside a subquery of a derived metric
+        raise MetricsError("not_a_select", message) from None
     if len(statements) != 1 or statements[0].type != duckdb.StatementType.SELECT:
-        raise MetricsError(
-            "not_a_select",
-            "The generated SQL isn't a single SELECT, so it wasn't run. Check the `where` filters.",
-        )
+        raise MetricsError("not_a_select", message)
 
 
 def _execute_with_timeout(

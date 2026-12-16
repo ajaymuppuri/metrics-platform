@@ -1,15 +1,15 @@
-"""Spike: prove dbt, DuckLake (SQLite catalog) and MetricFlow work together.
+"""dbt, DuckLake (SQLite catalog) and MetricFlow working together, on the revenue fixture.
 
-Builds the spike project into a temporary lake and checks the four claims from
-docs/ROADMAP.md, PR 1:
+Builds the revenue fixture (tests/fixtures/revenue/) into a temporary lake and checks four claims:
 
-1. `dbt build` writes a DuckLake table partitioned by event_date.
+1. `dbt build` writes DuckLake tables partitioned by event_date.
 2. Rebuilding one day leaves the other days untouched.
 3. dbt and MetricFlow return the expected numbers.
 4. Another process can read the lake while dbt writes to it.
 
-The spike flows through all four layers: raw.spike_events -> base.spike_events ->
-core_metrics.spike_daily_revenue -> presentation.spike_daily_revenue.
+Also here: the helpers the other test files share (landing the fixture, running dbt and mf).
+The fixture flows through all four layers: raw -> base -> core_metrics.revenue_events and
+daily_revenue -> presentation.daily_revenue.
 """
 
 from __future__ import annotations
@@ -28,44 +28,35 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 DBT_PROJECT = ROOT / "dbt"
 BIN = Path(sys.executable).parent
-DATES = ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05"]
+DATES = ["2026-11-01", "2026-11-02", "2026-11-03"]  # the days the fixture has money on
 
-# Expected results, worked out by hand from examples/landing/spike_events.csv.
-# They are fixed on purpose: if the seed changes, these must be updated too.
-EXPECTED_BY_DAY_AND_TIER = {
-    ("2026-11-01", "starter"): Decimal("10.00"),
-    ("2026-11-01", "pro"): Decimal("98.00"),  # 49 + 49
-    ("2026-11-02", "starter"): Decimal("10.00"),
-    ("2026-11-02", "pro"): Decimal("-49.00"),
-    ("2026-11-02", "enterprise"): Decimal("499.00"),
-    ("2026-11-03", "starter"): Decimal("20.00"),  # 10 + 10
-    ("2026-11-03", "pro"): Decimal("49.00"),
-    ("2026-11-03", "enterprise"): Decimal("499.00"),
-    ("2026-11-04", "starter"): Decimal("-10.00"),
-    ("2026-11-04", "pro"): Decimal("49.00"),
-    ("2026-11-05", "starter"): Decimal("10.00"),
-    ("2026-11-05", "pro"): Decimal("49.00"),
-    ("2026-11-05", "enterprise"): Decimal("499.00"),
+# Net revenue per day, worked out by hand from the fixture (tests/fixtures/revenue/README.md),
+# in EUR at each event's own day's rate. They are fixed on purpose: if the fixture changes,
+# these must be updated too.
+EXPECTED_DAILY_NR = {
+    # 11-01: invoice lines 49.00 + 49.00 + 59.00 x 0.90 + 59.00 x 0.90 + 799 x 0.011 + 4,990.00
+    #   = 49 + 49 + 53.10 + 53.10 + 8.79 + 4,990 = 5,202.99; discounts 9.80 + 499.00 = 508.80;
+    #   a3's lost chargeback 59.00 x 0.90 = 53.10 (filed under its payment date, 11-01)
+    #   5,202.99 - 508.80 - 53.10 = 4,641.09
+    "2026-11-01": Decimal("4641.09"),
+    # 11-02: purchases 20.00 + 25.00 x 0.92 = 43.00, minus a2's refund 49.00
+    "2026-11-02": Decimal("-6.00"),
+    # 11-03: a5's credit 100 INR x 0.012 = 1.20
+    "2026-11-03": Decimal("-1.20"),
 }
-EXPECTED_DAILY_TOTALS = {
-    "2026-11-01": Decimal("108.00"),  # 10 + 49 + 49
-    "2026-11-02": Decimal("460.00"),  # 10 + 499 - 49
-    "2026-11-03": Decimal("568.00"),  # 10 + 10 + 49 + 499
-    "2026-11-04": Decimal("39.00"),  # 49 - 10
-    "2026-11-05": Decimal("558.00"),  # 499 + 49 + 10
-}
+# The sum of the three days is 4,641.09 - 6.00 - 1.20 = 4,633.89, the total in test_core_metrics.py.
+NR_FROM_ROLLUP = (
+    "gross_billed_eur + purchases_eur - discounts_eur - credits_eur - refunds_eur"
+    " - lost_chargebacks_eur"
+)
 
 
 def write_landing_and_load_raw(data_dir: Path) -> None:
-    """`make lake` without dbt: starting history into landing, then every day into raw.
-
-    Also lands the revenue fixture (tests/fixtures/revenue/), so every raw table that `base`
-    reads exists. The fixture needs an empty landing folder, so it goes first.
-    """
+    """`make lake` without dbt: the revenue fixture (tests/fixtures/revenue/) into landing, then
+    every day into raw."""
     env = {**os.environ, "METRICS_DATA_DIR": str(data_dir)}
     for script, args in [
         ("packages/generator/landing.py", ["fixture"]),
-        ("packages/generator/landing.py", ["init"]),
         ("packages/orchestration/raw_loader.py", ["load-all"]),
     ]:
         subprocess.run(
@@ -73,8 +64,8 @@ def write_landing_and_load_raw(data_dir: Path) -> None:
         )
 
 
-# The starting history, the revenue fixture and the spike data all sit in these days: building
-# only them (not the 180 days from lake_start_date) halves the build time.
+# The revenue fixture sits in these days: building only them (not the 180 days from
+# lake_start_date) keeps the build short.
 HISTORY_WINDOW = ("--event-time-start", "2026-11-01", "--event-time-end", "2026-11-06")
 
 
@@ -124,29 +115,31 @@ def connect(data_dir: Path, read_only: bool = True) -> duckdb.DuckDBPyConnection
     return con
 
 
-def lake_revenue(data_dir: Path) -> dict[tuple[str, str], Decimal]:
+def lake_net_revenue(data_dir: Path) -> dict[str, Decimal]:
     with connect(data_dir) as con:
         rows = con.sql(
-            "SELECT event_date::varchar, plan_tier, revenue_eur FROM lake.core_metrics.spike_daily_revenue"
+            f"SELECT event_date::varchar, sum({NR_FROM_ROLLUP}) "
+            "FROM lake.core_metrics.daily_revenue GROUP BY 1"
         ).fetchall()
-    return {(d, t): v for d, t, v in rows}
+    return dict(rows)
 
 
 @pytest.fixture(scope="module")
 def lake(tmp_path_factory) -> Path:
-    """The starting history (examples/landing) landed, loaded into raw, and built."""
+    """The revenue fixture landed, loaded into raw, and built."""
     data_dir = tmp_path_factory.mktemp("data")
     write_landing_and_load_raw(data_dir)
     run("dbt", "build", "--full-refresh", *HISTORY_WINDOW, data_dir=data_dir)
     return data_dir
 
 
-def test_build_writes_table_partitioned_by_event_date(lake: Path):
-    table_dir = lake / "lake" / "core_metrics" / "spike_daily_revenue"
-    partitions = sorted(p.name for p in table_dir.iterdir() if p.is_dir())
-    assert partitions == [f"event_date={d}" for d in DATES]
-    for partition in partitions:
-        assert list((table_dir / partition).glob("*.parquet")), f"no Parquet files in {partition}"
+def test_build_writes_tables_partitioned_by_event_date(lake: Path):
+    for table in ["daily_revenue", "revenue_events"]:
+        table_dir = lake / "lake" / "core_metrics" / table
+        partitions = sorted(p.name for p in table_dir.iterdir() if p.is_dir())
+        assert partitions == [f"event_date={d}" for d in DATES], table
+        for partition in partitions:
+            assert list((table_dir / partition).glob("*.parquet")), f"no Parquet in {partition}"
 
 
 def test_each_layer_builds_its_table(lake: Path):
@@ -162,73 +155,17 @@ def test_each_layer_builds_its_table(lake: Path):
         "invoice_lines", "purchases", "payments", "refunds", "credits", "chargebacks",
     }  # fmt: skip
     assert tables == {
-        "raw.spike_events",
-        "base.spike_events",
-        "core_metrics.spike_daily_revenue",
         "core_metrics.revenue_events",
         "core_metrics.daily_revenue",
         "core_metrics.metricflow_time_spine",
-        "presentation.spike_daily_revenue",
         "presentation.daily_revenue",
         *(f"raw.{t}" for t in revenue_tables),
         *(f"base.{t}" for t in revenue_tables),
     }
 
 
-def test_base_cleans_raw(lake: Path):
-    with connect(lake) as con:
-        raw_count, raw_tiers = con.sql(
-            "SELECT count(*), list(DISTINCT plan_tier ORDER BY plan_tier) FROM lake.raw.spike_events"
-        ).fetchone()
-        base_count, base_tiers, distinct_ids = con.sql(
-            "SELECT count(*), list(DISTINCT plan_tier ORDER BY plan_tier), count(DISTINCT event_id) "
-            "FROM lake.base.spike_events"
-        ).fetchone()
-        amount_type = con.sql(
-            "SELECT data_type FROM duckdb_columns() WHERE database_name = 'lake' "
-            "AND schema_name = 'base' AND table_name = 'spike_events' AND column_name = 'amount_eur'"
-        ).fetchone()[0]
-
-    # raw keeps what arrived: event 3 twice, plan names as written.
-    assert raw_count == 16
-    assert raw_tiers == [
-        " Starter",
-        "ENTERPRISE",
-        "Enterprise",
-        "Pro",
-        "enterprise",
-        "pro",
-        "pro ",
-        "starter",
-    ]
-    # base: the duplicate is gone, names are normalised, amounts are numbers.
-    assert base_count == distinct_ids == 15
-    assert base_tiers == ["enterprise", "pro", "starter"]
-    assert amount_type == "DECIMAL(18,2)"
-
-
 def test_dbt_model_has_expected_values(lake: Path):
-    assert lake_revenue(lake) == EXPECTED_BY_DAY_AND_TIER
-
-
-def test_presentation_has_one_row_per_day_with_a_column_per_tier(lake: Path):
-    with connect(lake) as con:
-        rows = con.sql(
-            "SELECT event_date::varchar, starter_eur, pro_eur, enterprise_eur, total_eur "
-            "FROM lake.presentation.spike_daily_revenue ORDER BY 1"
-        ).fetchall()
-    zero = Decimal("0.00")
-    expected = [
-        (
-            day,
-            EXPECTED_BY_DAY_AND_TIER.get((day, "starter"), zero),
-            EXPECTED_BY_DAY_AND_TIER.get((day, "pro"), zero),
-            EXPECTED_BY_DAY_AND_TIER.get((day, "enterprise"), zero),
-            EXPECTED_DAILY_TOTALS[day],
-        )
-        for day in DATES
-    ]
-    assert rows == expected
+    assert lake_net_revenue(lake) == EXPECTED_DAILY_NR
 
 
 def test_metricflow_returns_expected_daily_totals(lake: Path, tmp_path: Path):
@@ -237,7 +174,7 @@ def test_metricflow_returns_expected_daily_totals(lake: Path, tmp_path: Path):
         "mf",
         "query",
         "--metrics",
-        "spike_revenue",
+        "net_revenue",
         "--group-by",
         "metric_time__day",
         "--csv",
@@ -246,46 +183,47 @@ def test_metricflow_returns_expected_daily_totals(lake: Path, tmp_path: Path):
     )
     with out.open() as f:
         from_mf = {
-            row["metric_time__day"][:10]: Decimal(row["spike_revenue"]) for row in csv.DictReader(f)
+            row["metric_time__day"][:10]: Decimal(row["net_revenue"]) for row in csv.DictReader(f)
         }
-    assert from_mf == EXPECTED_DAILY_TOTALS
+    assert from_mf == EXPECTED_DAILY_NR
 
 
 def test_rebuilding_one_day_leaves_other_days_untouched(lake: Path):
-    # Corrupt two days directly in the lake.
+    # Corrupt two days directly in the lake: a gross billed amount that is nowhere in the fixture.
     with connect(lake, read_only=False) as con:
         con.sql(
-            "UPDATE lake.core_metrics.spike_daily_revenue SET revenue_eur = -1 "
+            "UPDATE lake.core_metrics.daily_revenue SET gross_billed_eur = 1000 "
             "WHERE event_date IN ('2026-11-02', '2026-11-03')"
         )
+    corrupted = lake_net_revenue(lake)
+    # 11-02 has 3 rollup rows (org_a FR refund, org_a DE and org_b US purchases), 11-03 one
+    # (org_c IN credit); every row now carries 1,000 of gross billed on top of its true net.
+    assert corrupted["2026-11-02"] == Decimal("-6.00") + 3 * 1000
+    assert corrupted["2026-11-03"] == Decimal("-1.20") + 1000
 
     # Rebuild only 2026-11-03.
     run(
         "dbt",
         "run",
         "--select",
-        "core_metrics_spike_daily_revenue",
+        "core_metrics_daily_revenue",
         "--event-time-start",
         "2026-11-03",
         "--event-time-end",
         "2026-11-04",
         data_dir=lake,
     )
-    after = lake_revenue(lake)
+    after = lake_net_revenue(lake)
 
-    for (day, tier), value in EXPECTED_BY_DAY_AND_TIER.items():
-        if day == "2026-11-03":
-            assert after[(day, tier)] == value, "the rebuilt day should be restored"
-        elif day == "2026-11-02":
-            assert after[(day, tier)] == Decimal("-1.00"), (
-                "the other corrupted day must not be touched"
-            )
-        else:
-            assert after[(day, tier)] == value, "untouched days must keep their values"
+    assert after["2026-11-03"] == EXPECTED_DAILY_NR["2026-11-03"], "the rebuilt day is restored"
+    assert after["2026-11-02"] == corrupted["2026-11-02"], "the other corrupted day isn't touched"
+    assert after["2026-11-01"] == EXPECTED_DAILY_NR["2026-11-01"], (
+        "untouched days keep their values"
+    )
 
     # Put the lake back for any later tests.
     run("dbt", "build", "--full-refresh", *HISTORY_WINDOW, data_dir=lake)
-    assert lake_revenue(lake) == EXPECTED_BY_DAY_AND_TIER
+    assert lake_net_revenue(lake) == EXPECTED_DAILY_NR
 
 
 def test_another_process_can_read_while_dbt_writes(lake: Path, tmp_path: Path):
@@ -302,7 +240,7 @@ def test_another_process_can_read_while_dbt_writes(lake: Path, tmp_path: Path):
                     con = duckdb.connect()
                     con.sql("ATTACH 'ducklake:sqlite:{lake}/catalog.sqlite' AS lake "
                             "(DATA_PATH '{lake}/lake/', READ_ONLY)")
-                    con.sql("SELECT sum(revenue_eur) FROM lake.core_metrics.spike_daily_revenue").fetchall()
+                    con.sql("SELECT sum(gross_billed_eur) FROM lake.core_metrics.daily_revenue").fetchall()
                     con.close()
                     ok += 1
                 except Exception as e:
@@ -342,24 +280,25 @@ def test_lake_commands_query_every_layer_read_only(lake: Path):
         [*script, "tables"], env=env, capture_output=True, text=True, check=True
     )
     for table in [
-        "raw.spike_events",
-        "base.spike_events",
-        "core_metrics.spike_daily_revenue",
-        "presentation.spike_daily_revenue",
+        "raw.invoice_lines",
+        "base.invoice_lines",
+        "core_metrics.revenue_events",
+        "core_metrics.daily_revenue",
+        "presentation.daily_revenue",
     ]:
         assert table in listing.stdout
 
     query = subprocess.run(
-        [*script, "sql", "select sum(total_eur) as total from presentation.spike_daily_revenue"],
+        [*script, "sql", f"select sum({NR_FROM_ROLLUP}) as total from core_metrics.daily_revenue"],
         env=env,
         capture_output=True,
         text=True,
         check=True,
     )
-    assert "1733.00" in query.stdout  # 108 + 460 + 568 + 39 + 558
+    assert "4633.89" in query.stdout  # 4,641.09 - 6.00 - 1.20
 
     write = subprocess.run(
-        [*script, "sql", "delete from raw.spike_events"],
+        [*script, "sql", "delete from raw.invoice_lines"],
         env=env,
         capture_output=True,
         text=True,

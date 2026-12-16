@@ -1,9 +1,9 @@
-"""Spike: the ClickHouse mechanics the core_metrics sink will rely on (issue #21).
+"""The ClickHouse mechanics the core_metrics sink relies on (issues #21, #22).
 
 The sink (issue #22) copies one day at a time: DuckDB reads that day from the lake as
 Arrow, it is inserted into a staging table, and `REPLACE PARTITION` swaps the day into
-the real table. These tests prove each step on a throwaway table with the structure
-`core_metrics.spike_daily_revenue` will have, before any real code depends on it.
+the real table. These tests prove each step on a throwaway table shaped like a slimmed-down
+`core_metrics.daily_revenue` (partitioned by day, ordered by the dimensions).
 
 Needs a ClickHouse server (see conftest.py): skipped locally without one, required in CI.
 """

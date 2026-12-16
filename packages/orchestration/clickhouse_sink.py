@@ -16,7 +16,7 @@ swapped into a native MergeTree table:
 
 A day with no rows in the lake is dropped instead: REPLACE PARTITION refuses an empty
 source (ClickHouse error 36), and DROP PARTITION is safe even when the day has no data
-(tests/test_clickhouse_spike.py).
+(tests/test_clickhouse_replace_partition.py).
 
 Settings (defaults match the local server `make run` starts):
     CLICKHOUSE_HOST localhost, CLICKHOUSE_PORT 8123, CLICKHOUSE_USER default,
@@ -119,7 +119,7 @@ def ensure_tables(ch, table: str) -> None:
     if not path.exists():
         raise FileNotFoundError(
             f"No ClickHouse DDL for {LAYER}.{table}: add {path.relative_to(ROOT)} "
-            "(copy spike_daily_revenue.sql and match the dbt model's columns)."
+            "(copy daily_revenue.sql and match the dbt model's columns)."
         )
     sql = path.read_text().replace("{database}", database())
     lines = [line for line in sql.splitlines() if not line.strip().startswith("--")]
@@ -253,7 +253,7 @@ def main() -> None:
     )
     sub = parser.add_subparsers(dest="command", required=True)
     p_load = sub.add_parser("load-all", help="copy every day of every core_metrics table")
-    p_load.add_argument("--table", help="only this table, e.g. spike_daily_revenue")
+    p_load.add_argument("--table", help="only this table, e.g. daily_revenue")
     sub.add_parser("tables", help="list the tables that are copied")
     args = parser.parse_args()
 

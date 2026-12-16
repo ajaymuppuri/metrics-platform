@@ -175,20 +175,20 @@ dbt: ## Run dbt against the lake, e.g. make dbt ARGS="build" (default: build)
 	@mkdir -p $(DATA)
 	cd $(DBT_PROJECT) && $(UV) run --frozen dbt $(or $(ARGS),build)
 
-mf: ## Run MetricFlow, e.g. make mf ARGS="query --metrics spike_revenue --group-by metric_time__day"
+mf: ## Run MetricFlow, e.g. make mf ARGS="query --metrics net_revenue --group-by metric_time__day"
 	cd $(DBT_PROJECT) && $(UV) run --frozen mf $(or $(ARGS),list metrics)
 
-# Query the lake with plain SQL (read-only). Tables are layer.table, e.g. base.spike_events.
+# Query the lake with plain SQL (read-only). Tables are layer.table, e.g. base.invoice_lines.
 # LIMIT caps the rows printed (default: 20 for show, 100 for sql).
 LIMIT ?=
 
 tables: ## List every table in each layer, with row counts
 	@$(UV) run --frozen python scripts/lake.py tables
 
-show: ## Preview a table, e.g. make show T=base.spike_events [LIMIT=50]
+show: ## Preview a table, e.g. make show T=base.invoice_lines [LIMIT=50]
 	@$(UV) run --frozen python scripts/lake.py show "$(T)" $(if $(LIMIT),--limit $(LIMIT))
 
-sql: ## Run SQL against the lake, e.g. make sql Q="select * from core_metrics.spike_daily_revenue"
+sql: ## Run SQL against the lake, e.g. make sql Q="select * from core_metrics.daily_revenue"
 	@$(UV) run --frozen python scripts/lake.py sql "$(Q)" $(if $(LIMIT),--limit $(LIMIT))
 
 # Refuse to delete files that a running Dagster or ClickHouse may be using.
@@ -215,8 +215,6 @@ lake-build:
 	fi
 	@mkdir -p $(DATA)
 	@if [ -z "$$(ls -A $(DATA)/landing 2>/dev/null)" ]; then $(MAKE) --no-print-directory generate; fi
-	@# The spike model still builds until #36 retires it, so its starting history lands too.
-	@$(UV) run --frozen python $(GENERATOR) init
 	@$(UV) run --frozen python packages/orchestration/raw_loader.py load-all
 	cd $(DBT_PROJECT) && $(UV) run --frozen dbt build --full-refresh
 
@@ -225,8 +223,8 @@ generate: ## Write a synthetic history into data/landing, from lake_start_date t
 	@mkdir -p $(DATA)
 	@$(UV) run --frozen python $(GENERATOR) generate $(if $(ACCOUNTS),--accounts $(ACCOUNTS)) $(if $(DAYS),--days $(DAYS)) $(if $(AS_OF),--as-of $(AS_OF)) $(if $(SEED),--seed $(SEED))
 
-drop: ## Drop the next batch into data/landing (DAYS=n; DATE= and LATE= only for the spike's spike_events)
-	@$(UV) run --frozen python $(GENERATOR) drop $(if $(DATE),--date $(DATE)) $(if $(DAYS),--days $(DAYS)) $(if $(LATE),--late $(LATE))
+drop: ## Drop the next batch into data/landing (DAYS=n)
+	@$(UV) run --frozen python $(GENERATOR) drop $(if $(DAYS),--days $(DAYS))
 
 undrop: ## Delete the last batch from data/landing
 	@$(UV) run --frozen python $(GENERATOR) undrop

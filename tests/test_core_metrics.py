@@ -374,12 +374,6 @@ def test_a_card_payment_refunded_and_lost_in_a_chargeback_is_subtracted_twice(tm
         path = landing / table / f"event_date={day}" / "batch-0001.csv"
         path.parent.mkdir(parents=True)
         path.write_text(f"{header}\n{content}\n")
-    subprocess.run(  # the starting history's other raw tables (spike events), as in every lake
-        [sys.executable, str(ROOT / "packages/generator/landing.py"), "init"],
-        env={**os.environ, "METRICS_DATA_DIR": str(tmp_path)},
-        check=True,
-        capture_output=True,
-    )
     load_raw(tmp_path, None)
     run("dbt", "build", "--event-time-start", "2026-11-01", "--event-time-end", "2026-11-03",
         data_dir=tmp_path)  # fmt: skip

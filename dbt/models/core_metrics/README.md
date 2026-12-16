@@ -5,11 +5,11 @@ The metrics layer: daily rollups that metric definitions sit on. Reads `base` on
 What happens between `base` and `core_metrics`:
 - **Business logic**: joins between base tables and rules such as net revenue = gross + purchases − discounts − credits − refunds − lost chargebacks are defined here, once.
 - **Aggregation**: one row per day and per dimension the metrics can be sliced by.
-- **Metric definitions**: MetricFlow semantic models and metrics live next to these tables (`_daily_revenue.yml`, `_spike.yml`).
+- **Metric definitions**: MetricFlow semantic models and metrics live next to these tables (`_daily_revenue.yml`).
 
 This layer is the source of truth for numbers: the Metrics API, Claude and ClickHouse read it.
 
-Today: `core_metrics.revenue_events` and `core_metrics.daily_revenue` (ADR-0008), `core_metrics.spike_daily_revenue` (metric `spike_revenue`, until #36) and `core_metrics.metricflow_time_spine`.
+Today: `core_metrics.revenue_events` and `core_metrics.daily_revenue` (ADR-0008), and `core_metrics.metricflow_time_spine`.
 
 ## Revenue tables
 
@@ -91,11 +91,10 @@ The model's YAML repeats `config: event_time: event_date` so that models reading
 
 | Test | On | What it checks |
 |---|---|---|
-| `not_null` | `spike_daily_revenue.event_date` | Every row belongs to a day. |
+| `not_null` | `revenue_events.event_date`, `daily_revenue.event_date` | Every row belongs to a day. |
 | `unique`, `not_null` | `revenue_events.event_id` | One row per event. |
 | `not_null` | every dimension of `revenue_events` and `daily_revenue`, `eur_per_unit`, `amount_eur` | A join that found nothing (an account, org, country, plan or **FX rate**) fails the build instead of producing NULL. Hard errors here, unlike the `warn` relationships in `base`. |
 | `accepted_values` | `revenue_events.event_type`, `plan_tier` (also `none`), `billing_interval` (also `none`), `currency` | Only the known values reach the metrics layer. |
-| `accepted_values` | `spike_daily_revenue.plan_tier` | Only `starter`, `pro`, `enterprise` reach the metrics layer. |
 
 `accepted_values` takes its list under `arguments: values:` (the dbt 1.11+ form for generic test arguments). Tests run with `make dbt` (`build` runs models and their tests) and fail the build on bad data.
 
@@ -125,19 +124,19 @@ One semantic model on `core_metrics_daily_revenue`, primary entity `revenue` (di
 
 Golden values on the revenue fixture (`tests/test_core_metrics.py`): NR for `org_a` in `DE` over 2026-11-01..03 is 4,550.20; all units and countries together 4,633.89; `chargeback_rate` 2/6.
 
-### Spike semantic model and metric (`_spike.yml`)
+### How a semantic model is written (`_daily_revenue.yml`)
 
 MetricFlow's definitions sit next to the tables they describe.
 
 | Key | Value | What it does |
 |---|---|---|
-| `semantic_models[].model` | `ref('core_metrics_spike_daily_revenue')` | The table this semantic model reads. |
-| `primary_entity` | `spike_revenue_row` | Names the thing each row describes. Needed because the model declares no join keys (`entities`); dimensions are then addressed as `spike_revenue_row__plan_tier`. |
+| `semantic_models[].model` | `ref('core_metrics_daily_revenue')` | The table this semantic model reads. |
+| `primary_entity` | `revenue` | Names the thing each row describes. Needed because the model declares no join keys (`entities`); dimensions are then addressed as `revenue__plan_tier`. |
 | `defaults.agg_time_dimension` | `event_date` | The time column measures are aggregated over. It becomes `metric_time` in queries (`--group-by metric_time__day`). |
 | `dimensions` (`type: time`) | `event_date`, `time_granularity: day` | A time dimension at day grain. |
-| `dimensions` (`type: categorical`) | `plan_tier` | A dimension metrics can be grouped or filtered by. |
-| `measures` | `revenue_eur`, `agg: sum` | The aggregation MetricFlow applies. With no `expr`, it reads the column of the same name. |
+| `dimensions` (`type: categorical`) | `plan_tier`, `country_code`, … | A dimension metrics can be grouped or filtered by. |
+| `measures` | `gross_billed_eur`, …, `agg: sum` | The aggregation MetricFlow applies. With no `expr`, it reads the column of the same name. |
 | `metrics[].type` | `simple` | A metric that is exactly one measure. |
-| `metrics[].type_params.measure` | `revenue_eur` | The measure behind `spike_revenue`. |
+| `metrics[].type_params.measure` | `gross_billed_eur` | The measure behind `gross_billed_revenue`. |
 | `metrics[].label`, `description` | text | Shown to people and to the Metrics API / Claude. |
 | `metrics[].config.meta` | `owner`, `certified`, `synonyms`, `currency`, `revenue_timing` | Governance fields (DESIGN.md §6). The Metrics API publishes them; `synonyms` let `/metrics?search=` (and Claude) find a metric by the names people use. |

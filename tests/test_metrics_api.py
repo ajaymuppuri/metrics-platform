@@ -1,7 +1,8 @@
-"""Metrics API: contract tests for every endpoint on the spike lake.
+"""Metrics API: contract tests for every endpoint on the revenue lake.
 
-The lake is the starting history (examples/landing) built through every layer, the
-same as test_dbt_ducklake.py. Expected numbers are the hand-worked values from there.
+The lake is the revenue fixture (tests/fixtures/revenue/) built through every layer, the
+same as test_dbt_ducklake.py. Expected numbers are the hand-worked values from there and from
+test_core_metrics.py.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from test_dbt_ducklake import EXPECTED_BY_DAY_AND_TIER, EXPECTED_DAILY_TOTALS, dbt_target
+from test_dbt_ducklake import EXPECTED_DAILY_NR, dbt_target
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "packages"))
@@ -20,12 +21,12 @@ sys.path.insert(0, str(ROOT / "packages"))
 from metrics_api.app import create_app
 from metrics_api.service import MetricsService, Settings
 
-TIER = "spike_revenue_row__plan_tier"
+TIER = "revenue__plan_tier"
 
 
 @pytest.fixture(scope="module")
 def lake(starting_history: Path) -> Path:
-    """The shared starting-history lake (conftest.py). Read-only: no test here writes to it."""
+    """The shared revenue lake (conftest.py). Read-only: no test here writes to it."""
     return starting_history
 
 
@@ -55,9 +56,9 @@ def test_health_is_small_and_ok_when_everything_is_built(client: TestClient):
     }
     assert (body["status"], body["metrics"], body["problems"]) == (
         "ok",
-        12,
+        11,
         [],
-    )  # spike + 11 revenue
+    )
     assert isinstance(body["snapshot_id"], int)
     assert body["definitions_updated_at"]
     assert body["limits"]["max_rows"] == 100
@@ -66,26 +67,31 @@ def test_health_is_small_and_ok_when_everything_is_built(client: TestClient):
 
 def test_metrics_lists_one_flat_object_per_metric(client: TestClient):
     metrics = {m["name"]: m for m in client.get("/metrics").json()}
-    assert len(metrics) == 12
-    assert metrics["spike_revenue"] == {
-        "name": "spike_revenue",
-        "label": "Spike revenue",
-        "description": "Sum of spike revenue in EUR.",
-        "type": "simple",
+    assert len(metrics) == 11
+    assert metrics["net_revenue"] == {
+        "name": "net_revenue",
+        "label": "Net revenue",
+        "description": (
+            "Gross billed + purchases - discounts - credits - refunds - lost chargebacks, in EUR,"
+            " each amount on its event date at that day's FX rate. Chargeback fees are not"
+            " included. A card payment that is refunded and lost in a chargeback subtracts twice"
+            " (ADR-0008).\n"
+        ),
+        "type": "derived",
         "owner": "ajay",
-        "certified": False,
-        "synonyms": ["SR", "spike rev"],
+        "certified": True,
+        "synonyms": ["NR", "NR revenue", "net revenue"],
         "currency": "EUR",
         "revenue_timing": "event_date",
         "meta": {},  # synonyms and the other governance fields aren't repeated here
     }
 
 
-@pytest.mark.parametrize("search", ["SR", "sr", "spike rev", "spike revenue", "Spike revenue"])
+@pytest.mark.parametrize("search", ["NR", "nr", "NR revenue", "net revenue", "Net revenue"])
 def test_metrics_search_matches_names_labels_and_synonyms(client: TestClient, search: str):
-    assert [m["name"] for m in client.get("/metrics", params={"search": search}).json()] == [
-        "spike_revenue"
-    ]
+    # Other metrics' descriptions mention net revenue too: the exact matches come first.
+    found = client.get("/metrics", params={"search": search}).json()
+    assert found[0]["name"] == "net_revenue"
 
 
 def test_metrics_search_with_no_match_is_empty(client: TestClient):
@@ -93,8 +99,8 @@ def test_metrics_search_with_no_match_is_empty(client: TestClient):
 
 
 def test_metric_detail_is_the_list_object_plus_definition_dimensions_lineage(client: TestClient):
-    listed = next(m for m in client.get("/metrics").json() if m["name"] == "spike_revenue")
-    body = client.get("/metrics/spike_revenue").json()
+    listed = next(m for m in client.get("/metrics").json() if m["name"] == "net_revenue")
+    body = client.get("/metrics/net_revenue").json()
     assert {k: body[k] for k in listed} == listed
     assert set(body) - set(listed) == {
         "definition",
@@ -103,74 +109,76 @@ def test_metric_detail_is_the_list_object_plus_definition_dimensions_lineage(cli
         "lineage",
         "sql",
     }
-    assert body["definition"]["measures"] == [
-        {
-            "semantic_model": "core_metrics_spike_daily_revenue",
-            "name": "revenue_eur",
-            "agg": "sum",
-            "expr": "revenue_eur",
-        }
-    ]
-    assert {d["name"] for d in body["dimensions"]} == {"metric_time__day", TIER}
-    assert [(t["table"], t["reads"]) for t in body["lineage"]] == [
-        ("core_metrics.spike_daily_revenue", ["base.spike_events"]),
-        ("base.spike_events", ["raw.spike_events"]),
-        ("raw.spike_events", []),
-    ]
+    assert body["definition"]["expr"] == (
+        "gross_billed_revenue + purchases_revenue - discounts - credits - refunds"
+        " - lost_chargebacks"
+    )
+    assert {"metric_time__day", TIER} <= {d["name"] for d in body["dimensions"]}
+    lineage = {t["table"]: t["reads"] for t in body["lineage"]}
+    assert lineage["core_metrics.daily_revenue"] == ["core_metrics.revenue_events"]
+    assert set(lineage["core_metrics.revenue_events"]) == {
+        f"base.{t}"
+        for t in [
+            "accounts", "chargebacks", "countries", "credits", "fx_rates", "invoice_lines",
+            "organizations", "payments", "plans", "purchases", "refunds", "subscriptions",
+        ]
+    }  # fmt: skip
+    assert lineage["base.invoice_lines"] == ["raw.invoice_lines"]
+    assert lineage["raw.invoice_lines"] == []
 
 
 def test_metric_detail_has_the_sql_that_gives_it_by_day(client: TestClient):
-    sql = client.get("/metrics/spike_revenue").json()["sql"]
+    sql = client.get("/metrics/net_revenue").json()["sql"]
     same_request = client.post(
         "/query/compile",
         json={
-            "metrics": ["spike_revenue"],
+            "metrics": ["net_revenue"],
             "group_by": ["metric_time__day"],
             "order_by": ["metric_time__day"],
         },
     ).json()["sql"]
     assert sql == same_request, "the field is exactly what /query/compile returns"
-    assert "SUM(revenue_eur)" in sql
-    assert '"lake"."core_metrics"."spike_daily_revenue"' in sql
+    assert "SUM(gross_billed_eur)" in sql
+    assert '"lake"."core_metrics"."daily_revenue"' in sql
     assert "ORDER BY metric_time__day" in sql
 
 
 def test_running_the_daily_query_executes_exactly_the_sql_on_the_metric(client: TestClient):
     """The SQL on the metric is what runs: /query/run returns it, with the golden totals."""
-    sql = client.get("/metrics/spike_revenue").json()["sql"]
+    sql = client.get("/metrics/net_revenue").json()["sql"]
     ran = client.post(
         "/query/run",
         json={
-            "metrics": ["spike_revenue"],
+            "metrics": ["net_revenue"],
             "group_by": ["metric_time__day"],
             "order_by": ["metric_time__day"],
         },
     ).json()
     assert ran["sql"] == sql
-    assert daily(ran["rows"]) == EXPECTED_DAILY_TOTALS
+    assert daily(ran["rows"]) == EXPECTED_DAILY_NR
 
 
 def test_unknown_metric_is_a_structured_404_with_suggestions(client: TestClient):
-    response = client.get("/metrics/spike")
+    response = client.get("/metrics/net_revenu")
     assert response.status_code == 404
     error = response.json()["error"]
     assert error["code"] == "unknown_metric"
-    assert error["suggestions"] == ["spike_revenue"]
+    assert error["suggestions"] == ["net_revenue"]
 
 
 def test_dimensions_list_the_metrics_they_apply_to(client: TestClient):
     dims = {d["name"]: d for d in client.get("/dimensions").json()}
     assert dims[TIER]["type"] == "categorical"
-    assert dims[TIER]["metrics"] == ["spike_revenue"]
+    assert "net_revenue" in dims[TIER]["metrics"]
     assert dims["metric_time__day"]["granularity"] == "day"
 
 
 def test_the_copy_of_metric_time_is_not_listed_but_still_works(client: TestClient):
-    event_date = "spike_revenue_row__event_date"
+    event_date = "revenue__event_date"
     assert event_date not in {d["name"] for d in client.get("/dimensions").json()}
     # Hidden from the lists, not removed: queries can still group by it.
     response = client.post(
-        "/query/compile", json={"metrics": ["spike_revenue"], "group_by": [event_date]}
+        "/query/compile", json={"metrics": ["net_revenue"], "group_by": [event_date]}
     )
     assert response.status_code == 200
 
@@ -180,54 +188,60 @@ def test_the_copy_of_metric_time_is_not_listed_but_still_works(client: TestClien
 
 def test_compile_returns_metricflow_sql_on_the_lake(client: TestClient):
     response = client.post(
-        "/query/compile", json={"metrics": ["spike_revenue"], "group_by": ["metric_time__day"]}
+        "/query/compile", json={"metrics": ["net_revenue"], "group_by": ["metric_time__day"]}
     )
     assert response.status_code == 200
     sql = response.json()["sql"]
-    assert '"lake"."core_metrics"."spike_daily_revenue"' in sql
-    assert "SUM(revenue_eur)" in sql
+    assert '"lake"."core_metrics"."daily_revenue"' in sql
+    assert "SUM(gross_billed_eur)" in sql
 
 
 def test_run_daily_totals_match_the_golden_values(client: TestClient):
     body = client.post(
         "/query/run",
         json={
-            "metrics": ["spike_revenue"],
+            "metrics": ["net_revenue"],
             "group_by": ["metric_time__day"],
             "order_by": ["metric_time__day"],
         },
     ).json()
-    assert body["columns"] == ["metric_time__day", "spike_revenue"]
-    assert daily(body["rows"]) == EXPECTED_DAILY_TOTALS
+    assert body["columns"] == ["metric_time__day", "net_revenue"]
+    assert daily(body["rows"]) == EXPECTED_DAILY_NR
     assert body["truncated"] is False
 
 
 def test_run_with_filter_and_inclusive_date_range(client: TestClient):
-    body = client.post(
-        "/query/run",
-        json={
-            "metrics": ["spike_revenue"],
-            "group_by": ["metric_time__day"],
-            "where": [f"{{{{ Dimension('{TIER}') }}}} = 'pro'"],
-            "start": "2026-11-02",
-            "end": "2026-11-04",
-            "order_by": ["metric_time__day"],
-        },
-    ).json()
-    # pro on 2026-11-02, -03, -04: -49, 49, 49 (start and end are both included).
-    assert daily(body["rows"]) == {
-        day: EXPECTED_BY_DAY_AND_TIER[(day, "pro")]
-        for day in ["2026-11-02", "2026-11-03", "2026-11-04"]
+    def run(tier: str, start: str, end: str) -> dict[str, Decimal]:
+        body = client.post(
+            "/query/run",
+            json={
+                "metrics": ["net_revenue"],
+                "group_by": ["metric_time__day"],
+                "where": [f"{{{{ Dimension('{TIER}') }}}} = '{tier}'"],
+                "start": start,
+                "end": end,
+                "order_by": ["metric_time__day"],
+            },
+        ).json()
+        return daily(body["rows"])
+
+    # pro on 11-01: a1 49.00 - 9.80 + a2 49.00 + a3 (53.10 - 53.10 lost) + a4 53.10 = 141.30;
+    # on 11-02: purchases 20.00 + 23.00 - a2's refund 49.00 = -6.00. Both end days are included.
+    assert run("pro", "2026-11-01", "2026-11-02") == {
+        "2026-11-01": Decimal("141.30"),
+        "2026-11-02": Decimal("-6.00"),
     }
+    # starter (a5) has only the 11-03 credit: 100 INR x 0.012 = -1.20; the start day has no row
+    assert run("starter", "2026-11-02", "2026-11-03") == {"2026-11-03": Decimal("-1.20")}
 
 
 def test_run_cuts_rows_at_the_limit_and_says_so(client: TestClient):
     body = client.post(
         "/query/run",
-        json={"metrics": ["spike_revenue"], "group_by": ["metric_time__day"], "limit": 2},
+        json={"metrics": ["net_revenue"], "group_by": ["metric_time__day"], "limit": 2},
     ).json()
     assert body["row_count"] == 2
-    assert body["truncated"] is True  # 5 days exist
+    assert body["truncated"] is True  # 3 days exist
 
 
 def test_server_row_cap_wins_over_a_larger_limit(lake: Path):
@@ -236,7 +250,11 @@ def test_server_row_cap_wins_over_a_larger_limit(lake: Path):
         TestClient(create_app(service))
         .post(
             "/query/run",
-            json={"metrics": ["spike_revenue"], "group_by": ["metric_time__day"], "limit": 50},
+            json={
+                "metrics": ["net_revenue"],
+                "group_by": ["metric_time__day", "revenue__org_id"],  # 6 rows: 3 + 2 + 1
+                "limit": 50,
+            },
         )
         .json()
     )
@@ -245,7 +263,7 @@ def test_server_row_cap_wins_over_a_larger_limit(lake: Path):
 
 def test_unknown_group_by_is_a_structured_400(client: TestClient):
     response = client.post(
-        "/query/compile", json={"metrics": ["spike_revenue"], "group_by": ["plan_tier"]}
+        "/query/compile", json={"metrics": ["net_revenue"], "group_by": ["plan_tier"]}
     )
     assert response.status_code == 400
     error = response.json()["error"]
@@ -253,20 +271,25 @@ def test_unknown_group_by_is_a_structured_400(client: TestClient):
     assert TIER in error["message"]  # MetricFlow suggests the right name
 
 
-def test_a_filter_cannot_add_a_second_statement(client: TestClient):
+@pytest.mark.parametrize("metric", ["refunds", "net_revenue"])
+def test_a_filter_cannot_add_a_second_statement(client: TestClient, metric: str, tmp_path: Path):
+    # A simple metric (refunds): the filter lands at the top of its query. In a derived metric's
+    # SQL (net_revenue) it sits inside a subquery, where DuckDB's parser rejects the statement.
+    target = tmp_path / "x.csv"
     response = client.post(
         "/query/run",
-        json={"metrics": ["spike_revenue"], "where": ["1=1; COPY (SELECT 1) TO '/tmp/x.csv'"]},
+        json={"metrics": [metric], "where": [f"1=1; COPY (SELECT 1) TO '{target}'"]},
     )
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "not_a_select"
+    assert not target.exists()
 
 
 def test_a_filter_cannot_read_files_outside_the_lake(client: TestClient):
     response = client.post(
         "/query/run",
         json={
-            "metrics": ["spike_revenue"],
+            "metrics": ["net_revenue"],
             "where": ["1=1 OR EXISTS (SELECT * FROM read_csv('/etc/passwd'))"],
         },
     )

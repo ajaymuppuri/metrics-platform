@@ -19,7 +19,7 @@ from dagster import DagsterInstance, build_sensor_context
 ROOT = Path(__file__).resolve().parent.parent
 GENERATOR = ROOT / "packages" / "generator" / "landing.py"
 FIXTURE = ROOT / "tests" / "fixtures" / "revenue"
-STARTING_DAYS = ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05"]
+GENERATE = ["generate", "--accounts", "20", "--days", "14", "--as-of", "2026-11-14"]
 RANGE_START, RANGE_END = "dagster/asset_partition_range_start", "dagster/asset_partition_range_end"
 WHOLE_TABLES = {"organizations", "countries", "plans"}
 EVERY_TABLE = {
@@ -83,16 +83,6 @@ def touch_batch(data: Path, table: str, day: str, batch: int, header: str) -> Pa
     return path
 
 
-def test_first_tick_loads_every_landed_day_as_one_run_then_nothing(sensor_env):
-    module, instance, data = sensor_env
-    generator(data, "init")
-    ranges, _, cursor = tick(module, instance, None)
-    assert ranges == {"spike_events": [(STARTING_DAYS[0], STARTING_DAYS[-1])]}  # one run, not five
-
-    ranges, _, cursor = tick(module, instance, cursor)
-    assert ranges == {}  # nothing changed since the last tick
-
-
 def test_first_tick_of_the_fixture_is_one_run_per_table(sensor_env):
     module, instance, data = sensor_env
     generator(data, "fixture")
@@ -114,7 +104,7 @@ def test_first_tick_of_the_fixture_is_one_run_per_table(sensor_env):
 
 def test_a_drop_reloads_exactly_the_days_of_the_tables_it_touched(sensor_env):
     module, instance, data = sensor_env
-    generator(data, "generate", "--accounts", "20", "--days", "14", "--as-of", "2026-11-14")
+    generator(data, *GENERATE)
     ranges, _, cursor = tick(module, instance, None)
     # 20 accounts over 14 days may have no refund, credit or chargeback: only tables with files.
     assert {"organizations", "fx_rates", "accounts", "invoice_lines", "payments"} <= set(ranges)
@@ -173,7 +163,7 @@ def test_days_before_the_lake_start_are_ignored(sensor_env):
 def test_undrop_reloads_the_same_days_with_new_run_keys(sensor_env):
     """After undrop a day returns to an earlier state; the run key must still be new."""
     module, instance, data = sensor_env
-    generator(data, "init")
+    generator(data, *GENERATE)
     _, first_keys, cursor = tick(module, instance, None)
 
     generator(data, "drop")
@@ -181,19 +171,23 @@ def test_undrop_reloads_the_same_days_with_new_run_keys(sensor_env):
 
     generator(data, "undrop")
     undone, undone_keys, _ = tick(module, instance, cursor)
-    assert undone == dropped  # 2026-11-06 included: it's emptied
-    assert undone_keys["spike_events"] != first_keys["spike_events"]
-    assert undone_keys["spike_events"] != dropped_keys["spike_events"]
+    assert undone == dropped  # 2026-11-15 included: it's emptied
+    assert "invoice_lines" in dropped  # a new day always has invoice lines
+    for table in dropped:
+        assert undone_keys[table] != dropped_keys[table], table
+        if table in first_keys:  # a table the first tick loaded too: not the same key as then
+            assert undone_keys[table] != first_keys[table], table
+    assert "invoice_lines" in first_keys
 
 
 def test_files_being_written_are_ignored(sensor_env):
     module, instance, data = sensor_env
-    generator(data, "init")
+    generator(data, "fixture")
     _, _, cursor = tick(module, instance, None)
 
-    tmp = data / "landing" / "spike_events" / "event_date=2026-11-06" / ".batch-0004.csv.tmp"
+    tmp = data / "landing" / "invoice_lines" / "event_date=2026-11-06" / ".batch-0003.csv.tmp"
     tmp.parent.mkdir(parents=True)
-    tmp.write_text("event_id,event_date,plan_tier,amount_eur,_batch\n")
+    tmp.write_text("invoice_line_id,invoice_id,subscription_id,account_id,invoice_date\n")
     ranges, _, _ = tick(module, instance, cursor)
     assert ranges == {}
 

@@ -5,7 +5,7 @@ Data exactly as it arrived: same columns and values, no cleaning. dbt never tran
 - Every raw table is loaded from the landing folder by `packages/orchestration/raw_loader.py` (Dagster asset `raw/<table>`, or `make lake`). `RAW_TABLES` there lists each table as `daily` or `full`:
   - **daily** tables land in `data/landing/<table>/event_date=<day>/batch-NNNN.csv`. Loading days replaces them with the rows in all files of those days' folders; any number of days is one DELETE and one INSERT. Daily tables are partitioned by `event_date`.
   - **full** tables (`organizations`, `countries`, `plans`) land in `data/landing/<table>/full/batch-NNNN.csv`. The latest batch is the table; loading replaces the whole table.
-- The tables: `fx_rates`, `accounts`, `subscriptions`, `invoice_lines`, `purchases`, `payments`, `refunds`, `credits`, `chargebacks` (daily), `organizations`, `countries`, `plans` (full) and the spike's `spike_events` (daily, until #36). Their columns are in ADR-0008.
+- The tables: `fx_rates`, `accounts`, `subscriptions`, `invoice_lines`, `purchases`, `payments`, `refunds`, `credits`, `chargebacks` (daily), `organizations`, `countries`, `plans` (full). Their columns are in ADR-0008.
 - The files come from the synthetic source (`make generate`, `make drop`, `make undrop`, or the fixture in `tests/fixtures/revenue/`). They're deliberately messy: mixed-case and padded codes, amounts written with a comma, rows sometimes re-sent in a later batch. `base` cleans that up.
 
 ## Column contract
@@ -13,7 +13,7 @@ Data exactly as it arrived: same columns and values, no cleaning. dbt never tran
 | Column | Tables | Value |
 |---|---|---|
 | every landed column | all | Text, exactly as delivered. An empty cell stays an empty string (not NULL), dates stay text. |
-| `event_date` | daily | `DATE`: the day of the folder the file sits in. Rows whose own `event_date` column disagrees are rejected (spike). For chargebacks it is the original payment's date (`payment_date`), not the `status_date`. |
+| `event_date` | daily | `DATE`: the day of the folder the file sits in. Rows whose own `event_date` column disagrees are rejected. For chargebacks it is the original payment's date (`payment_date`), not the `status_date`. |
 | `_batch` | all | `INTEGER`: the delivery, from the file name (`batch-0002.csv` is 2). |
 | `_file` | all | The landing file name each row came from. |
 

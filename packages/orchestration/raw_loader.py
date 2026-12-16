@@ -29,7 +29,7 @@ import pyarrow as pa
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# Every raw table and how it lands. spike_events stays until the spike is retired (#36).
+# Every raw table and how it lands.
 RAW_TABLES: dict[str, str] = {
     "organizations": "full",
     "countries": "full",
@@ -43,9 +43,8 @@ RAW_TABLES: dict[str, str] = {
     "refunds": "daily",
     "credits": "daily",
     "chargebacks": "daily",
-    "spike_events": "daily",
 }
-# Columns the loader adds itself; a landed file may carry them too (the spike's CSV does).
+# Columns the loader adds itself; a landed file may carry them too.
 ADDED = ("event_date", "_batch", "_file")
 BATCH_FILE = re.compile(r"batch-(\d+)\.csv$")
 
