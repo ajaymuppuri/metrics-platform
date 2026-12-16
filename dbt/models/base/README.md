@@ -57,7 +57,7 @@ Whole tables have no `config(...)` block: the project default (`table`) applies,
 
 ### Rebuilding whole tables
 
-Dagster rebuilds a whole table (`any_dep_updated`) when any day of its raw source changes, so a new account reaches `base.accounts` after a drop. Daily tables' `eager_any_day` **ignores updates of whole tables**: a new account must not rebuild every day (180 days of `core_metrics`). That's safe because the generator only adds accounts and subscriptions and never changes an existing one's unit or country. A change to *existing* rows of a whole table is not propagated by itself: it needs a full rebuild (`make lake`, or a backfill of the daily tables). A day does wait while a whole table it reads has a raw update it hasn't rebuilt from yet. DESIGN.md §7 has the details.
+Dagster rebuilds a whole table (`any_dep_updated`) when any day of its raw source changes, so a new account reaches `base.accounts` after a drop. Daily tables' `eager_any_day` **ignores updates of whole tables**: a new account must not rebuild every day (180 days of `core_metrics`). That's safe because the generator only adds accounts and subscriptions and never changes an existing one's unit or country. A change to *existing* rows of a whole table is not propagated by itself: it needs a full rebuild (`make lake`, or a backfill of the daily tables). A day does wait while a whole table it reads (or that table's raw source) has an update it hasn't rebuilt from yet or is in progress. **If a whole table's rebuild fails, the days that read it stay waiting until it is rebuilt**: re-run the table. DESIGN.md §7 has the details.
 
 The model's YAML repeats `config: event_time: event_date` so that models reading this one can also filter to the batch's day.
 
@@ -66,8 +66,8 @@ The model's YAML repeats `config: event_time: event_date` so that models reading
 | Test | On | What it checks |
 |---|---|---|
 | `unique`, `not_null` | the id (`event_id`, `account_id`, `invoice_line_id`, ...) | One row per entity or event: proves duplicates from repeated batches are removed. |
-| `unique_combination` | `(chargeback_id, status)`; `(event_date, currency)` on `fx_rates` | A key made of more than one column (macro `dbt/macros/test_unique_combination.sql`). |
-| `relationships` | account → organization and country; subscription → account and plan; invoice line → subscription; payment, refund, credit, purchase → account; payment and refund `source_id` → invoice line or purchase (by `source_type`); chargeback → payment | Every reference points to a row that exists. |
+| `unique` on an expression | `chargeback_id \|\| '\|' \|\| status` on `chargebacks`; `event_date \|\| '\|' \|\| currency` on `fx_rates` | A key made of more than one column (the model-level test's `column_name` is the expression). |
+| `relationships` | account → organization and country; subscription → account and plan; invoice line → subscription; payment, refund, credit, purchase → account; payment and refund `source_id` → invoice line or purchase (by `source_type`); chargeback → payment | Every reference points to a row that exists. References between whole tables stay errors. **On the daily tables (invoice lines, purchases, payments, refunds, credits, chargebacks) they are `severity: warn`**: in Dagster day runs the order of different tables' runs isn't guaranteed (a payment day can build before its invoice line day), so a hard failure would fail runs that fix themselves on the next one. #32's joins keep hard checks. |
 | `not_null` | `event_date` | Every event belongs to a day (and a partition). |
 | `accepted_values` | enums | After normalising: currency `EUR`, `USD`, `INR`; tier `starter`, `pro`, `enterprise`; interval `monthly`, `annual`; method `card`, `sepa`, `bank_transfer`; status `opened`, `won`, `lost`; source type `invoice`, `purchase`; region (the five of ADR-0008). |
 

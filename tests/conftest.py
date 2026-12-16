@@ -123,7 +123,7 @@ def starting_history(tmp_path_factory, worker_id) -> Path:
     wait, then reuse it (a marker file says it is done). dbt's artifacts are in
     `dbt_target(lake)`.
     """
-    from test_dbt_ducklake import run, write_landing_and_load_raw
+    from test_dbt_ducklake import HISTORY_WINDOW, run, write_landing_and_load_raw
 
     base = tmp_path_factory.getbasetemp()
     if worker_id != "master":  # under xdist, basetemp is per worker: use the shared parent
@@ -135,6 +135,6 @@ def starting_history(tmp_path_factory, worker_id) -> Path:
         if not marker.exists():
             data_dir.mkdir()
             write_landing_and_load_raw(data_dir)
-            run("dbt", "build", "--full-refresh", data_dir=data_dir)
+            run("dbt", "build", "--full-refresh", *HISTORY_WINDOW, data_dir=data_dir)
             marker.touch()
     return data_dir

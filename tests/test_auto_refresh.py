@@ -14,9 +14,11 @@ from dagster import (
     AssetMaterialization,
     AssetSelection,
     DagsterInstance,
+    DagsterRunStatus,
     DailyPartitionsDefinition,
     Definitions,
     asset,
+    define_asset_job,
     evaluate_automation_conditions,
 )
 
@@ -225,6 +227,72 @@ def test_a_day_waits_for_a_whole_table_that_changes_with_it(shaped_graph):
     result = evaluate_automation_conditions(defs, instance, cursor=result.cursor)
     assert set(result.get_requested_partitions(daily)) == {"2026-11-03"}
     assert result.get_num_requested(whole) == 0
+
+
+def test_a_day_waits_while_the_whole_tables_own_raw_source_is_loading(monkeypatch):
+    """The landing sensor starts raw days and the raw whole table as separate runs. If day D's
+    raw is loaded and the whole table's raw is still running (or queued for the lake_writer
+    pool), day D must not run yet: it would read the whole table before it is rebuilt.
+
+    Dagster counts any run that isn't finished as in progress (queued ones too: their planned
+    events exist from creation), but a queued run can't be built without a code location, so
+    the test uses a started one."""
+    module = load_definitions(monkeypatch, clickhouse=False)
+    days = DailyPartitionsDefinition(start_date="2026-11-01", end_date="2026-11-06")
+
+    @asset(key="raw_days", partitions_def=days)
+    def raw_days(): ...
+
+    @asset(key="raw_whole")
+    def raw_whole(): ...
+
+    @asset(key="whole", deps=["raw_whole"], automation_condition=module.REFRESH_WHOLE_TABLE)
+    def whole(): ...
+
+    @asset(
+        key="daily",
+        deps=["raw_days", "whole"],
+        partitions_def=days,
+        automation_condition=module.refresh_changed_days(AssetSelection.assets("whole")),
+    )
+    def daily(): ...
+
+    load_whole = define_asset_job("load_whole", selection="raw_whole")
+    defs = Definitions(assets=[raw_days, raw_whole, whole, daily], jobs=[load_whole])
+    whole_key, daily_key, raw_whole_key = (
+        AssetKey("whole"),
+        AssetKey("daily"),
+        AssetKey("raw_whole"),
+    )
+    with DagsterInstance.ephemeral() as instance:
+        for day in DAYS:
+            materialized(instance, AssetKey("raw_days"), day)
+            materialized(instance, daily_key, day)
+        materialized(instance, raw_whole_key)
+        materialized(instance, whole_key)
+        result = evaluate_automation_conditions(defs, instance)
+        assert result.total_requested == 0
+
+        # raw/whole is loading; meanwhile day D's raw finished
+        run = instance.create_run_for_job(
+            defs.resolve_job_def("load_whole"),
+            asset_selection=frozenset({raw_whole_key}),
+            status=DagsterRunStatus.STARTED,
+        )
+        materialized(instance, AssetKey("raw_days"), "2026-11-03")
+        result = evaluate_automation_conditions(defs, instance, cursor=result.cursor)
+        assert result.get_num_requested(daily_key) == 0  # waits for the whole table's raw
+
+        # the load finished: the whole table is rebuilt first, then the day
+        materialized(instance, raw_whole_key)
+        instance.report_run_canceled(run)
+        result = evaluate_automation_conditions(defs, instance, cursor=result.cursor)
+        assert result.get_num_requested(whole_key) == 1
+        assert result.get_num_requested(daily_key) == 0
+
+        materialized(instance, whole_key)
+        result = evaluate_automation_conditions(defs, instance, cursor=result.cursor)
+        assert set(result.get_requested_partitions(daily_key)) == {"2026-11-03"}
 
 
 def test_automation_sensor_is_on_by_default(lake_state):

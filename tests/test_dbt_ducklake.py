@@ -73,6 +73,11 @@ def write_landing_and_load_raw(data_dir: Path) -> None:
         )
 
 
+# The starting history, the revenue fixture and the spike data all sit in these days: building
+# only them (not the 180 days from lake_start_date) halves the build time.
+HISTORY_WINDOW = ("--event-time-start", "2026-11-01", "--event-time-end", "2026-11-06")
+
+
 def dbt_target(data_dir: Path) -> Path:
     """Where `run` makes dbt write its artifacts for this lake (manifest, semantic manifest)."""
     return data_dir / "dbt_target"
@@ -132,7 +137,7 @@ def lake(tmp_path_factory) -> Path:
     """The starting history (examples/landing) landed, loaded into raw, and built."""
     data_dir = tmp_path_factory.mktemp("data")
     write_landing_and_load_raw(data_dir)
-    run("dbt", "build", "--full-refresh", data_dir=data_dir)
+    run("dbt", "build", "--full-refresh", *HISTORY_WINDOW, data_dir=data_dir)
     return data_dir
 
 
@@ -276,7 +281,7 @@ def test_rebuilding_one_day_leaves_other_days_untouched(lake: Path):
             assert after[(day, tier)] == value, "untouched days must keep their values"
 
     # Put the lake back for any later tests.
-    run("dbt", "build", "--full-refresh", data_dir=lake)
+    run("dbt", "build", "--full-refresh", *HISTORY_WINDOW, data_dir=lake)
     assert lake_revenue(lake) == EXPECTED_BY_DAY_AND_TIER
 
 
@@ -311,7 +316,7 @@ def test_another_process_can_read_while_dbt_writes(lake: Path, tmp_path: Path):
     )
     proc = subprocess.Popen([sys.executable, str(reader)], stdout=subprocess.PIPE, text=True)
     try:
-        run("dbt", "build", "--full-refresh", data_dir=lake)
+        run("dbt", "build", "--full-refresh", *HISTORY_WINDOW, data_dir=lake)
     finally:
         (tmp_path / "stop").touch()
         out, _ = proc.communicate(timeout=60)

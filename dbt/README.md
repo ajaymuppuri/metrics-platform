@@ -60,6 +60,5 @@ Don't `cd dbt && dbt ...` by hand: the lake's catalog stores the absolute path o
 |---|---|---|
 | `generate_schema_name` | Uses the configured schema as-is, instead of dbt's default `<target schema>_<schema>`. | `+schema: base` → `base`, not `main_base` |
 | `generate_alias_name` | Strips the layer prefix from the model name to get the table name. Model files keep the prefix because dbt model names must be unique. An explicit `alias` wins. | `base_spike_events` → `base.spike_events`; `core_metrics_daily_revenue` → `core_metrics.daily_revenue` |
-| `unique_combination` (generic test) | Fails if two rows share the same values in all of the given `columns`. | `base_chargebacks`: `columns: [chargeback_id, status]` |
 
 In dbt commands and `ref()` use the **model name** (`base_spike_events`); in SQL use the **table name** (`base.spike_events`).

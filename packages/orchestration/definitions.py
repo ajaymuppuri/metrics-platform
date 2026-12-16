@@ -103,7 +103,9 @@ def refresh_changed_days(whole_tables: AssetSelection) -> AutomationCondition:
     The update of a whole table (a new account) doesn't trigger a rebuild: it would mean every
     day. A change to existing rows of a whole table needs a full rebuild (make lake, or a
     backfill). But a day waits while a whole table is being rebuilt or has just been requested,
-    so it never reads a table that is about to change.
+    so it never reads a table that is about to change. "Being rebuilt" includes the whole
+    table's own raw source still loading: the landing sensor starts raw days as separate runs,
+    so the whole table's raw can finish after the day's own raw.
     """
     return (
         (
@@ -114,6 +116,7 @@ def refresh_changed_days(whole_tables: AssetSelection) -> AutomationCondition:
         & ~AutomationCondition.any_deps_in_progress()
         & ~AutomationCondition.any_deps_match(
             AutomationCondition.any_deps_updated().since(AutomationCondition.newly_updated())
+            | AutomationCondition.any_deps_in_progress()
         ).allow(whole_tables)
         & ~AutomationCondition.in_progress()
     ).with_label("eager_any_day")
@@ -354,7 +357,7 @@ def dbt_daily_tables(context: AssetExecutionContext, dbt: DbtCliResource):
     name="dbt_whole_tables",
 )
 def dbt_whole_tables(context: AssetExecutionContext, dbt: DbtCliResource):
-    """Unpartitioned models (the time spine): rebuilt whole."""
+    """Unpartitioned models (base dimension tables, the time spine): rebuilt whole."""
     yield from dbt.cli(["build"], context=context).stream()
 
 

@@ -5,10 +5,13 @@ through every layer. Expected values are counted and worked out by hand from the
 raw keeps every landed row, base keeps one per key.
 """
 
+import os
+import subprocess
+import sys
 from datetime import date
 from decimal import Decimal
 
-from test_dbt_ducklake import connect
+from test_dbt_ducklake import ROOT, connect, run
 
 # Rows per base table. raw has the same, except invoice_lines (7: a4's line was sent twice).
 BASE_ROWS = {
@@ -123,3 +126,51 @@ def test_whole_tables_see_every_day(starting_history):
         starting_history,
         "SELECT plan_id, cancelled_date FROM lake.base.subscriptions WHERE subscription_id = 'sub_a3'",
     ) == [("pro_monthly_usd", None)]
+
+
+def test_subscriptions_keep_the_latest_change_then_the_latest_batch(tmp_path):
+    """Independent of the fixture: a tiny landing history built through raw into base.
+
+    sub_x: active (11-01, batch 1), cancelled (11-02, batch 1), then the old active row
+      re-sent in a later batch (11-01, batch 2) -> the cancellation wins: changed_date
+      is compared before the batch.
+    sub_y: pro (11-01, batch 1), re-sent as starter with the same changed_date (batch 2)
+      -> the latest batch wins.
+    """
+    header = "subscription_id,account_id,plan_id,started_date,cancelled_date,changed_date\n"
+    landed = {
+        ("2026-11-01", "0001"): [
+            "sub_x,a1,pro_monthly_eur,2026-11-01,,2026-11-01",
+            "sub_y,a2,pro_monthly_eur,2026-11-01,,2026-11-01",
+        ],
+        ("2026-11-02", "0001"): ["sub_x,a1,pro_monthly_eur,2026-11-01,2026-11-02,2026-11-02"],
+        ("2026-11-01", "0002"): [
+            "sub_x,a1,pro_monthly_eur,2026-11-01,,2026-11-01",
+            "sub_y,a2,starter_monthly_inr,2026-11-01,,2026-11-01",
+        ],
+    }
+    for (day, batch), lines in landed.items():
+        folder = tmp_path / "landing" / "subscriptions" / f"event_date={day}"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"batch-{batch}.csv").write_text(header + "\n".join(lines) + "\n")
+    env = {**os.environ, "METRICS_DATA_DIR": str(tmp_path)}
+    subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "packages/orchestration/raw_loader.py"),
+            "load-all",
+            "subscriptions",
+        ],
+        env=env,
+        check=True,
+        capture_output=True,
+    )
+    run("dbt", "run", "--select", "base_subscriptions", data_dir=tmp_path)
+    assert rows(
+        tmp_path,
+        "SELECT subscription_id, plan_id, cancelled_date, changed_date "
+        "FROM lake.base.subscriptions ORDER BY 1",
+    ) == [
+        ("sub_x", "pro_monthly_eur", date(2026, 11, 2), date(2026, 11, 2)),
+        ("sub_y", "starter_monthly_inr", None, date(2026, 11, 1)),
+    ]

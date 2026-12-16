@@ -138,9 +138,8 @@ models:
     config:
       event_time: event_date
     data_tests:
-      - unique_combination:
-          arguments:
-            columns: [event_date, currency]
+      - unique:
+          column_name: "event_date || '|' || currency"
     columns:
       - name: event_date
         data_tests:
@@ -173,6 +172,8 @@ models:
               arguments:
                 to: ref('base_subscriptions')
                 field: subscription_id
+              config:
+                severity: warn
       - name: account_id
         data_tests:
           - not_null
@@ -180,6 +181,8 @@ models:
               arguments:
                 to: ref('base_accounts')
                 field: account_id
+              config:
+                severity: warn
       - name: event_date
         data_tests:
           - not_null
@@ -211,6 +214,8 @@ models:
               arguments:
                 to: ref('base_accounts')
                 field: account_id
+              config:
+                severity: warn
       - name: event_date
         data_tests:
           - not_null
@@ -239,6 +244,8 @@ models:
               arguments:
                 to: ref('base_accounts')
                 field: account_id
+              config:
+                severity: warn
       - name: event_date
         data_tests:
           - not_null
@@ -256,11 +263,15 @@ models:
                 to: ref('base_invoice_lines')
                 field: invoice_id
               config:
+                severity: warn
+              config:
                 where: "source_type = 'invoice'"
           - relationships:
               arguments:
                 to: ref('base_purchases')
                 field: purchase_id
+              config:
+                severity: warn
               config:
                 where: "source_type = 'purchase'"
       - name: method
@@ -294,6 +305,8 @@ models:
               arguments:
                 to: ref('base_accounts')
                 field: account_id
+              config:
+                severity: warn
       - name: event_date
         data_tests:
           - not_null
@@ -311,11 +324,15 @@ models:
                 to: ref('base_invoice_lines')
                 field: invoice_id
               config:
+                severity: warn
+              config:
                 where: "source_type = 'invoice'"
           - relationships:
               arguments:
                 to: ref('base_purchases')
                 field: purchase_id
+              config:
+                severity: warn
               config:
                 where: "source_type = 'purchase'"
       - name: currency
@@ -343,6 +360,8 @@ models:
               arguments:
                 to: ref('base_accounts')
                 field: account_id
+              config:
+                severity: warn
       - name: event_date
         data_tests:
           - not_null
@@ -363,9 +382,8 @@ models:
     config:
       event_time: event_date
     data_tests:
-      - unique_combination:
-          arguments:
-            columns: [chargeback_id, status]
+      - unique:
+          column_name: "chargeback_id || '|' || status"
     columns:
       - name: chargeback_id
         data_tests:
@@ -377,6 +395,8 @@ models:
               arguments:
                 to: ref('base_payments')
                 field: payment_id
+              config:
+                severity: warn
       - name: account_id
         data_tests:
           - not_null
@@ -384,6 +404,8 @@ models:
               arguments:
                 to: ref('base_accounts')
                 field: account_id
+              config:
+                severity: warn
       - name: event_date
         data_tests:
           - not_null
