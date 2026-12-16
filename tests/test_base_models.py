@@ -75,14 +75,16 @@ def test_values_are_normalised_and_typed(starting_history):
         (date(2026, 11, 2), Decimal("0.010500")),
         (date(2026, 11, 3), Decimal("0.012000")),
     ]
-    # "49,00" -> 49.00 and "4990,00" -> 4990.00 with ' EUR' -> EUR; 'eur' -> EUR
+    # "49,00" -> 49.00 and "4990,00" -> 4990.00 with ' EUR' -> EUR; 'eur' -> EUR.
+    # il_a4 is re-sent: batch 1 says USD 95.00, batch 2 corrects it to 59.00 -> the latest batch wins.
     assert rows(
         lake,
         "SELECT invoice_line_id, currency, amount, discount_amount FROM lake.base.invoice_lines "
-        "WHERE invoice_line_id IN ('il_a1', 'il_a2', 'il_a6') ORDER BY 1",
+        "WHERE invoice_line_id IN ('il_a1', 'il_a2', 'il_a4', 'il_a6') ORDER BY 1",
     ) == [
         ("il_a1", "EUR", Decimal("49.00"), Decimal("9.80")),
         ("il_a2", "EUR", Decimal("49.00"), Decimal("0.00")),
+        ("il_a4", "USD", Decimal("59.00"), Decimal("0.00")),
         ("il_a6", "EUR", Decimal("4990.00"), Decimal("499.00")),
     ]
 
