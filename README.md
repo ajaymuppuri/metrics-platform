@@ -163,6 +163,8 @@ GROUP BY event_date
 ORDER BY event_date;
 ```
 
+The two revenue tables are `core_metrics.revenue_events` and `core_metrics.daily_revenue`. [docs/clickhouse-analysis.md](docs/clickhouse-analysis.md) has six ready-made analyses on them (NR for Org A in Germany by month, NR by unit and region in EUR and local currency, FX effect, chargeback rate, top accounts, discount share), each run by the tests.
+
 ClickHouse is an analysis copy: the Metrics API and Claude read the lake. Each copy is checked against the lake (row count and sums per day; `matches_lake` in Dagster). `make run CLICKHOUSE=0` runs without it.
 
 ## Where the data lives

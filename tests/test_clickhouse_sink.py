@@ -10,6 +10,7 @@ Needs a ClickHouse server (see conftest.py): skipped locally without one, requir
 from __future__ import annotations
 
 import importlib.util
+import re
 import sys
 from datetime import date
 from decimal import Decimal
@@ -203,3 +204,60 @@ def test_the_revenue_tables_copy_from_the_lake_and_hold_the_hand_worked_values(
         assert clickhouse_sink.copy_day(ch, table, day) > 0
         assert clickhouse_sink.check_day(ch, table, day) == [], day
     check_values(ch, sink_settings)
+
+
+# -- Example analyses (issue #34): every SQL block in docs/clickhouse-analysis.md runs --------
+ANALYSIS_DOC = ROOT / "docs" / "clickhouse-analysis.md"
+
+
+def analysis_queries() -> list[str]:
+    """The ```sql blocks of the doc, without the trailing semicolon (the client adds FORMAT)."""
+    blocks = re.findall(r"```sql\n(.*?)```", ANALYSIS_DOC.read_text(), flags=re.DOTALL)
+    return [b.strip().rstrip(";") for b in blocks]
+
+
+@pytest.fixture
+def analysis(ch, sink_settings):
+    """Copy the fixture days of both tables; return a runner for the doc's queries, which
+    name tables `core_metrics.<table>`: the runner points them at the throwaway database."""
+    for table in ("revenue_events", "daily_revenue"):
+        for day in REVENUE_DAYS:
+            clickhouse_sink.copy_day(ch, table, day)
+
+    def run(index: int) -> list[dict]:
+        result = ch.query(analysis_queries()[index].replace("core_metrics.", f"{sink_settings}."))
+        return [dict(zip(result.column_names, row, strict=True)) for row in result.result_rows]
+
+    return run
+
+
+def test_the_doc_has_six_queries():
+    assert len(analysis_queries()) == 6
+
+
+@pytest.mark.parametrize("index", range(6))
+def test_every_analysis_query_runs_and_returns_rows(analysis, index):
+    assert analysis(index)
+
+
+def test_nr_for_org_a_in_germany_by_month_is_the_hand_worked_value(analysis):
+    # See daily_revenue_values: 5,039.00 + 20.00 - 508.80 = 4,550.20, all in November
+    assert [(r["month"].isoformat(), r["net_revenue_eur"]) for r in analysis(0)] == [
+        ("2026-11-01", Decimal("4550.20"))
+    ]
+
+
+def test_the_chargeback_rate_for_the_us_is_the_hand_worked_value(analysis):
+    # org_b US account a3: card payments pay_inv_a3 (11-01) and pay_pur_a3 (11-02) = 2; its
+    # dispute is opened and lost = 1 and 1; lost 59.00 USD x 0.90 = 53.10 EUR (the dispute is
+    # filed on the payment date, 11-01). Rate 1 / 2 = 0.5
+    [us] = [r for r in analysis(3) if (r["country_code"], r["payment_method"]) == ("US", "card")]
+    assert (us["card_payments_n"], us["opened_n"], us["lost_n"], us["not_lost_n"]) == (2, 1, 1, 0)
+    assert us["chargeback_rate"] == 0.5
+    assert us["lost_eur"] == Decimal("53.10")
+
+
+def test_the_enterprise_discount_share_is_the_hand_worked_value(analysis):
+    # a6 enterprise annual: discount 499.00 of 4,990.00 gross billed = 0.1
+    [enterprise] = [r for r in analysis(5) if r["plan_tier"] == "enterprise"]
+    assert enterprise["discount_share"] == 0.1
