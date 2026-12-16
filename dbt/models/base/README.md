@@ -10,7 +10,12 @@ What happens between `raw` and `base`:
 
 No joins, no aggregation, no business rules: those belong in `core_metrics`.
 
-Today: `base.spike_events` (from `raw.spike_events`).
+Today:
+- **Whole tables** (plain `table`, no microbatch), latest state per id: `base.organizations`, `base.countries`, `base.plans` (the latest batch of each is the table) and `base.accounts`, `base.subscriptions` (built from every raw day; the latest batch wins, a subscription's latest `changed_date` first). A day of revenue needs the account or plan whenever it was created, so these can't be filtered to the day.
+- **Daily tables** (microbatch on `event_date`, below): `base.fx_rates` (`event_date` = rate date), `base.invoice_lines`, `base.purchases`, `base.payments`, `base.refunds`, `base.credits` (`event_date` = the invoice, purchase, payment, refund or credit date) and `base.chargebacks` (one row per status change; `event_date` = the original **payment** date, `status_date` the day the status changed; ADR-0008).
+- `base.spike_events` (from `raw.spike_events`), until #36.
+
+Every model trims text, lower-cases enums (tier, interval, method, status, source type) and upper-cases currency codes. Amounts are `decimal(18,2)` (a comma decimal, `49,00`, is read as `49.00`), FX rates `decimal(18,6)`. A row sent twice is kept once from the latest batch, by its id (`chargeback_id` and `status` together for chargebacks, `event_date` and currency for FX).
 
 ## Configuration
 
@@ -48,14 +53,22 @@ Every event table in this layer uses the same block:
 | `lookback` | `0` | How many earlier days an ordinary run also rebuilds (dbt's default is 1). | Dagster names exactly which days to rebuild, late data included. **Consequence:** a plain `make dbt` on an existing lake rebuilds only today. To pick up changes to past days, use `make dbt ARGS="build --full-refresh"` or pass `--event-time-start/--event-time-end`. |
 | `partitioned_by` | `['event_date']` | DuckLake storage layout (dbt-duckdb option): each day's rows are written to their own folder, `data/lake/<layer>/<table>/event_date=YYYY-MM-DD/`. | Aligned with `event_time`, so rebuilding a day touches exactly one folder. Microbatch decides *what* is rebuilt; `partitioned_by` decides *where* it is stored. |
 
+Whole tables have no `config(...)` block: the project default (`table`) applies, and they have no `event_time`.
+
+### Rebuilding whole tables
+
+Dagster rebuilds a whole table (`any_dep_updated`) when any day of its raw source changes, so a new account reaches `base.accounts` after a drop. Daily tables' `eager_any_day` **ignores updates of whole tables**: a new account must not rebuild every day (180 days of `core_metrics`). That's safe because the generator only adds accounts and subscriptions and never changes an existing one's unit or country. A change to *existing* rows of a whole table is not propagated by itself: it needs a full rebuild (`make lake`, or a backfill of the daily tables). A day does wait while a whole table it reads (or that table's raw source) has an update it hasn't rebuilt from yet or is in progress. **If a whole table's rebuild fails, the days that read it stay waiting until it is rebuilt**: re-run the table. DESIGN.md §7 has the details.
+
 The model's YAML repeats `config: event_time: event_date` so that models reading this one can also filter to the batch's day.
 
 ### Tests in the YAML
 
 | Test | On | What it checks |
 |---|---|---|
-| `unique`, `not_null` | `event_id` | One row per event: proves duplicates from repeated batches are removed. |
+| `unique`, `not_null` | the id (`event_id`, `account_id`, `invoice_line_id`, ...) | One row per entity or event: proves duplicates from repeated batches are removed. |
+| `unique` on an expression | `chargeback_id \|\| '\|' \|\| status` on `chargebacks`; `event_date \|\| '\|' \|\| currency` on `fx_rates` | A key made of more than one column (the model-level test's `column_name` is the expression). |
+| `relationships` | account → organization and country; subscription → account and plan; invoice line → subscription; payment, refund, credit, purchase → account; payment and refund `source_id` → invoice line or purchase (by `source_type`); chargeback → payment | Every reference points to a row that exists. References between whole tables stay errors, except subscription → account (`severity: warn`: whole tables rebuild in separate runs, so a subscription can build before its new account). **On the daily tables (invoice lines, purchases, payments, refunds, credits, chargebacks) they are `severity: warn`**: in Dagster day runs the order of different tables' runs isn't guaranteed (a payment day can build before its invoice line day), so a hard failure would fail runs that fix themselves on the next one. #32's joins keep hard checks. |
 | `not_null` | `event_date` | Every event belongs to a day (and a partition). |
-| `accepted_values` | `plan_tier` | Only `starter`, `pro`, `enterprise` after normalising. |
+| `accepted_values` | enums | After normalising: currency `EUR`, `USD`, `INR`; tier `starter`, `pro`, `enterprise`; interval `monthly`, `annual`; method `card`, `sepa`, `bank_transfer`; status `opened`, `won`, `lost`; source type `invoice`, `purchase`; region (the five of ADR-0008). |
 
 `accepted_values` takes its list under `arguments: values:` (the dbt 1.11+ form for generic test arguments). Tests run with `make dbt` (`build` runs models and their tests) and fail the build on bad data.

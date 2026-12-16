@@ -23,11 +23,11 @@ Replaces PRs 2, 3 and 4 of the original plan. The data model is in [ADR-0008](ad
 3. #28 Generator: invoice lines, purchases, payments, refunds, credits (late refunds up to 14 days, credits up to 7). ✅
 4. #29 Generator: chargebacks with a dispute lifecycle (opened, then won or lost; fee). ✅
 5. #30 Raw loading and the landing sensor for every table, including whole tables (`full/`); one run per table and range of consecutive changed days; the hand-written revenue fixture (`tests/fixtures/revenue/`). ✅ The automation condition for plain base dimension tables (a plain base dimension table rebuilds when any day of its raw source changes, and the affected `core_metrics` days run after it in the same evaluation, ADR-0008) needs the base models, so it moves to #31.
-6. #31 `base` models for every source, with tests, and the automation condition for plain base dimension tables (from #30); the spike model leaves the cascade here or in #36.
+6. #31 `base` models for every source, with tests, and the automation condition for plain base dimension tables (from #30): whole tables rebuild when any day of their raw source changes; daily tables ignore whole-table updates (a new account doesn't rebuild every day) but wait for a pending whole-table rebuild. The spike model leaves the cascade here or in #36.
 7. #32 `core_metrics`: FX conversion, `revenue_events`, `daily_revenue`, time spine; reconciliation test.
 8. #33 MetricFlow metrics (gross billed, purchases, discounts, credits, refunds, lost chargebacks, chargeback fees, `net_revenue`, `chargeback_rate`), `presentation`, API and MCP on the new data; golden queries.
 9. #34 ClickHouse copies of both `core_metrics` tables (DDL files) and example analyses.
-10. #35 `make run` rebuilds from scratch (`FRESH=0` keeps the data).
+10. #35 `make run` rebuilds from scratch (`FRESH=0` keeps the data). **Includes:** the lake start must cover the generated history. `lake_start_date` is `2026-11-01` but the generator's default 180-day history starts around 2026-06-20, so `make lake` on default data loses the days before `lake_start_date`, and late refunds of invoices from before it fail the relationship check (warn in base, error in #32's joins). Decide there: derive `lake_start_date` from the history start, or generate from it (DESIGN §5).
 11. #36 Retire the spike data: tables, metric, examples and the spike-only tests.
 
 **Acceptance (epic)**

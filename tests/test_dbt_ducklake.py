@@ -57,15 +57,25 @@ EXPECTED_DAILY_TOTALS = {
 
 
 def write_landing_and_load_raw(data_dir: Path) -> None:
-    """`make lake` without dbt: starting history into landing, then every day into raw."""
+    """`make lake` without dbt: starting history into landing, then every day into raw.
+
+    Also lands the revenue fixture (tests/fixtures/revenue/), so every raw table that `base`
+    reads exists. The fixture needs an empty landing folder, so it goes first.
+    """
     env = {**os.environ, "METRICS_DATA_DIR": str(data_dir)}
     for script, args in [
+        ("packages/generator/landing.py", ["fixture"]),
         ("packages/generator/landing.py", ["init"]),
         ("packages/orchestration/raw_loader.py", ["load-all"]),
     ]:
         subprocess.run(
             [sys.executable, str(ROOT / script), *args], env=env, check=True, capture_output=True
         )
+
+
+# The starting history, the revenue fixture and the spike data all sit in these days: building
+# only them (not the 180 days from lake_start_date) halves the build time.
+HISTORY_WINDOW = ("--event-time-start", "2026-11-01", "--event-time-end", "2026-11-06")
 
 
 def dbt_target(data_dir: Path) -> Path:
@@ -127,7 +137,7 @@ def lake(tmp_path_factory) -> Path:
     """The starting history (examples/landing) landed, loaded into raw, and built."""
     data_dir = tmp_path_factory.mktemp("data")
     write_landing_and_load_raw(data_dir)
-    run("dbt", "build", "--full-refresh", data_dir=data_dir)
+    run("dbt", "build", "--full-refresh", *HISTORY_WINDOW, data_dir=data_dir)
     return data_dir
 
 
@@ -147,12 +157,18 @@ def test_each_layer_builds_its_table(lake: Path):
                 "SELECT schema_name, table_name FROM duckdb_tables() WHERE database_name = 'lake'"
             ).fetchall()
         }
+    revenue_tables = {
+        "organizations", "countries", "plans", "fx_rates", "accounts", "subscriptions",
+        "invoice_lines", "purchases", "payments", "refunds", "credits", "chargebacks",
+    }  # fmt: skip
     assert tables == {
         "raw.spike_events",
         "base.spike_events",
         "core_metrics.spike_daily_revenue",
         "core_metrics.metricflow_time_spine",
         "presentation.spike_daily_revenue",
+        *(f"raw.{t}" for t in revenue_tables),
+        *(f"base.{t}" for t in revenue_tables),
     }
 
 
@@ -265,7 +281,7 @@ def test_rebuilding_one_day_leaves_other_days_untouched(lake: Path):
             assert after[(day, tier)] == value, "untouched days must keep their values"
 
     # Put the lake back for any later tests.
-    run("dbt", "build", "--full-refresh", data_dir=lake)
+    run("dbt", "build", "--full-refresh", *HISTORY_WINDOW, data_dir=lake)
     assert lake_revenue(lake) == EXPECTED_BY_DAY_AND_TIER
 
 
@@ -300,7 +316,7 @@ def test_another_process_can_read_while_dbt_writes(lake: Path, tmp_path: Path):
     )
     proc = subprocess.Popen([sys.executable, str(reader)], stdout=subprocess.PIPE, text=True)
     try:
-        run("dbt", "build", "--full-refresh", data_dir=lake)
+        run("dbt", "build", "--full-refresh", *HISTORY_WINDOW, data_dir=lake)
     finally:
         (tmp_path / "stop").touch()
         out, _ = proc.communicate(timeout=60)

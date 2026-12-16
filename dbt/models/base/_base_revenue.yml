@@ -1,0 +1,430 @@
+version: 2
+
+models:
+  - name: base_organizations
+    description: Parent and business units, one row per org. Whole table. Table base.organizations.
+    columns:
+      - name: org_id
+        data_tests:
+          - unique
+          - not_null
+      - name: name
+        data_tests:
+          - not_null
+      - name: parent_org_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('base_organizations')
+                field: org_id
+      - name: entity_country
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('base_countries')
+                field: country_code
+      - name: currency
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [EUR, USD, INR]
+  - name: base_countries
+    description: Country to region, one row per country. Whole table. Table base.countries.
+    columns:
+      - name: country_code
+        data_tests:
+          - unique
+          - not_null
+      - name: name
+        data_tests:
+          - not_null
+      - name: region
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [DACH, Western Europe, Southern Europe, North America, APAC]
+  - name: base_plans
+    description: Plans, one row per plan. Whole table. Table base.plans.
+    columns:
+      - name: plan_id
+        data_tests:
+          - unique
+          - not_null
+      - name: plan_tier
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [starter, pro, enterprise]
+      - name: billing_interval
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [monthly, annual]
+      - name: currency
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [EUR, USD, INR]
+      - name: list_price
+        data_tests:
+          - not_null
+  - name: base_accounts
+    description: Customer accounts, latest version of each. Whole table built from every raw day. Table base.accounts.
+    columns:
+      - name: account_id
+        data_tests:
+          - unique
+          - not_null
+      - name: org_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('base_organizations')
+                field: org_id
+      - name: country_code
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('base_countries')
+                field: country_code
+      - name: company_name
+        data_tests:
+          - not_null
+      - name: payment_method
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [card, sepa, bank_transfer]
+      - name: created_date
+        data_tests:
+          - not_null
+  - name: base_subscriptions
+    description: Subscriptions, latest state of each. Whole table built from every raw day. Table base.subscriptions.
+    columns:
+      - name: subscription_id
+        data_tests:
+          - unique
+          - not_null
+      - name: account_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('base_accounts')
+                field: account_id
+              config:
+                severity: warn
+      - name: plan_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('base_plans')
+                field: plan_id
+      - name: started_date
+        data_tests:
+          - not_null
+      - name: changed_date
+        data_tests:
+          - not_null
+  - name: base_fx_rates
+    description: EUR per one unit of each currency, per day. Table base.fx_rates.
+    config:
+      event_time: event_date
+    data_tests:
+      - unique:
+          column_name: "event_date || '|' || currency"
+    columns:
+      - name: event_date
+        data_tests:
+          - not_null
+      - name: currency
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [EUR, USD, INR]
+      - name: eur_per_unit
+        data_tests:
+          - not_null
+  - name: base_invoice_lines
+    description: Invoice lines, one row per line; event_date is the invoice date. Table base.invoice_lines.
+    config:
+      event_time: event_date
+    columns:
+      - name: invoice_line_id
+        data_tests:
+          - unique
+          - not_null
+      - name: invoice_id
+        data_tests:
+          - not_null
+      - name: subscription_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('base_subscriptions')
+                field: subscription_id
+              config:
+                severity: warn
+      - name: account_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('base_accounts')
+                field: account_id
+              config:
+                severity: warn
+      - name: event_date
+        data_tests:
+          - not_null
+      - name: currency
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [EUR, USD, INR]
+      - name: amount
+        data_tests:
+          - not_null
+      - name: discount_amount
+        data_tests:
+          - not_null
+  - name: base_purchases
+    description: One-off purchases, one row per purchase; event_date is the purchase date. Table base.purchases.
+    config:
+      event_time: event_date
+    columns:
+      - name: purchase_id
+        data_tests:
+          - unique
+          - not_null
+      - name: account_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('base_accounts')
+                field: account_id
+              config:
+                severity: warn
+      - name: event_date
+        data_tests:
+          - not_null
+      - name: currency
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [EUR, USD, INR]
+      - name: amount
+        data_tests:
+          - not_null
+  - name: base_payments
+    description: Payments of invoices and purchases, one row per payment; event_date is the payment date. Table base.payments.
+    config:
+      event_time: event_date
+    columns:
+      - name: payment_id
+        data_tests:
+          - unique
+          - not_null
+      - name: account_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('base_accounts')
+                field: account_id
+              config:
+                severity: warn
+      - name: event_date
+        data_tests:
+          - not_null
+      - name: source_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [invoice, purchase]
+      - name: source_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('base_invoice_lines')
+                field: invoice_id
+              config:
+                severity: warn
+                where: "source_type = 'invoice'"
+          - relationships:
+              arguments:
+                to: ref('base_purchases')
+                field: purchase_id
+              config:
+                severity: warn
+                where: "source_type = 'purchase'"
+      - name: method
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [card, sepa, bank_transfer]
+      - name: currency
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [EUR, USD, INR]
+      - name: amount
+        data_tests:
+          - not_null
+  - name: base_refunds
+    description: Refunds, one row per refund; event_date is the refund date. Table base.refunds.
+    config:
+      event_time: event_date
+    columns:
+      - name: refund_id
+        data_tests:
+          - unique
+          - not_null
+      - name: account_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('base_accounts')
+                field: account_id
+              config:
+                severity: warn
+      - name: event_date
+        data_tests:
+          - not_null
+      - name: source_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [invoice, purchase]
+      - name: source_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('base_invoice_lines')
+                field: invoice_id
+              config:
+                severity: warn
+                where: "source_type = 'invoice'"
+          - relationships:
+              arguments:
+                to: ref('base_purchases')
+                field: purchase_id
+              config:
+                severity: warn
+                where: "source_type = 'purchase'"
+      - name: currency
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [EUR, USD, INR]
+      - name: amount
+        data_tests:
+          - not_null
+  - name: base_credits
+    description: Credits, one row per credit; event_date is the credit date. Table base.credits.
+    config:
+      event_time: event_date
+    columns:
+      - name: credit_id
+        data_tests:
+          - unique
+          - not_null
+      - name: account_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('base_accounts')
+                field: account_id
+              config:
+                severity: warn
+      - name: event_date
+        data_tests:
+          - not_null
+      - name: currency
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [EUR, USD, INR]
+      - name: amount
+        data_tests:
+          - not_null
+      - name: reason
+        data_tests:
+          - not_null
+  - name: base_chargebacks
+    description: Chargebacks, one row per status change; event_date is the original payment's date (ADR-0008). Table base.chargebacks.
+    config:
+      event_time: event_date
+    data_tests:
+      - unique:
+          column_name: "chargeback_id || '|' || status"
+    columns:
+      - name: chargeback_id
+        data_tests:
+          - not_null
+      - name: payment_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('base_payments')
+                field: payment_id
+              config:
+                severity: warn
+      - name: account_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('base_accounts')
+                field: account_id
+              config:
+                severity: warn
+      - name: event_date
+        data_tests:
+          - not_null
+      - name: status_date
+        data_tests:
+          - not_null
+      - name: status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [opened, won, lost]
+      - name: currency
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [EUR, USD, INR]
+      - name: amount
+        data_tests:
+          - not_null
+      - name: fee
+        data_tests:
+          - not_null

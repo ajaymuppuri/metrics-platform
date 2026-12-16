@@ -52,9 +52,10 @@ metrics-platform/
 │   ├── test_orchestration.py Dagster: asset graph mirrors the layers; one day vs a range
 │   ├── test_landing.py       Spike generator and raw loader; the revenue fixture command
 │   ├── test_raw_loading.py   Raw loading of every table on the revenue fixture: rows per day, whole tables, a second batch
+│   ├── test_base_models.py   base models on the revenue fixture: rows after dedupe, normalised values, types, chargeback keys
 │   ├── test_generator.py     SaaS generator: determinism, integrity, FX, cross-border share, money consistency, late refunds and credits, chargeback lifecycle, drop equals a full generation
 │   ├── test_landing_sensor.py Landing sensor, evaluated directly
-│   ├── test_auto_refresh.py  Automation conditions, evaluated directly
+│   ├── test_auto_refresh.py  Automation conditions, evaluated directly (daily days, whole tables)
 │   ├── test_metrics_api.py   Metrics API: every endpoint on the spike lake, golden values, sandbox
 │   ├── test_mcp_server.py    MCP tools through the MCP SDK client, in-process and over stdio
 │   ├── test_clickhouse_spike.py  ClickHouse mechanics for the sink: Arrow insert, REPLACE PARTITION, empty days

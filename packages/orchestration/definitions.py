@@ -18,6 +18,9 @@
   changed days, and one run for a changed whole table.
 - automation (on by default, same interval): when a day of an upstream table changes,
   the same day of base, core_metrics and presentation is rebuilt, layer by layer.
+  Whole dbt tables (base.accounts, base.organizations, ...) are rebuilt when any day of their
+  raw source changes. Daily tables ignore the updates of whole tables (a new account must not
+  rebuild every day) but wait for a whole-table rebuild that is requested or running.
 - ClickHouse (only when CLICKHOUSE_ENABLED=1, which `make run` sets unless CLICKHOUSE=0):
   every daily core_metrics table gets clickhouse/core_metrics/<table>, which copies the
   same day into ClickHouse after the lake rebuilds it (clickhouse_sink.py), and a
@@ -90,12 +93,43 @@ PARTITIONED = "config.incremental_strategy:microbatch"
 
 # Dagster's eager() only acts on the latest partition (today). Late rows land in earlier days,
 # so drop that limit: any day whose upstream day was updated is rebuilt, once its upstream
-# days exist and nothing upstream is still running.
-REFRESH_CHANGED_DAYS = (
-    AutomationCondition.eager()
-    .without(AutomationCondition.in_latest_time_window())
-    .with_label("eager_any_day")
-)
+# days exist and nothing upstream is still running. This is eager() written out, so that the
+# updates of whole tables can be ignored (REFRESH_CHANGED_DAYS, built once the manifest is read).
+
+
+def refresh_changed_days(whole_tables: AssetSelection) -> AutomationCondition:
+    """Daily tables: rebuild a day when an upstream day changed.
+
+    The update of a whole table (a new account) doesn't trigger a rebuild: it would mean every
+    day. A change to existing rows of a whole table needs a full rebuild (make lake, or a
+    backfill). But a day waits while a whole table is being rebuilt or has just been requested,
+    so it never reads a table that is about to change. "Being rebuilt" includes the whole
+    table's own raw source still loading: the landing sensor starts raw days as separate runs,
+    so the whole table's raw can finish after the day's own raw.
+    """
+    return (
+        (
+            AutomationCondition.newly_missing()
+            | AutomationCondition.any_deps_updated().ignore(whole_tables)
+        ).since_last_handled()
+        & ~AutomationCondition.any_deps_missing()
+        & ~AutomationCondition.any_deps_in_progress()
+        & ~AutomationCondition.any_deps_match(
+            AutomationCondition.any_deps_updated().since(AutomationCondition.newly_updated())
+            | AutomationCondition.any_deps_in_progress()
+        ).allow(whole_tables)
+        & ~AutomationCondition.in_progress()
+    ).with_label("eager_any_day")
+
+
+# Whole tables: rebuilt when any day of the raw source changes. eager() would wait for every
+# partition of a daily raw parent, and today's never has landing files, so it would never fire:
+# no "missing parents" check here.
+REFRESH_WHOLE_TABLE = (
+    AutomationCondition.any_deps_updated().since_last_handled()
+    & ~AutomationCondition.any_deps_in_progress()
+    & ~AutomationCondition.in_progress()
+).with_label("any_dep_updated")
 
 dbt_project = DbtProject(project_dir=DBT_DIR, profiles_dir=DBT_DIR)
 
@@ -117,6 +151,17 @@ if dbt_manifest_is_stale():
     dbt_project.preparer.prepare(dbt_project)
 
 
+def whole_table_keys() -> list[AssetKey]:
+    """Asset keys of the dbt models that aren't microbatch (base.accounts, the time spine, ...)."""
+    manifest = json.loads(Path(dbt_project.manifest_path).read_text())
+    return [
+        LayerTranslator().get_asset_key(node)
+        for node in manifest["nodes"].values()
+        if node["resource_type"] == "model"
+        and node["config"].get("incremental_strategy") != "microbatch"
+    ]
+
+
 class LayerTranslator(DagsterDbtTranslator):
     """Name and group assets the way the lake names tables: layer/table."""
 
@@ -133,13 +178,16 @@ class LayerTranslator(DagsterDbtTranslator):
     def get_automation_condition(
         self, dbt_resource_props: Mapping[str, Any]
     ) -> AutomationCondition | None:
-        """Daily tables rebuild a day as soon as an upstream table changes for that day."""
+        """Daily tables rebuild a day as soon as an upstream table changes for that day; whole
+        tables rebuild when their upstream changes."""
         if dbt_resource_props.get("config", {}).get("incremental_strategy") == "microbatch":
             return REFRESH_CHANGED_DAYS
-        return None
+        return REFRESH_WHOLE_TABLE
 
 
 translator = LayerTranslator()
+WHOLE_TABLES = AssetSelection.assets(*whole_table_keys())
+REFRESH_CHANGED_DAYS = refresh_changed_days(WHOLE_TABLES)
 
 
 def raw_key(table: str) -> AssetKey:
@@ -309,7 +357,7 @@ def dbt_daily_tables(context: AssetExecutionContext, dbt: DbtCliResource):
     name="dbt_whole_tables",
 )
 def dbt_whole_tables(context: AssetExecutionContext, dbt: DbtCliResource):
-    """Unpartitioned models (the time spine): rebuilt whole."""
+    """Unpartitioned models (base dimension tables, the time spine): rebuilt whole."""
     yield from dbt.cli(["build"], context=context).stream()
 
 

@@ -11,7 +11,7 @@ A batch is one delivery. Batch 1 is what the source knew on 11-02; batch 2 was d
 | Batch | Files |
 |---|---|
 | 1 | `organizations`, `countries`, `plans` (`full/`); `fx_rates` 11-01, 11-02; `accounts`, `subscriptions`, `invoice_lines`, `payments` 11-01; `purchases`, `payments` 11-02; `chargebacks` 11-01 (a3's dispute **opened**, status date 11-02) |
-| 2 | `fx_rates` 11-03; `credits` 11-03; `refunds` 11-02 (**late**: a2's refund, delivered a day after its date); `invoice_lines` 11-01 (a4's line **re-sent**); `chargebacks` 11-01 (a3's dispute **lost**, status date 11-03; a1's dispute **opened**, status date 11-03) |
+| 2 | `fx_rates` 11-03; `credits` 11-03; `refunds` 11-02 (**late**: a2's refund, delivered a day after its date); `invoice_lines` 11-01 (a4's line **re-sent** with the corrected amount: batch 1 has USD 95.00, batch 2 USD 59.00, which wins); `chargebacks` 11-01 (a3's dispute **lost**, status date 11-03; a1's dispute **opened**, status date 11-03) |
 
 Chargebacks are filed under the original payment's date (`payment_date`, ADR-0008): all three rows sit in `chargebacks/event_date=2026-11-01/`, in the batch delivered on their `status_date`.
 
