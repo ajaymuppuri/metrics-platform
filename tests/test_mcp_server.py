@@ -71,10 +71,11 @@ def test_list_metrics_resolves_a_synonym(server):
 
 
 def test_list_metrics_says_when_no_metric_matches(server):
-    content = call(server, "list_metrics", search="NR").structured_content
+    content = call(server, "list_metrics", search="churn").structured_content
     assert content["metrics"] == []
     assert content["message"].startswith("No matching metric")
-    assert content["available"] == ["spike_revenue"]
+    assert "spike_revenue" in content["available"]
+    assert "net_revenue" in content["available"]
 
 
 def test_describe_metric_includes_lineage(server):
@@ -93,9 +94,9 @@ def test_describe_metric_includes_the_sql_by_day(server):
 
 
 def test_unknown_metric_is_a_structured_tool_error(server):
-    error = error_of(call(server, "describe_metric", name="net_revenue"))
+    error = error_of(call(server, "describe_metric", name="churn_rate"))
     assert error["code"] == "unknown_metric"
-    assert error["available"] == ["spike_revenue"]
+    assert "net_revenue" in error["available"]
 
 
 def test_compile_returns_sql_without_running(server):
@@ -145,3 +146,25 @@ def test_server_runs_over_stdio_like_claude_starts_it(lake: Path):
     result = anyio.run(go)
     assert not result.is_error
     assert result.structured_content["rows"] == [[108.0]]  # 10 + 49 + 49 on 2026-11-01
+
+
+def test_list_metrics_resolves_nr_to_net_revenue(server):
+    result = call(server, "list_metrics", search="NR")
+    assert not result.is_error
+    assert result.structured_content["metrics"][0]["name"] == "net_revenue"
+
+
+def test_run_net_revenue_for_org_a_in_germany(server):
+    content = call(
+        server,
+        "run_metric_query",
+        metrics=["net_revenue"],
+        where=[
+            "{{ Dimension('revenue__org_id') }} = 'org_a'",
+            "{{ Dimension('revenue__country_code') }} = 'DE'",
+        ],
+        start="2026-11-01",
+        end="2026-11-03",
+    ).structured_content
+    assert content["rows"] == [[4550.20]]  # 5,039.00 + 20.00 - 508.80
+    assert "daily_revenue" in content["sql"]

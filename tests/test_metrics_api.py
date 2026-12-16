@@ -53,7 +53,11 @@ def test_health_is_small_and_ok_when_everything_is_built(client: TestClient):
         "problems",
         "limits",
     }
-    assert (body["status"], body["metrics"], body["problems"]) == ("ok", 1, [])
+    assert (body["status"], body["metrics"], body["problems"]) == (
+        "ok",
+        12,
+        [],
+    )  # spike + 11 revenue
     assert isinstance(body["snapshot_id"], int)
     assert body["definitions_updated_at"]
     assert body["limits"]["max_rows"] == 100
@@ -61,8 +65,9 @@ def test_health_is_small_and_ok_when_everything_is_built(client: TestClient):
 
 
 def test_metrics_lists_one_flat_object_per_metric(client: TestClient):
-    [metric] = client.get("/metrics").json()
-    assert metric == {
+    metrics = {m["name"]: m for m in client.get("/metrics").json()}
+    assert len(metrics) == 12
+    assert metrics["spike_revenue"] == {
         "name": "spike_revenue",
         "label": "Spike revenue",
         "description": "Sum of spike revenue in EUR.",
@@ -76,7 +81,7 @@ def test_metrics_lists_one_flat_object_per_metric(client: TestClient):
     }
 
 
-@pytest.mark.parametrize("search", ["SR", "sr", "spike rev", "revenue", "Spike revenue"])
+@pytest.mark.parametrize("search", ["SR", "sr", "spike rev", "spike revenue", "Spike revenue"])
 def test_metrics_search_matches_names_labels_and_synonyms(client: TestClient, search: str):
     assert [m["name"] for m in client.get("/metrics", params={"search": search}).json()] == [
         "spike_revenue"
@@ -88,7 +93,7 @@ def test_metrics_search_with_no_match_is_empty(client: TestClient):
 
 
 def test_metric_detail_is_the_list_object_plus_definition_dimensions_lineage(client: TestClient):
-    [listed] = client.get("/metrics").json()
+    listed = next(m for m in client.get("/metrics").json() if m["name"] == "spike_revenue")
     body = client.get("/metrics/spike_revenue").json()
     assert {k: body[k] for k in listed} == listed
     assert set(body) - set(listed) == {
@@ -357,3 +362,67 @@ def test_health_before_anything_is_built_is_degraded_not_an_error(docs_client: T
         "dbt definitions missing: run `make dbt ARGS=parse` (or `make lake`)",
         "lake missing: run `make lake`",
     ]
+
+
+# -- revenue metrics (#33): the revenue fixture, hand-worked in test_core_metrics.py ------------
+
+ORG = "revenue__org_id"
+COUNTRY = "revenue__country_code"
+
+
+def test_search_nr_finds_net_revenue_first(client: TestClient):
+    found = client.get("/metrics", params={"search": "NR"}).json()
+    assert found[0]["name"] == "net_revenue"
+    assert found[0]["certified"] is True
+    assert found[0]["synonyms"] == ["NR", "NR revenue", "net revenue"]
+    assert (found[0]["currency"], found[0]["revenue_timing"]) == ("EUR", "event_date")
+
+
+def test_run_net_revenue_for_org_a_in_germany(client: TestClient):
+    body = client.post(
+        "/query/run",
+        json={
+            "metrics": ["net_revenue"],
+            "where": [
+                f"{{{{ Dimension('{ORG}') }}}} = 'org_a'",
+                f"{{{{ Dimension('{COUNTRY}') }}}} = 'DE'",
+            ],
+            "start": "2026-11-01",
+            "end": "2026-11-03",
+        },
+    ).json()
+    # 5,039.00 gross + 20.00 purchases - 508.80 discounts = 4,550.20
+    assert body["rows"] == [[4550.20]]
+
+
+def test_net_revenue_detail_lists_the_new_dimensions_and_lineage_reaches_raw(client: TestClient):
+    body = client.get("/metrics/net_revenue").json()
+    names = {d["name"] for d in body["dimensions"]}
+    assert {
+        ORG,
+        COUNTRY,
+        "revenue__plan_tier",
+        "revenue__payment_method",
+        "metric_time__day",
+    } <= names
+    assert "revenue__org_name" not in names
+    tables = {t["table"] for t in body["lineage"]}
+    assert {"core_metrics.daily_revenue", "core_metrics.revenue_events"} <= tables
+    raw = {t for t in tables if t.startswith("raw.")}
+    assert raw == {
+        f"raw.{t}"
+        for t in [
+            "invoice_lines",
+            "purchases",
+            "refunds",
+            "credits",
+            "chargebacks",
+            "payments",
+            "fx_rates",
+            "accounts",
+            "organizations",
+            "countries",
+            "subscriptions",
+            "plans",
+        ]
+    }

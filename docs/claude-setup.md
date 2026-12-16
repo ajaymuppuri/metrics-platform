@@ -36,7 +36,7 @@ prints an entry with absolute paths. Add it under `mcpServers` in `~/Library/App
 | `compile_metric_query(...)` | The MetricFlow SQL for a query, not run |
 | `run_metric_query(...)` | Runs it read-only: rows, whether they were truncated, and the SQL |
 
-Query arguments: `metrics`, `group_by` (e.g. `metric_time__day`, `__week`, `__month`, or a dimension from `describe_metric`), `where` (MetricFlow filters such as `{{ Dimension('spike_revenue_row__plan_tier') }} = 'pro'`), `order_by` (`-` prefix for descending), `start` / `end` (inclusive `YYYY-MM-DD`), `limit`. Rows are capped at 1,000 and queries at 30 s (`METRICS_MAX_ROWS`, `METRICS_QUERY_TIMEOUT` in the server's environment).
+Query arguments: `metrics`, `group_by` (e.g. `metric_time__day`, `__week`, `__month`, or a dimension from `describe_metric`), `where` (MetricFlow filters such as `{{ Dimension('revenue__country_code') }} = 'DE'`), `order_by` (`-` prefix for descending), `start` / `end` (inclusive `YYYY-MM-DD`), `limit`. Rows are capped at 1,000 and queries at 30 s (`METRICS_MAX_ROWS`, `METRICS_QUERY_TIMEOUT` in the server's environment).
 
 There's no free-form SQL tool (ADR-0006).
 
@@ -45,6 +45,8 @@ There's no free-form SQL tool (ADR-0006).
 - "Which metrics do we have?"
 - "What was daily spike revenue in the first week of November?"
 - "Show spike revenue by plan tier on 2026-11-03, and the SQL you used."
+- "What was NR for Org A in Germany in November?" — Claude should use `net_revenue` filtered on `revenue__org_id` = `org_a` and `revenue__country_code` = `DE`, and show the SQL (4,550.20 on the generated fixture days 2026-11-01..03).
+- "What's the chargeback rate?"
 - "What's our churn rate?" — no metric covers it, so Claude should say so rather than guess.
 
 ## Troubleshooting

@@ -5,7 +5,7 @@ The metrics layer: daily rollups that metric definitions sit on. Reads `base` on
 What happens between `base` and `core_metrics`:
 - **Business logic**: joins between base tables and rules such as net revenue = gross + purchases − discounts − credits − refunds − lost chargebacks are defined here, once.
 - **Aggregation**: one row per day and per dimension the metrics can be sliced by.
-- **Metric definitions**: MetricFlow semantic models and metrics live next to these tables (`_spike.yml`).
+- **Metric definitions**: MetricFlow semantic models and metrics live next to these tables (`_daily_revenue.yml`, `_spike.yml`).
 
 This layer is the source of truth for numbers: the Metrics API, Claude and ClickHouse read it.
 
@@ -42,7 +42,7 @@ Dimensions come from the whole `base` tables (accounts, organizations, countries
 
 **Net revenue** = the sum of `amount_eur` where `counts_in_net_revenue` = gross + purchases − discounts − credits − refunds − lost chargebacks. There is no cap: a card payment that is both refunded and lost in a chargeback subtracts twice, as intended (the merchant pays out twice; ADR-0008).
 
-### `daily_revenue`: the rollup MetricFlow will sit on
+### `daily_revenue`: the rollup MetricFlow sits on
 
 Grain: `event_date × parent_org_id × org_id × country_code × region × plan_tier × billing_interval × payment_method × currency`. All amounts are positive (the metric subtracts): `gross_billed`, `purchases`, `discounts`, `credits`, `refunds`, `lost_chargebacks`, `chargeback_fees`, each as `*_eur` and `*_local` (the grain has one currency per row), plus the counts `invoice_lines, purchases, card_payments, chargebacks_opened, chargebacks_lost`.
 
@@ -111,7 +111,20 @@ A calendar: one row per day from a year before `lake_start_date` to three years 
 
 It is not copied to ClickHouse.
 
-### Semantic model and metric (`_spike.yml`)
+### Revenue semantic model and metrics (`_daily_revenue.yml`)
+
+One semantic model on `core_metrics_daily_revenue`, primary entity `revenue` (dimensions read `revenue__org_id`, `revenue__country_code`, …), time dimension `event_date` (→ `metric_time`). Categorical dimensions: `parent_org_id`, `org_id`, `country_code`, `region`, `plan_tier`, `billing_interval`, `payment_method`, `currency` (the table has no `org_name` column, so it is not a dimension). Measures: a `sum` of every `*_eur` column and of each count. Every metric carries the governance `meta` (owner, `certified: true`, synonyms, `currency: EUR`, `revenue_timing: event_date`).
+
+| Metric | Type | Definition |
+|---|---|---|
+| `gross_billed_revenue`, `purchases_revenue`, `discounts`, `credits`, `refunds`, `lost_chargebacks`, `chargeback_fees` | simple | the sum of the matching `*_eur` measure (positive) |
+| `card_payments`, `chargebacks_opened` | simple | counts; the inputs of `chargeback_rate` (a ratio needs metrics, not measures) |
+| `net_revenue` (synonyms NR, NR revenue, net revenue) | derived | `gross_billed_revenue + purchases_revenue - discounts - credits - refunds - lost_chargebacks`; fees are not in it |
+| `chargeback_rate` | ratio | `chargebacks_opened / card_payments`, per payment day (ADR-0008) |
+
+Golden values on the revenue fixture (`tests/test_core_metrics.py`): NR for `org_a` in `DE` over 2026-11-01..03 is 4,550.20; all units and countries together 4,633.89; `chargeback_rate` 2/6.
+
+### Spike semantic model and metric (`_spike.yml`)
 
 MetricFlow's definitions sit next to the tables they describe.
 
