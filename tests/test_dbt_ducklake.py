@@ -169,6 +169,7 @@ def test_each_layer_builds_its_table(lake: Path):
         "core_metrics.daily_revenue",
         "core_metrics.metricflow_time_spine",
         "presentation.spike_daily_revenue",
+        "presentation.daily_revenue",
         *(f"raw.{t}" for t in revenue_tables),
         *(f"base.{t}" for t in revenue_tables),
     }

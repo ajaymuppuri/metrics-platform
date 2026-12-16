@@ -8,3 +8,20 @@ models:
     columns:
       - name: event_date
         data_tests: [unique, not_null]
+
+  - name: presentation_daily_revenue
+    description: >
+      Daily net revenue (NR) and its components in EUR, one row per day and business unit.
+      Table presentation.daily_revenue.
+    config:
+      event_time: event_date
+    data_tests:
+      - unique:
+          column_name: "event_date || '|' || org_id"
+    columns:
+      - name: event_date
+        data_tests: [not_null]
+      - name: org_id
+        data_tests: [not_null]
+      - name: net_revenue_eur
+        data_tests: [not_null]
