@@ -161,11 +161,32 @@ def test_default_config_cross_border_share_and_size():
     }
 
 
+@pytest.mark.parametrize("accounts", [1, 2, 3, 7, 60])
+def test_accounts_produces_exactly_that_many_and_day_one_has_customers(accounts):
+    """N accounts for every N >= 1, and the first day always gets at least one.
+
+    Day 1 takes what the seeded draws for the other days leave of N, and the draws are
+    capped at N - 1 in total. By hand: N=1 -> every other day gets 0, day 1 gets 1;
+    N=2 -> at most 1 on the other days, so day 1 gets at least 1; and so on up to N=60.
+    The draws themselves are seeded, so only the totals are asserted.
+    """
+    cfg = saas.Config(seed=42, accounts=accounts, days=46, as_of=date(2026, 12, 16))
+    created = [a["created_date"] for a in saas.simulate(cfg)["accounts"]]
+    assert len(created) == accounts
+    assert created.count(cfg.start) >= 1
+    assert all(cfg.start <= d <= cfg.as_of for d in created)
+
+
+def test_a_one_day_history_puts_every_account_on_day_one():
+    cfg = saas.Config(seed=42, accounts=5, days=1, as_of=AS_OF)
+    assert {a["created_date"] for a in saas.simulate(cfg)["accounts"]} == {cfg.start}
+
+
 def test_new_accounts_on_a_day_do_not_depend_on_as_of():
     """drop extends the window, so a day's draws must not change when as_of moves."""
-    later = saas.Config(42, 20, 14, AS_OF + timedelta(days=1))
+    later = saas.Config(42, 20, 14, AS_OF + timedelta(days=1), start=SMALL.start)
     for k in range(1, 13):  # days after the launch day of both windows
-        day = SMALL.start + timedelta(days=k + 1)
+        day = SMALL.start + timedelta(days=k)
         assert saas._new_accounts_on(SMALL, day) == saas._new_accounts_on(later, day)
     day = AS_OF + timedelta(days=1)
     extended = saas.simulate(SMALL, through=day)["fx_rates"]
