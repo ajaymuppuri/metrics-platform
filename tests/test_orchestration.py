@@ -68,12 +68,21 @@ def key(path: str) -> AssetKey:
     return AssetKey(path.split("/"))
 
 
+# The revenue tables in base: whole (latest state per id) and daily (microbatch).
+BASE_WHOLE_TABLES = ["organizations", "countries", "plans", "accounts", "subscriptions"]
+BASE_DAILY_TABLES = [
+    "fx_rates", "invoice_lines", "purchases", "payments", "refunds", "credits", "chargebacks",
+]  # fmt: skip
+
+
 def test_assets_mirror_the_lake_layers(defs_module):
     graph = defs_module.defs.get_repository_def().asset_graph
     expected = {
         # asset: (group, partitioned, upstream)
         **{f"raw/{t}": ("raw", k == "daily", set()) for t, k in EXPECTED_RAW_TABLES.items()},
         "base/spike_events": ("base", True, {"raw/spike_events"}),
+        **{f"base/{t}": ("base", False, {f"raw/{t}"}) for t in BASE_WHOLE_TABLES},
+        **{f"base/{t}": ("base", True, {f"raw/{t}"}) for t in BASE_DAILY_TABLES},
         "core_metrics/metricflow_time_spine": ("core_metrics", False, set()),
         "core_metrics/spike_daily_revenue": ("core_metrics", True, {"base/spike_events"}),
         "presentation/spike_daily_revenue": (
@@ -115,11 +124,27 @@ def test_dbt_tests_are_asset_checks(defs_module):
     per_asset = {}
     for check in checks:
         per_asset.setdefault("/".join(check.asset_key.path), set()).add(check.name)
-    assert {asset: len(names) for asset, names in per_asset.items()} == {
-        "base/spike_events": 4,  # unique + not_null event_id, not_null event_date, accepted_values
-        "core_metrics/spike_daily_revenue": 2,  # not_null event_date, accepted_values
-        "presentation/spike_daily_revenue": 2,  # unique + not_null event_date
-    }
+    assert (
+        {asset: len(names) for asset, names in per_asset.items()}
+        == {
+            "base/spike_events": 4,  # unique + not_null event_id, not_null event_date, accepted_values
+            # Counted from dbt/models/base/_base_revenue.yml, test by test:
+            "base/organizations": 7,  # org_id 2, name, parent, country, currency 2
+            "base/countries": 5,  # country_code 2, name, region 2
+            "base/plans": 9,  # plan_id 2, tier 2, interval 2, currency 2, list_price
+            "base/accounts": 10,  # id 2, org 2, country 2, company, method 2, created
+            "base/subscriptions": 8,  # id 2, account 2, plan 2, started, changed
+            "base/fx_rates": 5,  # event_date, currency 2, rate, (event_date, currency) unique
+            "base/invoice_lines": 12,  # id 2, invoice, subscription 2, account 2, date, currency 2, 2 amounts
+            "base/purchases": 8,  # id 2, account 2, date, currency 2, amount
+            "base/payments": 15,  # id 2, account 2, date, type 2, source 3, method 2, currency 2, amount
+            "base/refunds": 13,  # as payments without method
+            "base/credits": 9,  # id 2, account 2, date, currency 2, amount, reason
+            "base/chargebacks": 14,  # id, payment 2, account 2, 2 dates, status 2, currency 2, 2 amounts, (id, status)
+            "core_metrics/spike_daily_revenue": 2,  # not_null event_date, accepted_values
+            "presentation/spike_daily_revenue": 2,  # unique + not_null event_date
+        }
+    )
 
 
 CLICKHOUSE_COPY = AssetKey(["clickhouse", "core_metrics", "spike_daily_revenue"])

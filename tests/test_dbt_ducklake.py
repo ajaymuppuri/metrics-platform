@@ -57,9 +57,14 @@ EXPECTED_DAILY_TOTALS = {
 
 
 def write_landing_and_load_raw(data_dir: Path) -> None:
-    """`make lake` without dbt: starting history into landing, then every day into raw."""
+    """`make lake` without dbt: starting history into landing, then every day into raw.
+
+    Also lands the revenue fixture (tests/fixtures/revenue/), so every raw table that `base`
+    reads exists. The fixture needs an empty landing folder, so it goes first.
+    """
     env = {**os.environ, "METRICS_DATA_DIR": str(data_dir)}
     for script, args in [
+        ("packages/generator/landing.py", ["fixture"]),
         ("packages/generator/landing.py", ["init"]),
         ("packages/orchestration/raw_loader.py", ["load-all"]),
     ]:
@@ -147,12 +152,18 @@ def test_each_layer_builds_its_table(lake: Path):
                 "SELECT schema_name, table_name FROM duckdb_tables() WHERE database_name = 'lake'"
             ).fetchall()
         }
+    revenue_tables = {
+        "organizations", "countries", "plans", "fx_rates", "accounts", "subscriptions",
+        "invoice_lines", "purchases", "payments", "refunds", "credits", "chargebacks",
+    }  # fmt: skip
     assert tables == {
         "raw.spike_events",
         "base.spike_events",
         "core_metrics.spike_daily_revenue",
         "core_metrics.metricflow_time_spine",
         "presentation.spike_daily_revenue",
+        *(f"raw.{t}" for t in revenue_tables),
+        *(f"base.{t}" for t in revenue_tables),
     }
 
 
