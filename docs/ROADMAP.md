@@ -30,7 +30,7 @@ Replaces PRs 2, 3 and 4 of the original plan. The data model is in [ADR-0008](ad
 10. #35 `make run` rebuilds from scratch (`FRESH=0` keeps the data). **Decided (2026-12-16):** the lake keeps `lake_start_date` 2026-11-01 and the generator's default history starts there (about 45 days to today; `DAYS=` overrides), so base tables keep every generated day and no late refund points at an invoice from before the lake starts. `make lake` generates the history instead of copying a fixed one. The landing sensor's first tick on a fresh instance loads only days raw doesn't hold. Follow-up #51 (done): the generator writes a header-only batch for every daily table on each day without rows, so a dropped day always reaches `core_metrics`.
 11. #36 Retire PR 1's placeholder data (its tables, metric, example files and ClickHouse table), move its tests onto the revenue fixture and remove it from the docs. ✅
 
-**Status:** the epic is done. One follow-up stays open: #52 (a small `ACCOUNTS=` gives wrong account counts and can fail the build).
+**Status:** the epic is done. The #52 follow-up is done: `ACCOUNTS=N` gives exactly N accounts (day 1 at least 1), and a build passes when a daily table has no rows (tests for both).
 
 **Acceptance (epic)**
 - After `make run`, a fresh 500-account dataset (from 2026-11-01 to today) is generated, built through every layer and present in ClickHouse.

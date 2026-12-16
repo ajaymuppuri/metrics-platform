@@ -8,12 +8,18 @@ Determinism per day: the randomness for day D comes from
 `random.Random(f"{seed}:{table}:{D}")` (subscription changes add the subscription id),
 so the draws for day D don't depend on how many days were generated before it. FX rates
 walk from a fixed epoch, so a rate depends on its date alone, and the number of new
-accounts on a day depends on (seed, accounts, days, day) only, not on `as_of`.
+accounts on a day depends on (seed, accounts, days, start, day) only, not on `as_of`.
+Exactly `accounts` accounts are created (for every `accounts >= 1`): the seeded draws for the
+days after the first are capped so they leave at least one for day 1, which takes the rest
+(`LAUNCH_SHARE` is only the target for the draws' rate, about 20% of the accounts on day 1 at
+the default size). Days past the window (a `drop`) are drawn uncapped, on top of `accounts`.
 Known limit: the first day of the window gets the "launch" customers, so the active
 subscriptions after it, and with them the changes on a later day, depend on where the
 window starts. `drop` therefore extends the original window (`simulate(cfg, through=D)`),
 so its day equals a full generation with the same history start (`Config.start`), not one
 that starts later. `days` only sizes the account volume; `start` and `as_of` set the window.
+Exactly `accounts` accounts assumes `days` is the window length (`as_of - start + 1`): with a
+longer window than `days`, the days past `days` are drawn uncapped, on top of `accounts`.
 
 Money (invoice lines, purchases, payments, refunds, credits, chargebacks): every row also carries
 `arrival_date`, the day the source delivers it (not a landing column). It is decided by
@@ -40,7 +46,7 @@ from faker import Faker
 FX_EPOCH = date(2020, 1, 1)  # every FX walk starts here, whatever the history window
 FX_BASE = {"EUR": 1.0, "USD": 0.92, "INR": 0.011}  # EUR per one unit
 FX_MAX_STEP = 0.005  # daily change stays within +-0.5%
-LAUNCH_SHARE = 0.2  # share of accounts created on the first day, so day 1 has customers
+LAUNCH_SHARE = 0.2  # share of accounts drawn for day 1; day 1 gets the remainder, at least 1
 CROSS_BORDER = 0.10
 MONTHLY_CHANGE = 0.02  # upgrade or downgrade, per subscription and month
 MONTHLY_CANCEL = 0.015
@@ -305,12 +311,34 @@ def fx_rates(seed: int, start: date, through: date) -> list[dict]:
     return sorted(rows, key=lambda r: (r["rate_date"], r["currency"]))
 
 
-def _new_accounts_on(cfg: Config, day: date) -> int:
-    """Accounts created on an ordinary day: the same for any history window."""
+def _drawn_accounts_on(cfg: Config, day: date) -> int:
+    """The seeded draw of new accounts for an ordinary day, before the total is capped."""
     launch = round(cfg.accounts * LAUNCH_SHARE)
     rate = (cfg.accounts - launch) / max(cfg.days - 1, 1)
     rng = random.Random(f"{cfg.seed}:account_count:{day}")
     return int(rate) + (rng.random() < rate - int(rate))
+
+
+def _window_accounts(cfg: Config) -> list[int]:
+    """New accounts on each day after the first, `days - 1` values.
+
+    The draws are capped so that together they leave at least one account for day 1:
+    a cap only binds on small lakes (never at 500 accounts), because the draws add up
+    to about 80% of `accounts`, not to all of them.
+    """
+    counts, left = [], cfg.accounts - 1
+    for k in range(1, cfg.days):
+        count = min(_drawn_accounts_on(cfg, cfg.start + timedelta(days=k)), left)
+        counts.append(count)
+        left -= count
+    return counts
+
+
+def _new_accounts_on(cfg: Config, day: date) -> int:
+    """Accounts created on an ordinary day: the same for any `as_of`, and `through` days past
+    the window are drawn without the cap (they come on top of `accounts`)."""
+    k = (day - cfg.start).days
+    return _window_accounts(cfg)[k - 1] if 1 <= k < cfg.days else _drawn_accounts_on(cfg, day)
 
 
 def _pick(rng: random.Random, weights: dict[str, float]) -> str:
@@ -370,9 +398,8 @@ def simulate(config: Config, through: date | None = None) -> dict[str, list[dict
         t: [] for t in ["invoice_lines", "purchases", "payments", "refunds", "credits"]
     }
 
-    launch = cfg.accounts - sum(
-        _new_accounts_on(cfg, cfg.start + timedelta(days=k)) for k in range(1, cfg.days)
-    )
+    window = _window_accounts(cfg)
+    launch = cfg.accounts - sum(window)  # day 1 takes the rest: at least 1, so N accounts in all
     day = cfg.start
     while day <= through:
         # Changes to subscriptions that existed before today.
@@ -404,7 +431,10 @@ def simulate(config: Config, through: date | None = None) -> dict[str, list[dict
                 del active[sub_id]
 
         # New accounts, each with its first subscription.
-        count = launch if day == cfg.start else _new_accounts_on(cfg, day)
+        k = (day - cfg.start).days
+        count = (
+            launch if k == 0 else window[k - 1] if k < cfg.days else _drawn_accounts_on(cfg, day)
+        )
         rng = random.Random(f"{cfg.seed}:accounts:{day}")
         fake.seed_instance(rng.getrandbits(32))
         for n in range(1, count + 1):
