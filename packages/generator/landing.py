@@ -284,7 +284,12 @@ def last_landed_day() -> date:
 
 
 def cmd_drop_saas() -> None:
-    saved = json.loads((landing_root() / CONFIG_FILE).read_text())
+    config_path = landing_root() / CONFIG_FILE
+    if not config_path.exists():
+        sys.exit(
+            f"{config_path} is missing: drop needs a landing made by `make lake`, not the fixture"
+        )
+    saved = json.loads(config_path.read_text())
     cfg = saas.Config(
         saved["seed"],
         saved["accounts"],
@@ -377,7 +382,11 @@ def main() -> None:
             sys.exit(f"--as-of {args.as_of} is before the history start {start}")
         cmd_generate(saas.Config(args.seed, args.accounts, days, args.as_of, start))
     elif not saas_present():
-        sys.exit("The landing folder is empty. Start with: make lake")
+        message = "The landing folder is empty. Start with: make lake"
+        if args.command == "status":
+            print(message)  # informational: not an error
+        else:
+            sys.exit(message)
     elif args.command == "drop":
         for _ in range(args.days):
             cmd_drop_saas()

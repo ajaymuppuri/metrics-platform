@@ -100,7 +100,7 @@ Copies the `core_metrics` tables into a local ClickHouse. See DESIGN.md §7a and
 **Scope**
 - CI: a `clickhouse/clickhouse-server` service container (pinned), with `CLICKHOUSE_*` settings passed to `make test`.
 - `tests/conftest.py`: a ClickHouse client fixture (skips locally without a server, fails in CI) and a throwaway database per test.
-- A test file (since folded into `tests/test_clickhouse_sink.py`): Arrow from DuckDB round-trips exactly; `REPLACE PARTITION` from a staging table swaps exactly one day, twice without duplicates; what `DROP PARTITION` and `REPLACE PARTITION` do on a day with no rows.
+- A test file (`tests/test_clickhouse_replace_partition.py`): Arrow from DuckDB round-trips exactly; `REPLACE PARTITION` from a staging table swaps exactly one day, twice without duplicates; what `DROP PARTITION` and `REPLACE PARTITION` do on a day with no rows.
 
 **Acceptance**
 - CI green, with the ClickHouse tests run (not skipped); locally without ClickHouse they skip.
@@ -115,7 +115,7 @@ Copies the `core_metrics` tables into a local ClickHouse. See DESIGN.md §7a and
 - Tests: copy and check against ClickHouse in CI (`tests/test_clickhouse_sink.py`), the asset graph and DDL coverage (`tests/test_orchestration.py`), automation (`tests/test_auto_refresh.py`).
 
 **Acceptance**
-- With `make run` up and the starting history, `make ch-load` fills `core_metrics.revenue_events` and `core_metrics.daily_revenue` in ClickHouse, and every check passes.
+- With `make run` up and the full history landed, `make ch-load` fills `core_metrics.revenue_events` and `core_metrics.daily_revenue` in ClickHouse, and every check passes.
 - A day changed by `make drop` / `make undrop` is re-copied in ClickHouse by itself, and only that day.
 - With `CLICKHOUSE=0`, Dagster loads and runs without ClickHouse installed.
 - CI green, with the ClickHouse tests run.

@@ -138,7 +138,7 @@ def test_metric_detail_has_the_sql_that_gives_it_by_day(client: TestClient):
         },
     ).json()["sql"]
     assert sql == same_request, "the field is exactly what /query/compile returns"
-    assert "SUM(" in sql
+    assert "SUM(gross_billed_eur)" in sql
     assert '"lake"."core_metrics"."daily_revenue"' in sql
     assert "ORDER BY metric_time__day" in sql
 
@@ -193,7 +193,7 @@ def test_compile_returns_metricflow_sql_on_the_lake(client: TestClient):
     assert response.status_code == 200
     sql = response.json()["sql"]
     assert '"lake"."core_metrics"."daily_revenue"' in sql
-    assert "SUM(" in sql
+    assert "SUM(gross_billed_eur)" in sql
 
 
 def test_run_daily_totals_match_the_golden_values(client: TestClient):
@@ -271,15 +271,18 @@ def test_unknown_group_by_is_a_structured_400(client: TestClient):
     assert TIER in error["message"]  # MetricFlow suggests the right name
 
 
-def test_a_filter_cannot_add_a_second_statement(client: TestClient):
+@pytest.mark.parametrize("metric", ["refunds", "net_revenue"])
+def test_a_filter_cannot_add_a_second_statement(client: TestClient, metric: str, tmp_path: Path):
     # A simple metric (refunds): the filter lands at the top of its query. In a derived metric's
-    # SQL it sits inside a subquery, where DuckDB's own parser rejects the second statement.
+    # SQL (net_revenue) it sits inside a subquery, where DuckDB's parser rejects the statement.
+    target = tmp_path / "x.csv"
     response = client.post(
         "/query/run",
-        json={"metrics": ["refunds"], "where": ["1=1; COPY (SELECT 1) TO '/tmp/x.csv'"]},
+        json={"metrics": [metric], "where": [f"1=1; COPY (SELECT 1) TO '{target}'"]},
     )
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "not_a_select"
+    assert not target.exists()
 
 
 def test_a_filter_cannot_read_files_outside_the_lake(client: TestClient):

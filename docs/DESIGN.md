@@ -243,7 +243,7 @@ A local ClickHouse server holds a copy of the **core metrics layer only**, for a
 - **Not a source of truth:** MetricFlow, the Metrics API and the MCP server read DuckLake only.
 
 
-**Findings from the ClickHouse mechanics check (PR 9a, ClickHouse 26.8.46.6 in CI; the sink tests in `tests/test_clickhouse_sink.py` keep exercising them):**
+**Findings from the ClickHouse mechanics check (PR 9a, ClickHouse 26.8.46.6 in CI; `tests/test_clickhouse_replace_partition.py` keeps exercising them; the sink tests in `tests/test_clickhouse_sink.py` cover the copy built on them):**
 - DuckDB → Arrow → `clickhouse_connect.insert_arrow` round-trips exactly: `date32` → `Date`, `string` → `LowCardinality(String)`, `decimal128(18, 2)` → `Decimal(18, 2)` (values come back as `Decimal('98.00')`), `int64` → `Int64`, columns in the same order. In DuckDB 1.5, `.arrow()` returns a `RecordBatchReader`; call `.read_all()` for a table.
 - `ALTER TABLE t REPLACE PARTITION '<day>' FROM _stage_t` swaps exactly that day and is idempotent; the stage can be truncated and reused. The stage must be created `AS` the target (same structure, engine, partition key).
 - **A day with no rows:** `REPLACE PARTITION` from a stage without that day **fails** (error 36, "source table has no parts in partition") and leaves the day as it was. `DROP PARTITION '<day>'` empties it, and is not an error when the day has no data. So the sink drops the partition when the lake has no rows for the day.

@@ -100,7 +100,7 @@ def test_describe_metric_includes_lineage(server):
 
 def test_describe_metric_includes_the_sql_by_day(server):
     sql = call(server, "describe_metric", name="net_revenue").structured_content["sql"]
-    assert "SUM(" in sql
+    assert "SUM(gross_billed_eur)" in sql
     assert '"lake"."core_metrics"."daily_revenue"' in sql
 
 

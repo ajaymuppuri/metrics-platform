@@ -16,7 +16,7 @@ swapped into a native MergeTree table:
 
 A day with no rows in the lake is dropped instead: REPLACE PARTITION refuses an empty
 source (ClickHouse error 36), and DROP PARTITION is safe even when the day has no data
-(tests/test_clickhouse_sink.py).
+(tests/test_clickhouse_replace_partition.py).
 
 Settings (defaults match the local server `make run` starts):
     CLICKHOUSE_HOST localhost, CLICKHOUSE_PORT 8123, CLICKHOUSE_USER default,

@@ -102,6 +102,7 @@ def test_a_changed_raw_day_rebuilds_that_day_in_every_layer_in_one_go(lake_state
     materialized(instance, RAW, "2026-11-03")  # e.g. the landing sensor reloaded this day
     result = evaluate_automation_conditions(defs, instance, cursor=cursor)
     assert requested(result) == {table: {"2026-11-03"} for table in CHAIN}
+    assert result.total_requested == len(CHAIN)  # one day of each, no other base table
 
     for key in [BASE, EVENTS, CORE, PRESENTATION]:
         materialized(instance, key, "2026-11-03")  # the run finished
