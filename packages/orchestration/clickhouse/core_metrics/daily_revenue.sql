@@ -1,6 +1,6 @@
 -- ClickHouse copy of the lake table core_metrics.daily_revenue (DESIGN.md §7a).
--- Column types follow dbt/models/core_metrics/core_metrics_daily_revenue.sql: the amounts are decimal(18, 2) and the counts are count(*) filters, BIGINT in
--- DuckDB.
+-- Column types follow dbt/models/core_metrics/core_metrics_daily_revenue.sql: the amounts are
+-- decimal(18, 2) and the counts are count(*) filters, BIGINT in DuckDB.
 -- {database} is CLICKHOUSE_DATABASE (default core_metrics); tests use a throwaway one.
 -- Change a column in the dbt model, change it here in the same PR: the matches_lake check
 -- fails when the column lists differ.
