@@ -189,7 +189,7 @@ Larger work is planned as an epic on GitHub, then built by agents. Start Claude 
 
 1. `/plan-epic <idea>`: Claude asks questions until the design is clear. Once you lock it and approve the list of issues, it creates the epic and its sub-issues.
 2. `/run-epic <epic number>`: takes up to three unblocked issues. For each, Sonnet implements it in its own worktree, Opus reviews it, and a PR is opened. Add issue numbers to limit it to those: `/run-epic 25 26`.
-3. You review and merge, then run `/run-epic` again for the issues that unblocks. Claude never merges.
+3. Claude merges a PR itself only when the Opus review approved it, no question to you about that issue is open, and CI is green. Otherwise you review and merge. Then run `/run-epic` again for the issues that unblocks.
 
 ## Other commands
 
