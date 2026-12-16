@@ -226,9 +226,15 @@ def write_table_file(table: str, folder: str, batch: int, rows: list[dict], seed
     return path
 
 
-def write_event_rows(table: str, batch: int, rows: list[dict], seed: int) -> list[Path]:
+def write_event_rows(
+    table: str, batch: int, rows: list[dict], seed: int, days: list[date] = ()
+) -> list[Path]:
+    """One file per day with rows, and a header-only file for each of `days` without rows.
+
+    A day with no file would leave raw/base for that day missing in Dagster, and the automation
+    never builds the core_metrics day above it; a header-only batch loads as an empty day."""
     column = DATE_COLUMN[table]
-    by_day: dict[date, list[dict]] = {}
+    by_day: dict[date, list[dict]] = {day: [] for day in days}
     for row in rows:
         by_day.setdefault(row[column], []).append(row)
     return [
@@ -245,8 +251,9 @@ def cmd_generate(cfg: "saas.Config") -> None:
     root.mkdir(parents=True, exist_ok=True)
     for table in WHOLE_TABLES:
         write_table_file(table, "full", 1, tables[table], cfg.seed)
+    window = [cfg.start + timedelta(days=i) for i in range((cfg.as_of - cfg.start).days + 1)]
     for table in DATE_COLUMN:
-        write_event_rows(table, 1, tables[table], cfg.seed)
+        write_event_rows(table, 1, tables[table], cfg.seed, window)
     config = {
         "seed": cfg.seed,
         "accounts": cfg.accounts,
@@ -313,7 +320,7 @@ def cmd_drop_saas() -> None:
             for r in tables[table]
             if r.get("arrival_date", r[column]) < day and rng.random() < RESEND_SHARE
         ]
-        changed += write_event_rows(table, batch, rows, cfg.seed)
+        changed += write_event_rows(table, batch, rows, cfg.seed, [day])
     print(f"Dropped batch {batch:04d} ({len(changed)} files) for {day}")
     for path in changed:
         print(f"  + {path.relative_to(landing_root())}")

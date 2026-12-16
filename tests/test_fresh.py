@@ -5,7 +5,7 @@ import json
 import os
 import subprocess
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -174,3 +174,70 @@ def test_record_build_splits_the_clickhouse_copies_from_the_rest(tmp_path, monke
             k for k in defs.resolve_asset_graph().get_all_asset_keys() if k.path[0] == "clickhouse"
         ]
         assert fresh.record_build(defs, instance, clickhouse=True) == 3 * len(daily) > 0
+
+
+# --- a dropped day where a sparse table has no rows still reaches core_metrics -------------
+
+
+def test_a_dropped_day_without_refunds_credits_or_chargebacks_still_reaches_core_metrics(
+    tmp_path, monkeypatch
+):
+    from dagster import (
+        AssetKey,
+        AssetMaterialization,
+        DagsterInstance,
+        build_sensor_context,
+        evaluate_automation_conditions,
+    )
+
+    monkeypatch.setenv("METRICS_DATA_DIR", str(tmp_path))
+    env = {**os.environ, "METRICS_DATA_DIR": str(tmp_path)}
+
+    def landing(*args: str) -> None:
+        subprocess.run([sys.executable, str(GENERATOR), *args], env=env, check=True)
+
+    # 20 accounts, 14 days to 2026-11-14 (seed 42); the drop adds 2026-11-15.
+    landing("generate", "--accounts", "20", "--days", "14", "--as-of", "2026-11-14")
+    defs = fresh.load_definitions(clickhouse=False)
+    sensor = defs.get_sensor_def("landing_sensor")
+    new_day = "2026-11-15"
+
+    def report(instance, key, day):
+        instance.report_runless_asset_event(AssetMaterialization(asset_key=key, partition=day))
+
+    with DagsterInstance.ephemeral() as instance:
+        assert fresh.record_build(defs, instance) > 0  # what make run does after the build
+        cursor = sensor(build_sensor_context(instance=instance)).cursor
+        auto = evaluate_automation_conditions(defs, instance)
+        assert auto.total_requested == 0, "a fully built lake needs nothing"
+
+        landing("drop")
+        # Hand-checked: on this data the new day has no chargebacks and no credits (the drop
+        # still writes a header-only batch for them: one line, the header).
+        for table in ("chargebacks", "credits"):
+            day_file = tmp_path / "landing" / table / f"event_date={new_day}" / "batch-0002.csv"
+            assert len(day_file.read_text().splitlines()) == 1, table
+
+        # The landing sensor's requests, run: raw/<table> of the new day is loaded (empty or not).
+        result = sensor(build_sensor_context(instance=instance, cursor=cursor))
+        for request in result.run_requests:
+            table = request.asset_selection[0].path[1]
+            first = date.fromisoformat(request.tags["dagster/asset_partition_range_start"])
+            last = date.fromisoformat(request.tags["dagster/asset_partition_range_end"])
+            for n in range((last - first).days + 1):
+                report(instance, AssetKey(["raw", table]), str(first + timedelta(days=n)))
+
+        # The automation then rebuilds, layer by layer, until nothing is left to do.
+        requested = set()
+        for _ in range(10):
+            auto = evaluate_automation_conditions(defs, instance, cursor=auto.cursor)
+            if not auto.total_requested:
+                break
+            for key in defs.resolve_asset_graph().get_all_asset_keys():
+                for day in auto.get_requested_partitions(key):
+                    requested.add(("/".join(key.path), day))
+                    report(instance, key, day)
+
+    for asset in ("core_metrics/revenue_events", "core_metrics/daily_revenue"):
+        assert (asset, new_day) in requested
+    assert ("presentation/daily_revenue", new_day) in requested
