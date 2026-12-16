@@ -74,8 +74,20 @@ def test_list_metrics_says_when_no_metric_matches(server):
     content = call(server, "list_metrics", search="churn").structured_content
     assert content["metrics"] == []
     assert content["message"].startswith("No matching metric")
-    assert "spike_revenue" in content["available"]
-    assert "net_revenue" in content["available"]
+    assert content["available"] == [
+        "card_payments",
+        "chargeback_fees",
+        "chargeback_rate",
+        "chargebacks_opened",
+        "credits",
+        "discounts",
+        "gross_billed_revenue",
+        "lost_chargebacks",
+        "net_revenue",
+        "purchases_revenue",
+        "refunds",
+        "spike_revenue",
+    ]
 
 
 def test_describe_metric_includes_lineage(server):
@@ -96,7 +108,20 @@ def test_describe_metric_includes_the_sql_by_day(server):
 def test_unknown_metric_is_a_structured_tool_error(server):
     error = error_of(call(server, "describe_metric", name="churn_rate"))
     assert error["code"] == "unknown_metric"
-    assert "net_revenue" in error["available"]
+    assert error["available"] == [
+        "card_payments",
+        "chargeback_fees",
+        "chargeback_rate",
+        "chargebacks_opened",
+        "credits",
+        "discounts",
+        "gross_billed_revenue",
+        "lost_chargebacks",
+        "net_revenue",
+        "purchases_revenue",
+        "refunds",
+        "spike_revenue",
+    ]
 
 
 def test_compile_returns_sql_without_running(server):

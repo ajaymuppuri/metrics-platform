@@ -174,7 +174,7 @@ Open and won chargebacks, and chargeback fees, don't reduce `net_revenue`. Amoun
 
 The two simple metrics behind `chargeback_rate` are `card_payments` and `chargebacks_opened`; they are metrics in their own right.
 
-Dimensions (the semantic model's primary entity is `revenue`, so they are addressed as `revenue__org_id` and so on): `metric_time` (day/week/month), parent org, business unit (`org_id`), `country_code`, region, `plan_tier`, `billing_interval`, payment method, `currency`.
+Dimensions (the semantic model's primary entity is `revenue`, so they are addressed as `revenue__org_id` and so on): `metric_time` (day/week/month), parent org, business unit (`org_id`), business unit name (`org_name`), `country_code`, region, `plan_tier`, `billing_interval`, payment method, `currency`.
 
 Governance fields live in each metric's `meta`:
 ```yaml

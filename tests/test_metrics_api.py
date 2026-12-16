@@ -422,7 +422,13 @@ def test_net_revenue_detail_lists_the_new_dimensions_and_lineage_reaches_raw(cli
         "revenue__payment_method",
         "metric_time__day",
     } <= names
-    assert "revenue__org_name" in names
+    assert {
+        "revenue__org_name",
+        "revenue__parent_org_id",
+        "revenue__region",
+        "revenue__billing_interval",
+        "revenue__currency",
+    } <= names
     tables = {t["table"] for t in body["lineage"]}
     assert {"core_metrics.daily_revenue", "core_metrics.revenue_events"} <= tables
     raw = {t for t in tables if t.startswith("raw.")}

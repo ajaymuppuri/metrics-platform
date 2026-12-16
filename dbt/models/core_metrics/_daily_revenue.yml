@@ -190,7 +190,6 @@ metrics:
         owner: ajay
         certified: true
         synonyms: ["card payment count"]
-        currency: EUR
         revenue_timing: event_date
 
   - name: chargebacks_opened
@@ -204,7 +203,6 @@ metrics:
         owner: ajay
         certified: true
         synonyms: ["disputes"]
-        currency: EUR
         revenue_timing: event_date
 
   - name: net_revenue
@@ -245,5 +243,4 @@ metrics:
         owner: ajay
         certified: true
         synonyms: ["dispute rate", "chargebacks rate"]
-        currency: EUR
         revenue_timing: event_date
