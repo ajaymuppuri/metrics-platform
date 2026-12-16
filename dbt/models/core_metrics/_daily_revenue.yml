@@ -21,6 +21,9 @@ semantic_models:
       - name: org_id
         type: categorical
         description: Business unit (organisation) that serves the account; for a cross-border account this can differ from the region's unit.
+      - name: org_name
+        type: categorical
+        description: Name of the business unit (for example Acme Europe GmbH); one name per org_id.
       - name: country_code
         type: categorical
         description: Two-letter country of the account (for example DE, US).

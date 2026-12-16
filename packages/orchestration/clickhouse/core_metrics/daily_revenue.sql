@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS {database}.daily_revenue (
     event_date             Date,
     parent_org_id          String,
     org_id                 String,
+    org_name               String,
     country_code           LowCardinality(String),
     region                 LowCardinality(String),
     plan_tier              LowCardinality(String),

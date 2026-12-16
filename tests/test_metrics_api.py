@@ -395,6 +395,23 @@ def test_run_net_revenue_for_org_a_in_germany(client: TestClient):
     assert body["rows"] == [[4550.20]]
 
 
+def test_run_net_revenue_filtered_by_org_name(client: TestClient):
+    body = client.post(
+        "/query/run",
+        json={
+            "metrics": ["net_revenue"],
+            "where": [
+                "{{ Dimension('revenue__org_name') }} = 'Acme Europe GmbH'",
+                f"{{{{ Dimension('{COUNTRY}') }}}} = 'DE'",
+            ],
+            "start": "2026-11-01",
+            "end": "2026-11-03",
+        },
+    ).json()
+    # Acme Europe GmbH is org_a: same 4,550.20 as the org_id filter
+    assert body["rows"] == [[4550.20]]
+
+
 def test_net_revenue_detail_lists_the_new_dimensions_and_lineage_reaches_raw(client: TestClient):
     body = client.get("/metrics/net_revenue").json()
     names = {d["name"] for d in body["dimensions"]}
@@ -405,7 +422,7 @@ def test_net_revenue_detail_lists_the_new_dimensions_and_lineage_reaches_raw(cli
         "revenue__payment_method",
         "metric_time__day",
     } <= names
-    assert "revenue__org_name" not in names
+    assert "revenue__org_name" in names
     tables = {t["table"] for t in body["lineage"]}
     assert {"core_metrics.daily_revenue", "core_metrics.revenue_events"} <= tables
     raw = {t for t in tables if t.startswith("raw.")}

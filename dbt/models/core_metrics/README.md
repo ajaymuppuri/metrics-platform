@@ -44,7 +44,7 @@ Dimensions come from the whole `base` tables (accounts, organizations, countries
 
 ### `daily_revenue`: the rollup MetricFlow sits on
 
-Grain: `event_date × parent_org_id × org_id × country_code × region × plan_tier × billing_interval × payment_method × currency`. All amounts are positive (the metric subtracts): `gross_billed`, `purchases`, `discounts`, `credits`, `refunds`, `lost_chargebacks`, `chargeback_fees`, each as `*_eur` and `*_local` (the grain has one currency per row), plus the counts `invoice_lines, purchases, card_payments, chargebacks_opened, chargebacks_lost`.
+Grain: `event_date × parent_org_id × org_id × country_code × region × plan_tier × billing_interval × payment_method × currency`. `org_name` is carried along (one name per `org_id`, so it does not change the grain). All amounts are positive (the metric subtracts): `gross_billed`, `purchases`, `discounts`, `credits`, `refunds`, `lost_chargebacks`, `chargeback_fees`, each as `*_eur` and `*_local` (the grain has one currency per row), plus the counts `invoice_lines, purchases, card_payments, chargebacks_opened, chargebacks_lost`.
 
 **The one exception to "reads `base` only":** `daily_revenue` does `ref('core_metrics_revenue_events')`. It is a rollup of the event table, so the two cannot disagree: `tests/test_core_metrics.py` pins that they reconcile per day and currency, and with `base`.
 
@@ -113,7 +113,7 @@ It is not copied to ClickHouse.
 
 ### Revenue semantic model and metrics (`_daily_revenue.yml`)
 
-One semantic model on `core_metrics_daily_revenue`, primary entity `revenue` (dimensions read `revenue__org_id`, `revenue__country_code`, …), time dimension `event_date` (→ `metric_time`). Categorical dimensions: `parent_org_id`, `org_id`, `country_code`, `region`, `plan_tier`, `billing_interval`, `payment_method`, `currency` (the table has no `org_name` column, so it is not a dimension). Measures: a `sum` of every `*_eur` column and of each count. Every metric carries the governance `meta` (owner, `certified: true`, synonyms, `currency: EUR`, `revenue_timing: event_date`).
+One semantic model on `core_metrics_daily_revenue`, primary entity `revenue` (dimensions read `revenue__org_id`, `revenue__country_code`, …), time dimension `event_date` (→ `metric_time`). Categorical dimensions: `parent_org_id`, `org_id`, `org_name`, `country_code`, `region`, `plan_tier`, `billing_interval`, `payment_method`, `currency`. Measures: a `sum` of every `*_eur` column and of each count. Every metric carries the governance `meta` (owner, `certified: true`, synonyms, `currency: EUR`, `revenue_timing: event_date`).
 
 | Metric | Type | Definition |
 |---|---|---|

@@ -20,6 +20,7 @@ select
     event_date,
     parent_org_id,
     org_id,
+    org_name,
     sum(gross_billed_eur)::decimal(18, 2) as gross_billed_eur,
     sum(purchases_eur)::decimal(18, 2) as purchases_eur,
     sum(discounts_eur)::decimal(18, 2) as discounts_eur,
@@ -30,4 +31,4 @@ select
         as net_revenue_eur,
     sum(chargeback_fees_eur)::decimal(18, 2) as chargeback_fees_eur
 from {{ ref('core_metrics_daily_revenue') }}
-group by event_date, parent_org_id, org_id
+group by event_date, parent_org_id, org_id, org_name
