@@ -183,9 +183,13 @@ def test_a_one_day_history_puts_every_account_on_day_one():
 
 
 def test_new_accounts_on_a_day_do_not_depend_on_as_of():
-    """drop extends the window, so a day's draws must not change when as_of moves."""
+    """drop extends the window, so a day's draws must not change when as_of moves.
+
+    as_of doesn't enter the draws at all (days, start and seed fix them), so this guards against
+    it being added; k=13 is the last window day (capped) and k=14 the first uncapped one.
+    """
     later = saas.Config(42, 20, 14, AS_OF + timedelta(days=1), start=SMALL.start)
-    for k in range(1, 13):  # days after the launch day of both windows
+    for k in range(1, 15):
         day = SMALL.start + timedelta(days=k)
         assert saas._new_accounts_on(SMALL, day) == saas._new_accounts_on(later, day)
     day = AS_OF + timedelta(days=1)
@@ -225,6 +229,15 @@ def check_next_day(cfg: saas.Config) -> None:
 def test_next_day_equals_a_full_generation_with_the_same_start():
     for seed in range(42, 52):
         check_next_day(saas.Config(seed, 20, 14, AS_OF))
+
+
+@pytest.mark.parametrize("accounts", [1, 2, 3])
+@pytest.mark.parametrize("seed", [44, 46, 47])
+def test_next_day_when_the_account_cap_binds(accounts, seed):
+    cfg = saas.Config(seed, accounts, 14, AS_OF)
+    drawn = [saas._drawn_accounts_on(cfg, cfg.start + timedelta(days=k)) for k in range(1, 14)]
+    assert drawn != saas._window_accounts(cfg)  # the cap changes at least one day's draw
+    check_next_day(cfg)
 
 
 def test_next_day_with_the_default_number_of_accounts():

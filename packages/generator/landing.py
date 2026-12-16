@@ -365,7 +365,12 @@ def main() -> None:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("fixture", help="copy the revenue fixture into an empty landing folder")
     gen = sub.add_parser("generate", help="write the synthetic SaaS history into an empty landing")
-    gen.add_argument("--accounts", type=int, default=500)
+    gen.add_argument(
+        "--accounts",
+        type=int,
+        default=500,
+        help="accounts created; exact when --days matches the window (--start .. --as-of)",
+    )
     gen.add_argument(
         "--days", type=int, help="days of history ending at --as-of (default: from the lake start)"
     )

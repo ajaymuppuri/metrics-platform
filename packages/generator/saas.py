@@ -8,7 +8,7 @@ Determinism per day: the randomness for day D comes from
 `random.Random(f"{seed}:{table}:{D}")` (subscription changes add the subscription id),
 so the draws for day D don't depend on how many days were generated before it. FX rates
 walk from a fixed epoch, so a rate depends on its date alone, and the number of new
-accounts on a day depends on (seed, accounts, days, day) only, not on `as_of`.
+accounts on a day depends on (seed, accounts, days, start, day) only, not on `as_of`.
 Exactly `accounts` accounts are created (for every `accounts >= 1`): the seeded draws for the
 days after the first are capped so they leave at least one for day 1, which takes the rest
 (`LAUNCH_SHARE` is only the target for the draws' rate, about 20% of the accounts on day 1 at
@@ -18,6 +18,8 @@ subscriptions after it, and with them the changes on a later day, depend on wher
 window starts. `drop` therefore extends the original window (`simulate(cfg, through=D)`),
 so its day equals a full generation with the same history start (`Config.start`), not one
 that starts later. `days` only sizes the account volume; `start` and `as_of` set the window.
+Exactly `accounts` accounts assumes `days` is the window length (`as_of - start + 1`): with a
+longer window than `days`, the days past `days` are drawn uncapped, on top of `accounts`.
 
 Money (invoice lines, purchases, payments, refunds, credits, chargebacks): every row also carries
 `arrival_date`, the day the source delivers it (not a landing column). It is decided by
