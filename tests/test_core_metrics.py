@@ -6,6 +6,7 @@ values are worked out by hand from the fixture files (see its README), in EUR at
 own date: USD 0.90 / 0.92 / 0.95 and INR 0.011 / 0.0105 / 0.012 on 11-01 / 11-02 / 11-03.
 """
 
+import csv
 import os
 import shutil
 import subprocess
@@ -369,3 +370,62 @@ def test_a_card_payment_refunded_and_lost_in_a_chargeback_is_subtracted_twice(tm
         ("2026-11-01", "invoice_line", D("53.10")),
         ("2026-11-02", "refund", D("-54.28")),
     ]
+
+
+# -- MetricFlow on core_metrics.daily_revenue (the same values, through the semantic layer) --
+
+
+def mf_rows(lake, tmp_path, *args: str) -> list[dict]:
+    out = tmp_path / "mf.csv"
+    run("mf", "query", *args, "--csv", str(out), data_dir=lake)
+    with out.open() as f:
+        return list(csv.DictReader(f))
+
+
+def test_metricflow_net_revenue_for_org_a_in_germany(starting_history, tmp_path):
+    """NR for Org A in Germany over 2026-11-01..03: 5,039.00 + 20.00 - 508.80 = 4,550.20."""
+    [row] = mf_rows(
+        starting_history,
+        tmp_path,
+        "--metrics",
+        "net_revenue",
+        "--where",
+        "{{ Dimension('revenue__org_id') }} = 'org_a' "
+        "AND {{ Dimension('revenue__country_code') }} = 'DE'",
+        "--start-time",
+        "2026-11-01",
+        "--end-time",
+        "2026-11-03",
+    )
+    assert D(row["net_revenue"]) == D("4550.20")
+
+
+def test_metricflow_net_revenue_by_unit_and_country(starting_history, tmp_path):
+    got = {
+        (r["revenue__org_id"], r["revenue__country_code"]): D(r["net_revenue"])
+        for r in mf_rows(
+            starting_history,
+            tmp_path,
+            "--metrics",
+            "net_revenue",
+            "--group-by",
+            "revenue__org_id,revenue__country_code",
+        )
+    }
+    assert got == EXPECTED_NR  # the same values as the events and the rollup above
+    assert sum(got.values()) == D("4633.89")
+
+
+def test_metricflow_components_and_chargeback_rate(starting_history, tmp_path):
+    [row] = mf_rows(
+        starting_history,
+        tmp_path,
+        "--metrics",
+        "lost_chargebacks,chargeback_fees,chargeback_rate",
+    )
+    # One lost chargeback, a3's: 59.00 USD x 0.90 = 53.10. Fees: a3's 15.00 USD x 0.90 = 13.50
+    # plus a1's 15.00 EUR = 28.50 (a1's dispute is still open, but its fee counts).
+    assert D(row["lost_chargebacks"]) == D("53.10")
+    assert D(row["chargeback_fees"]) == D("28.50")
+    # 2 chargebacks opened / 6 card payments (both disputes are on 11-01 card payments).
+    assert abs(float(row["chargeback_rate"]) - 2 / 6) < 1e-9

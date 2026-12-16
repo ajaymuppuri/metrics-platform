@@ -97,6 +97,7 @@ def test_assets_mirror_the_lake_layers(defs_module):
             True,
             {"core_metrics/spike_daily_revenue"},
         ),
+        "presentation/daily_revenue": ("presentation", True, {"core_metrics/daily_revenue"}),
     }
     assert {"/".join(k.path) for k in graph.get_all_asset_keys()} == set(expected)
     for path, (group, partitioned, upstream) in expected.items():
@@ -153,8 +154,9 @@ def test_dbt_tests_are_asset_checks(defs_module):
             "core_metrics/revenue_events": 22,  # event_id 2; event_date; event_type 2; 9 not_null
             # (account, parent, org, org name, country, region, payment method, amount, flag);
             # tier, interval, currency 2 each; eur_per_unit, amount_eur
-            "core_metrics/daily_revenue": 16,  # event_date + 8 dimensions + 7 EUR measures not_null
+            "core_metrics/daily_revenue": 17,  # event_date + 9 dimensions + 7 EUR measures not_null
             "presentation/spike_daily_revenue": 2,  # unique + not_null event_date
+            "presentation/daily_revenue": 5,  # unique (day, org); not_null event_date, org_id, org_name, NR
         }
     )
 

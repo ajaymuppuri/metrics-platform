@@ -115,7 +115,7 @@ make show T=raw.spike_events                                 # as it arrived
 make show T=base.spike_events                                # cleaned and typed
 make sql Q="select * from core_metrics.spike_daily_revenue where plan_tier = 'pro'"
 make sql Q="select * from presentation.spike_daily_revenue"
-make mf ARGS="query --metrics spike_revenue --group-by metric_time__day"   # metrics
+make mf ARGS="query --metrics net_revenue --group-by metric_time__day"   # metrics
 ```
 
 Build the lake first with `make lake`. With `make run`, drops flow through every layer automatically; without Dagster, `make lake` rebuilds everything.
@@ -126,11 +126,11 @@ Build the lake first with `make lake`. With `make run`, drops flow through every
 
 ```bash
 curl localhost:8000/metrics                          # every metric, with owner, synonyms, …
-curl 'localhost:8000/metrics?search=SR'              # find a metric by name, label or synonym
-curl localhost:8000/metrics/spike_revenue            # definition, dimensions, SQL by day, lineage
+curl 'localhost:8000/metrics?search=NR'              # find a metric by name, label or synonym
+curl localhost:8000/metrics/net_revenue              # definition, dimensions, SQL by day, lineage
 curl localhost:8000/dimensions                       # what you can group and filter by
 curl localhost:8000/query/run -H 'content-type: application/json' \
-  -d '{"metrics": ["spike_revenue"], "group_by": ["metric_time__day"], "start": "2026-11-02", "end": "2026-11-04"}'
+  -d '{"metrics": ["net_revenue"], "group_by": ["revenue__country_code"], "where": ["{{ Dimension('revenue__org_id') }} = 'org_a'"], "start": "2026-11-01", "end": "2026-11-03"}'
 ```
 
 `/query/compile` takes the same body and returns the SQL without running it. In Swagger UI, the request body of both query endpoints has an **Examples** dropdown (total, daily series, by plan tier with a date range, filtered); the OpenAPI spec is at `/openapi.json` and ReDoc at `/redoc`. All SQL comes from MetricFlow; there's no free-form SQL endpoint. Results are capped at 1,000 rows (`METRICS_MAX_ROWS`) and 30 seconds (`METRICS_QUERY_TIMEOUT`); errors come back as `{"error": {"code": …, "message": …}}`.
@@ -144,7 +144,7 @@ make mcp-register    # Claude Code: registers it for this repo
 make mcp-config      # Claude desktop app: prints the entry for claude_desktop_config.json
 ```
 
-Then ask, for example, "what was daily spike revenue for pro customers last week?". Details and troubleshooting: [docs/claude-setup.md](docs/claude-setup.md).
+Then ask, for example, "What was NR for Org A in Germany in November?" (Claude picks `net_revenue` and the filters, and shows the SQL). Details and troubleshooting: [docs/claude-setup.md](docs/claude-setup.md).
 
 ## Query the data in ClickHouse
 

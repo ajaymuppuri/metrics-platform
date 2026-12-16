@@ -25,7 +25,7 @@ Replaces PRs 2, 3 and 4 of the original plan. The data model is in [ADR-0008](ad
 5. #30 Raw loading and the landing sensor for every table, including whole tables (`full/`); one run per table and range of consecutive changed days; the hand-written revenue fixture (`tests/fixtures/revenue/`). ✅ The automation condition for plain base dimension tables (a plain base dimension table rebuilds when any day of its raw source changes, and the affected `core_metrics` days run after it in the same evaluation, ADR-0008) needs the base models, so it moves to #31.
 6. #31 `base` models for every source, with tests, and the automation condition for plain base dimension tables (from #30): whole tables rebuild when any day of their raw source changes; daily tables ignore whole-table updates (a new account doesn't rebuild every day) but wait for a pending whole-table rebuild. The spike model leaves the cascade here or in #36.
 7. #32 `core_metrics`: FX conversion, `revenue_events`, `daily_revenue`, time spine; reconciliation test; ClickHouse DDL for both tables (`clickhouse/core_metrics/revenue_events.sql`, `daily_revenue.sql`), so their copies work as soon as they exist. ✅ (`revenue_events` has the nine event types; late refunds and late lost chargebacks rebuild only their own day.)
-8. #33 MetricFlow metrics (gross billed, purchases, discounts, credits, refunds, lost chargebacks, chargeback fees, `net_revenue`, `chargeback_rate`), `presentation`, API and MCP on the new data; golden queries.
+8. #33 MetricFlow metrics (gross billed, purchases, discounts, credits, refunds, lost chargebacks, chargeback fees, `net_revenue`, `chargeback_rate`), `presentation`, API and MCP on the new data; golden queries. ✅
 9. #34 Example analyses on the ClickHouse copies of both `core_metrics` tables (the DDL files and their copy test arrive with #32; #34 adds the queries and their doc).
 10. #35 `make run` rebuilds from scratch (`FRESH=0` keeps the data). **Includes:** the lake start must cover the generated history. `lake_start_date` is `2026-11-01` but the generator's default 180-day history starts around 2026-06-20, so `make lake` on default data loses the days before `lake_start_date`, and late refunds of invoices from before it fail the relationship check (warn in base, error in #32's joins). Decide there: derive `lake_start_date` from the history start, or generate from it (DESIGN §5).
 11. #36 Retire the spike data: tables, metric, examples and the spike-only tests.
@@ -50,7 +50,7 @@ Folded into the revenue data epic (#25).
 - Execution on its own DuckDB connection: lake attached read-only, one SELECT only, file access limited to `data/`, row cap and timeout. Structured errors.
 - `tests/test_metrics_api.py` against the spike lake; governance `meta` (owner, synonyms, …) on `spike_revenue`.
 - `make run` starts the API with ClickHouse and Dagster.
-- Not yet: golden query for `net_revenue` (arrives with #33 of epic #25).
+- Golden query for `net_revenue` (NR for Org A in DE = 4,550.20) since #33 of epic #25.
 
 **Scope**
 - FastAPI: `/health`, `/metrics`, `/metrics/{name}` (with lineage), `/dimensions`, `/query/compile`, `/query/run`.
@@ -65,7 +65,7 @@ Folded into the revenue data epic (#25).
 **Done**
 - `packages/mcp_server/server.py` (MCP Python SDK 2, stdio) with the four tools; it calls `metrics_api/service.py` in-process, so Claude needs no running API (DESIGN.md §9).
 - `make mcp`, `make mcp-register` (Claude Code), `make mcp-config` (desktop app); `docs/claude-setup.md`.
-- `tests/test_mcp_server.py`: tools through the SDK client, in-process and over stdio. Synonym lookup is tested with `SR` → `spike_revenue`; "NR" → `net_revenue` waits for #33 of epic #25.
+- `tests/test_mcp_server.py`: tools through the SDK client, in-process and over stdio. Synonym lookup is tested with `SR` → `spike_revenue` and `NR` → `net_revenue` (#33).
 
 **Scope**
 - MCP server (stdio): `list_metrics` (name + synonym search), `describe_metric`, `compile_metric_query`, `run_metric_query`.

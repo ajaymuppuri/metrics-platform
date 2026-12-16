@@ -20,6 +20,7 @@ select
     event_date,
     parent_org_id,
     org_id,
+    org_name,
     country_code,
     region,
     plan_tier,
@@ -49,5 +50,5 @@ select
     count(*) filter (where event_type = 'chargeback_opened') as chargebacks_opened,
     count(*) filter (where event_type = 'chargeback_lost') as chargebacks_lost
 from {{ ref('core_metrics_revenue_events') }}
-group by event_date, parent_org_id, org_id, country_code, region, plan_tier, billing_interval,
+group by event_date, parent_org_id, org_id, org_name, country_code, region, plan_tier, billing_interval,
     payment_method, currency
