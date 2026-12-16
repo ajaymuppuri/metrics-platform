@@ -15,7 +15,8 @@
   the SQLite DuckLake catalog allows one writer at a time (DESIGN.md §5).
 - landing_sensor (on by default, every SENSOR_INTERVAL seconds) reloads the raw tables whose
   landing files were added, changed or deleted: one run per table and contiguous range of
-  changed days, and one run for a changed whole table.
+  changed days, and one run for a changed whole table. The first tick (no cursor) requests only
+  what raw does not hold yet.
 - automation (on by default, same interval): when a day of an upstream table changes,
   the same day of base, core_metrics and presentation is rebuilt, layer by layer.
   Whole dbt tables (base.accounts, base.organizations, ...) are rebuilt when any day of their
@@ -241,6 +242,22 @@ def landing_fingerprints() -> dict[str, str]:
     }
 
 
+def unloaded_folders() -> set[str]:
+    """The landed folders whose files differ from what raw holds, as `landing_fingerprints()`
+    keys. A whole table is compared on its latest batch: the only one the loader reads."""
+    root = raw_loader.data_dir() / "landing"
+    loaded = raw_loader.loaded_files()
+    landed: dict[str, set[str]] = {}
+    for table, kind in raw_loader.RAW_TABLES.items():
+        for path in (root / table).glob("*/batch-*.csv"):
+            landed.setdefault(f"{table}/{path.parent.name.removeprefix('event_date=')}", set()).add(
+                path.name
+            )
+        if kind == "full" and f"{table}/full" in landed:
+            landed[f"{table}/full"] = {max(landed[f"{table}/full"])}
+    return {key for key, files in landed.items() if files != loaded.get(key)}
+
+
 def contiguous_ranges(days: list[date]) -> list[tuple[date, date]]:
     """Sorted days grouped into runs of consecutive days: (first, last) for each."""
     ranges: list[tuple[date, date]] = []
@@ -258,16 +275,20 @@ def contiguous_ranges(days: list[date]) -> list[tuple[date, date]]:
     minimum_interval_seconds=SENSOR_INTERVAL,
     default_status=DefaultSensorStatus.RUNNING,
     description=(
-        "Reloads raw/<table> for landing files that were added, changed or deleted: one run per "
-        "table and range of consecutive changed days, one run for a changed whole table."
+        "Reloads raw/<table> for landing files that were added, changed or deleted (on the first "
+        "tick: not yet in raw): one run per table and range of consecutive days, one run for a "
+        "changed whole table."
     ),
 )
 def landing_sensor(context: SensorEvaluationContext) -> SensorResult:
     previous: dict[str, str] = json.loads(context.cursor) if context.cursor else {}
     current = landing_fingerprints()
-    changed = sorted(
-        key for key in previous.keys() | current.keys() if previous.get(key) != current.get(key)
-    )
+    if context.cursor:
+        changed = sorted(
+            key for key in previous.keys() | current.keys() if previous.get(key) != current.get(key)
+        )
+    else:  # first tick: only what raw doesn't already hold (`make run` builds the lake first)
+        changed = sorted(unloaded_folders())
 
     def change(key: str) -> str:
         # Key on the change (before -> after), not the new state: after `make undrop` a day
