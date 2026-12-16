@@ -13,7 +13,6 @@ No joins, no aggregation, no business rules: those belong in `core_metrics`.
 Today:
 - **Whole tables** (plain `table`, no microbatch), latest state per id: `base.organizations`, `base.countries`, `base.plans` (the latest batch of each is the table) and `base.accounts`, `base.subscriptions` (built from every raw day; the latest batch wins, a subscription's latest `changed_date` first). A day of revenue needs the account or plan whenever it was created, so these can't be filtered to the day.
 - **Daily tables** (microbatch on `event_date`, below): `base.fx_rates` (`event_date` = rate date), `base.invoice_lines`, `base.purchases`, `base.payments`, `base.refunds`, `base.credits` (`event_date` = the invoice, purchase, payment, refund or credit date) and `base.chargebacks` (one row per status change; `event_date` = the original **payment** date, `status_date` the day the status changed; ADR-0008).
-- `base.spike_events` (from `raw.spike_events`), until #36.
 
 Every model trims text, lower-cases enums (tier, interval, method, status, source type) and upper-cases currency codes. Amounts are `decimal(18,2)` (a comma decimal, `49,00`, is read as `49.00`), FX rates `decimal(18,6)`. A row sent twice is kept once from the latest batch, by its id (`chargeback_id` and `status` together for chargebacks, `event_date` and currency for FX).
 

@@ -99,8 +99,8 @@ DuckDB isn't a server, so there's nothing to start: Dagster, dbt and the Metrics
 `make run` starts Dagster at http://localhost:3000. Every dbt seed and model is an asset named `layer/table` and grouped by layer:
 
 ```
-landing files → raw/spike_events → base/spike_events → core_metrics/spike_daily_revenue → presentation/spike_daily_revenue
-                                        core_metrics/metricflow_time_spine
+landing files → raw/invoice_lines → base/invoice_lines → core_metrics/revenue_events → core_metrics/daily_revenue → presentation/daily_revenue
+                                                                                          core_metrics/metricflow_time_spine
 ```
 
 - **Lineage** (left menu) shows the graph. Groups start collapsed: right-click one and choose **Expand all groups** to see each asset.
@@ -116,10 +116,10 @@ Every layer can be queried with plain SQL. Tables are named `layer.table`, and t
 
 ```bash
 make tables                                                  # what's in each layer
-make show T=raw.spike_events                                 # as it arrived
-make show T=base.spike_events                                # cleaned and typed
-make sql Q="select * from core_metrics.spike_daily_revenue where plan_tier = 'pro'"
-make sql Q="select * from presentation.spike_daily_revenue"
+make show T=raw.invoice_lines                                # as it arrived
+make show T=base.invoice_lines                               # cleaned and typed
+make sql Q="select * from core_metrics.daily_revenue where org_id = 'org_a' and country_code = 'DE'"
+make sql Q="select * from presentation.daily_revenue"
 make mf ARGS="query --metrics net_revenue --group-by metric_time__day"   # metrics
 ```
 
@@ -162,13 +162,15 @@ make ch-client    # ClickHouse SQL shell
 ```
 
 ```sql
-SELECT event_date, sum(revenue_eur) AS revenue_eur
-FROM core_metrics.spike_daily_revenue
+SELECT event_date,
+       sum(gross_billed_eur + purchases_eur - discounts_eur - credits_eur
+           - refunds_eur - lost_chargebacks_eur) AS net_revenue_eur
+FROM core_metrics.daily_revenue
 GROUP BY event_date
 ORDER BY event_date;
 ```
 
-The two revenue tables are `core_metrics.revenue_events` and `core_metrics.daily_revenue`. [docs/clickhouse-analysis.md](docs/clickhouse-analysis.md) has six ready-made analyses on them (NR for Org A in Germany by month, NR by unit and region in EUR and local currency, FX effect, chargeback rate, top accounts, discount share), each run by the tests.
+The two copied tables are `core_metrics.revenue_events` and `core_metrics.daily_revenue`. [docs/clickhouse-analysis.md](docs/clickhouse-analysis.md) has six ready-made analyses on them (NR for Org A in Germany by month, NR by unit and region in EUR and local currency, FX effect, chargeback rate, top accounts, discount share), each run by the tests.
 
 ClickHouse is an analysis copy: the Metrics API and Claude read the lake. Each copy is checked against the lake (row count and sums per day; `matches_lake` in Dagster). `make run CLICKHOUSE=0` runs without it.
 
@@ -214,16 +216,16 @@ Larger work is planned as an epic on GitHub, then built by agents. Start Claude 
 | `make test` | Lint, check the README package table, run tests |
 | `make lint` / `make format` | Check or fix formatting and lint rules |
 | `make readme` | Regenerate the package table from `uv.lock` |
-| `make dbt` | Run dbt against the lake (`make dbt ARGS="build --select core_metrics_spike_daily_revenue"`; default `build`) |
-| `make mf` | Run MetricFlow (`make mf ARGS="query --metrics spike_revenue --group-by metric_time__day"`) |
+| `make dbt` | Run dbt against the lake (`make dbt ARGS="build --select core_metrics_daily_revenue"`; default `build`) |
+| `make mf` | Run MetricFlow (`make mf ARGS="query --metrics net_revenue --group-by metric_time__day"`) |
 | `make run FRESH=0` | Start the services on the existing data, without wiping or rebuilding anything (default `FRESH=1` replaces the data first) |
 | `make lake` | Build the lake: generate the history into `data/landing/` (if empty; `ACCOUNTS=`, `DAYS=`, `SEED=`), load `raw`, build every layer; refuses while services run |
 | `make generate` | Write a fresh synthetic SaaS history (organizations, countries, plans, FX rates, accounts, subscriptions, invoice lines, purchases, payments, refunds, credits, chargebacks) into an empty `data/landing/` (`ACCOUNTS=` default 500, `DAYS=`, `AS_OF=`, `SEED=` default 42; the history starts on `lake_start_date` unless `DAYS=` is given); refuses if it isn't empty. Afterwards `make drop` adds the next day and `make undrop` removes it |
-| `make drop` | Drop the next batch of synthetic files: the next day (`DAYS=`), refunds and credits that arrive late for earlier days and chargeback openings and resolutions, filed under the original payment's date, plus about 1% of earlier rows re-sent; for the spike's `spike_events` also `DATE=` and `LATE=0` |
+| `make drop` | Drop the next batch of synthetic files: the next day (`DAYS=`), refunds and credits that arrive late for earlier days and chargeback openings and resolutions, filed under the original payment's date, plus about 1% of earlier rows re-sent |
 | `make undrop` | Delete the last batch |
 | `make landing` | List the landing files by day |
 | `make tables` | List every table in each layer, with row counts |
-| `make show T=base.spike_events` | Preview a table (`LIMIT=50` for more rows) |
+| `make show T=base.invoice_lines` | Preview a table (`LIMIT=50` for more rows) |
 | `make sql Q="select …"` | Run SQL against the lake; tables are `layer.table` |
 | `make lake-reset` | Delete the lake (landing files, DuckLake tables, catalog); refuses while services are running |
 | `make reset` | `lake-reset`, plus Dagster history, logs and dbt build files: back to just-installed |

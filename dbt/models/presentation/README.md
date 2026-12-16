@@ -8,7 +8,6 @@ What happens between `core_metrics` and `presentation`:
 
 Today:
 - `presentation.daily_revenue`: one row per day and business unit (org, with its `org_name`) with net revenue (NR) and its components in EUR (`gross_billed_eur`, `purchases_eur`, `discounts_eur`, `credits_eur`, `refunds_eur`, `lost_chargebacks_eur`, `net_revenue_eur`) plus `chargeback_fees_eur` (not part of NR). It sums `core_metrics.daily_revenue` over country, plan, interval, method and currency; NR = gross + purchases - discounts - credits - refunds - lost chargebacks, the same formula as the `net_revenue` metric.
-- `presentation.spike_daily_revenue`: one row per day with a column per plan tier.
 
 ## Configuration
 
@@ -54,7 +53,6 @@ Presentation tables aren't a source of truth, but they are still rebuilt by day:
 
 | Test | On | What it checks |
 |---|---|---|
-| `unique`, `not_null` | `event_date` (`spike_daily_revenue`) | Exactly one report row per day. |
 | `unique` | `event_date \|\| '\|' \|\| org_id` (`daily_revenue`) | Exactly one report row per day and org. |
 | `not_null` | `event_date`, `org_id`, `org_name`, `net_revenue_eur` (`daily_revenue`) | No row without a day, org, org name or NR. |
 
