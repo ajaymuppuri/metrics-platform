@@ -48,7 +48,7 @@ Always go through `make`; run `make` alone to list targets.
 - **Any asset that writes to the lake uses `pool="lake_writer"`** (limited to 1): the SQLite catalog allows one writer.
 - Instance settings go in `packages/orchestration/dagster.yaml`; `make` copies it to `data/dagster_home/`. Never edit the copy.
 - Raw tables are Python assets (`raw/<table>`, one per entry of `raw_loader.RAW_TABLES`) that call the raw loader. Daily tables are partitioned and handle a range of days (single-run backfill); whole tables (`organizations`, `countries`, `plans`) are unpartitioned. A new raw table is one line in `RAW_TABLES`.
-- `landing_sensor` reloads raw tables when landing files change; it watches every table in `raw_loader.RAW_TABLES`. Changed days are grouped into ranges of consecutive days: one run per table and range (a fresh history is one run per table), and one run for a changed whole table (`full/`).
+- `landing_sensor` reloads raw tables when landing files change; it watches every table in `raw_loader.RAW_TABLES`. Changed days are grouped into ranges of consecutive days: one run per table and range (a fresh history is one run per table), and one run for a changed whole table (`full/`). The first tick (no cursor) requests only what `raw` doesn't already hold, by comparing `_file` per table and day.
 - Every dbt microbatch model gets the `eager_any_day` automation condition automatically (in the translator): a changed upstream day rebuilds that day. Don't use plain `AutomationCondition.eager()` for daily assets: it only acts on today's partition.
 - New sensors, schedules or automation conditions need a roadmap entry.
 - Landing files are written atomically (temporary `.name.tmp`, then rename). Anything writing into `data/landing/` must do the same.
