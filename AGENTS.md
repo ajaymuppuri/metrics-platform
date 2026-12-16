@@ -27,7 +27,7 @@ Always go through `make`; run `make` alone to list targets.
 
 - **Never run `dbt` or `mf` directly** (`cd dbt && dbt ...`). The lake's catalog stores the absolute path of its data folder; the Makefile passes exactly that path and runs dbt from the right folder.
 - **Never `pip install`.** Add dependencies to `pyproject.toml`, run `uv lock`, then `make readme` to refresh the README package table. Keep the `[tool.readme-packages.purpose]` entry for each new package.
-- **Destructive commands:** `make lake-reset` and `make reset` delete the lake. They refuse while services run; don't work around that.
+- **Destructive commands:** `make lake-reset` and `make reset` delete the lake. `make run` does too: unless `FRESH=0`, it deletes the landing files, lake, catalog and Dagster history, and drops the ClickHouse database, then generates new data. All three refuse while services run; don't work around that. Use `make run FRESH=0` to start on the data you have.
 
 ## dbt layer rules
 

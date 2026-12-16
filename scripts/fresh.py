@@ -1,0 +1,96 @@
+"""Helpers for `make run` with FRESH=1 (scripts/services.sh calls them).
+
+    python scripts/fresh.py wipe       delete the derived data: landing files, lake, catalog, Dagster history
+    python scripts/fresh.py drop-clickhouse   drop the ClickHouse database (CLICKHOUSE_DATABASE, default core_metrics)
+    python scripts/fresh.py summary    print the Data line: accounts, days, as-of date, NR of the last full month
+
+`wipe` leaves everything that isn't derived: installed tools (.venv, DuckDB extensions,
+data/clickhouse), logs, dbt output, and Dagster's instance settings (dagster.yaml).
+The data folder is METRICS_DATA_DIR (default: data/).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sys
+from datetime import date, timedelta
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+KEEP_IN_DAGSTER_HOME = {"dagster.yaml"}
+
+
+def data_dir() -> Path:
+    return Path(os.environ.get("METRICS_DATA_DIR", ROOT / "data"))
+
+
+def derived_paths(data: Path) -> list[Path]:
+    """What a fresh start deletes: the lake, and the Dagster state that describes it.
+
+    Dagster's run history, schedules and sensor cursors refer to data that's about to
+    disappear, so everything in dagster_home goes except its instance settings.
+    """
+    paths = [data / "landing", data / "lake", *sorted(data.glob("catalog.sqlite*"))]
+    home = data / "dagster_home"
+    if home.is_dir():
+        paths += [p for p in sorted(home.iterdir()) if p.name not in KEEP_IN_DAGSTER_HOME]
+    return [p for p in paths if p.exists() or p.is_symlink()]
+
+
+def wipe(data: Path) -> list[Path]:
+    """Delete the derived data under `data`; returns what was deleted."""
+    paths = derived_paths(data)
+    for path in paths:
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+    return paths
+
+
+def last_full_month(as_of: date) -> tuple[date, date]:
+    """First and last day of the latest month that has ended by `as_of` (inclusive)."""
+    end = (
+        as_of if (as_of + timedelta(days=1)).day == 1 else as_of.replace(day=1) - timedelta(days=1)
+    )
+    return end.replace(day=1), end
+
+
+def summary_line(data: Path) -> str:
+    config = json.loads((data / "landing" / "saas_config.json").read_text())
+    start, as_of = date.fromisoformat(config["start"]), date.fromisoformat(config["as_of"])
+    line = f"{config['accounts']} accounts, {(as_of - start).days + 1} days from {start}, as of {as_of}"
+    first, last = last_full_month(as_of)
+    if first < start:
+        return f"{line}; no full month yet for NR"
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import lake
+
+    nr = (
+        lake.connect()
+        .sql(
+            "SELECT round(sum(amount_eur), 2) FROM core_metrics.revenue_events "
+            f"WHERE counts_in_net_revenue AND event_date BETWEEN '{first}' AND '{last}'"
+        )
+        .fetchone()[0]
+    )
+    return f"{line}; NR {first:%B %Y}: EUR {nr:,.2f}"
+
+
+if __name__ == "__main__":
+    command = sys.argv[1] if len(sys.argv) > 1 else ""
+    if command == "wipe":
+        print(f"Deleted {len(wipe(data_dir()))} derived paths under {data_dir()}")
+    elif command == "drop-clickhouse":
+        sys.path.insert(0, str(ROOT / "packages" / "orchestration"))
+        import clickhouse_sink
+
+        name = clickhouse_sink.database()
+        clickhouse_sink.client().command(f"DROP DATABASE IF EXISTS `{name}`")
+        print(f"Dropped ClickHouse database {name}")
+    elif command == "summary":
+        print(summary_line(data_dir()))
+    else:
+        sys.exit(__doc__)

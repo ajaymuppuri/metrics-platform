@@ -39,13 +39,16 @@ ARGS ?=
 
 # Passed to scripts/services.sh, which starts, stops and checks the services.
 SERVICES := scripts/services.sh
-export UV CLICKHOUSECTL CLICKHOUSE DAGSTER_DEFS DAGSTER_PORT API_PORT SENSOR_INTERVAL
+# FRESH=1 (default): make run starts from newly generated data; FRESH=0 keeps what's in data/.
+# The generator settings (ACCOUNTS, DAYS, AS_OF, SEED) are read by make generate and make run.
+FRESH ?= 1
+export UV CLICKHOUSECTL CLICKHOUSE DAGSTER_DEFS DAGSTER_PORT API_PORT SENSOR_INTERVAL FRESH
 # Keep everything local: opt clickhousectl out of telemetry (Dagster's is off in dagster.yaml).
 export DO_NOT_TRACK := 1
 
 .PHONY: help install install-uv install-python install-duckdb install-clickhouse dagster-config \
         run dagster clickhouse api mcp mcp-register mcp-config stop status logs ch-client ch-load dbt mf tables show sql \
-        lake generate drop undrop landing lake-reset reset \
+        lake lake-build generate drop undrop landing lake-reset reset \
         test lint format readme
 
 help: ## Show this help
@@ -108,7 +111,7 @@ install-clickhouse: ## Install clickhousectl and the ClickHouse server
 # Run
 # ---------------------------------------------------------------------------
 
-run: dagster-config ## Start ClickHouse, Dagster and the Metrics API; print a ✓ / ✗ summary; Ctrl-C stops it all
+run: dagster-config ## Wipe and rebuild fresh data (FRESH=0 keeps it), start ClickHouse, Dagster and the API; Ctrl-C stops it all
 	@$(SERVICES) run
 
 dagster: dagster-config ## Start only Dagster, in the foreground with its logs (for debugging)
@@ -199,14 +202,20 @@ endef
 # Synthetic source data: batches of files in data/landing/ (packages/generator/landing.py).
 GENERATOR := packages/generator/landing.py
 
-lake: ## Build the lake: starting history into data/landing (if empty), load raw, build every layer
+lake: ## Build the lake: generate the history into data/landing (if empty), load raw, build every layer
 	$(require_stopped)
+	@$(MAKE) --no-print-directory lake-build
+
+# The build itself, without the running check: make run FRESH=1 calls it with ClickHouse already up.
+lake-build:
 	@mkdir -p $(DATA)
+	@if [ -z "$$(ls -A $(DATA)/landing 2>/dev/null)" ]; then $(MAKE) --no-print-directory generate; fi
+	@# The spike model still builds until #36 retires it, so its starting history lands too.
 	@$(UV) run --frozen python $(GENERATOR) init
 	@$(UV) run --frozen python packages/orchestration/raw_loader.py load-all
 	cd $(DBT_PROJECT) && $(UV) run --frozen dbt build --full-refresh
 
-generate: ## Write a fresh synthetic history into data/landing (ACCOUNTS=, DAYS=, AS_OF=, SEED=)
+generate: ## Write a synthetic history into data/landing, from lake_start_date to today (ACCOUNTS=500, DAYS=, AS_OF=, SEED=42)
 	@if [ -n "$$(ls -A $(DATA)/landing 2>/dev/null)" ]; then echo "$(DATA)/landing isn't empty. To start over: make lake-reset"; exit 1; fi
 	@mkdir -p $(DATA)
 	@$(UV) run --frozen python $(GENERATOR) generate $(if $(ACCOUNTS),--accounts $(ACCOUNTS)) $(if $(DAYS),--days $(DAYS)) $(if $(AS_OF),--as-of $(AS_OF)) $(if $(SEED),--seed $(SEED))

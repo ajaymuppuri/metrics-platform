@@ -327,7 +327,7 @@ def test_undrop_deletes_the_last_batch_of_every_table(tmp_path):
 
 
 def test_feed_is_messy_but_clean_after_normalising(tmp_path):
-    generator(tmp_path, "generate", "--as-of", str(AS_OF))
+    generator(tmp_path, "generate", "--days", "180", "--as-of", str(AS_OF))
     plans = (tmp_path / "landing/plans/full/batch-0001.csv").read_text()
     fx = "".join(p.read_text() for p in (tmp_path / "landing/fx_rates").glob("*/*.csv"))
     currencies = {line.split(",")[1] for line in fx.splitlines()[1:] if line[0].isdigit()}
