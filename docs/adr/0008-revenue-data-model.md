@@ -90,7 +90,7 @@ Default: **500 accounts, 180 days ending today, seed 42**. Output is reproducibl
 ## Consequences
 - Every sub-issue of epic #25 builds on the tables and columns above; changing them needs a change to this record.
 - Chargeback rows (openings and resolutions) are filed under the original payment's date, so late refunds, credits and chargeback status changes all land in earlier days and those days rebuild in the lake and in ClickHouse. A dispute lost weeks later restates the payment day's NR.
-- A payment can be both refunded and disputed; if the chargeback is lost, NR subtracts the money twice. The generator does not prevent it; #32 (net revenue) must decide how to handle it.
+- A payment can be both refunded and disputed; if the chargeback is lost, NR subtracts the money twice. The generator does not prevent it. **Decision (owner, 2026-12-16): this is intended.** The merchant really pays out twice (the refund, and the chargeback debit), so net revenue follows the literal formula with no cap: a refund and a lost chargeback of the same payment each subtract the full amount, each on its own event date (the refund on `refund_date`, the chargeback on the payment date). `tests/test_core_metrics.py` pins it.
 - `invoice_lines` carry no `plan_id`, so plan tier comes from the latest subscription: a late rebuild of an old day re-slices it by the current plan until `make run` rebuilds from scratch.
 - `fx_rates` is a daily table: a late or changed rate rebuilds that day's EUR amounts.
 - NR in ClickHouse SQL over `revenue_events` and through MetricFlow over `daily_revenue` must agree; a golden test pins it on the fixture.

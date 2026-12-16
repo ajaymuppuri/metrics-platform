@@ -53,6 +53,7 @@ metrics-platform/
 │   ├── test_landing.py       Spike generator and raw loader; the revenue fixture command
 │   ├── test_raw_loading.py   Raw loading of every table on the revenue fixture: rows per day, whole tables, a second batch
 │   ├── test_base_models.py   base models on the revenue fixture: rows after dedupe, normalised values, types, chargeback keys
+│   ├── test_core_metrics.py  core_metrics revenue tables on the revenue fixture: event rows, NR by unit and country, rollup, reconciliation, missing FX rate, late refund and late lost chargeback
 │   ├── test_generator.py     SaaS generator: determinism, integrity, FX, cross-border share, money consistency, late refunds and credits, chargeback lifecycle, drop equals a full generation
 │   ├── test_landing_sensor.py Landing sensor, evaluated directly
 │   ├── test_auto_refresh.py  Automation conditions, evaluated directly (daily days, whole tables)
