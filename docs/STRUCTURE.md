@@ -26,7 +26,7 @@ metrics-platform/
 │
 ├── packages/                 Python code, one folder per component
 │   ├── generator/
-│   │   ├── landing.py        Synthetic source: make lake / generate / drop / undrop / landing, and `fixture`
+│   │   ├── landing.py        Synthetic source: make lake / generate / drop / undrop / landing, and `fixture`; a day without rows gets a header-only batch
 │   │   └── saas.py           The SaaS simulation (reference data, FX rates, accounts, subscriptions, invoice lines, purchases, payments, refunds, credits, chargebacks); no file writing
 │   ├── metrics_api/          Metrics API (make api)
 │   │   ├── service.py        MetricFlow adapter: definitions, lineage, compile, read-only run (MCP uses it too)
@@ -55,7 +55,7 @@ metrics-platform/
 │   ├── test_core_metrics.py  core_metrics revenue tables on the revenue fixture: event rows, NR by unit and country, rollup, reconciliation, missing FX rate, late refund and late lost chargeback
 │   ├── test_presentation_revenue.py  presentation.daily_revenue on the revenue fixture: NR per org, one row per day and org, components match core_metrics
 │   ├── test_generator.py     SaaS generator: determinism, integrity, FX, cross-border share, money consistency, late refunds and credits, chargeback lifecycle, drop equals a full generation
-│   ├── test_fresh.py         The wipe step of make run (exact paths, dagster.yaml stays); record-build (a late day reaches core_metrics only with it); the Data line without data; the generator's default start
+│   ├── test_fresh.py         The wipe step of make run (exact paths, dagster.yaml stays); record-build (a late day reaches core_metrics only with it); the Data line without data; the generator's default start; a dropped day with no sparse-table rows still reaches core_metrics
 │   ├── test_landing_sensor.py Landing sensor, evaluated directly
 │   ├── test_auto_refresh.py  Automation conditions, evaluated directly (daily days, whole tables)
 │   ├── test_metrics_api.py   Metrics API: every endpoint on the revenue fixture lake, golden values, sandbox

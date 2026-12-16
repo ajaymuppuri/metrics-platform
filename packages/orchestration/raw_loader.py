@@ -72,6 +72,12 @@ def landed_days(table: str) -> list[date]:
     )
 
 
+def has_rows(path: Path) -> bool:
+    """Whether a landing file has at least one row after its header."""
+    with path.open() as f:
+        return sum(1 for _ in zip(f, range(2))) > 1
+
+
 def connect() -> duckdb.DuckDBPyConnection:
     """Attach the lake for writing, with the same settings as dbt's profile."""
     d = data_dir()

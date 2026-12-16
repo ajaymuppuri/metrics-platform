@@ -419,7 +419,9 @@ def test_drop_files_the_resolution_of_an_old_dispute_under_the_payment_date(tmp_
     assert "cb_inv_20260104_001_1_20260204,pay_inv_20260104_001_1_20260204" in first  # opened
     out = generator(tmp_path, "drop")
     assert "chargebacks/event_date=2026-02-04/batch-0002.csv" in out
-    assert "chargebacks/event_date=2026-04-01" not in out
+    # The drop day has a header-only batch (one line), no row for the old dispute.
+    day_file = tmp_path / "landing/chargebacks/event_date=2026-04-01/batch-0002.csv"
+    assert len(day_file.read_text().splitlines()) == 1
     assert "2026-02-04" in out.split("Days changed:")[1]
     text = (tmp_path / "landing/chargebacks/event_date=2026-02-04/batch-0002.csv").read_text()
     row = next(line for line in text.splitlines() if "cb_inv_20260104_001_1_20260204" in line)
