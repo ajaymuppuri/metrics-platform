@@ -26,7 +26,7 @@ Amounts are in the event's currency and in EUR: `amount_eur = round(amount * eur
 | `purchase` | `purchases` | purchase date | + amount | yes |
 | `refund` | `refunds` | refund date | − amount | yes |
 | `credit` | `credits` | credit date | − amount | yes |
-| `chargeback_lost` | `chargebacks`, status `lost` | payment date | − amount | yes |
+| `chargeback_lost` | `chargebacks`, status `lost` | payment date | − amount (also when the payment was refunded: it subtracts twice, ADR-0008) | yes |
 | `chargeback_fee` | `chargebacks`, status `opened` | payment date | − fee | no |
 | `card_payment` | `payments`, method `card` | payment date | + amount | no (chargeback rate) |
 | `chargeback_opened` | `chargebacks`, status `opened` | payment date | 0 | no (chargeback rate) |
@@ -40,7 +40,7 @@ Dimensions come from the whole `base` tables (accounts, organizations, countries
 - **Payment method:** the payment of the invoice or purchase an event belongs to (a refund: the payment of what it refunds; a chargeback or card payment: its own payment), otherwise the account's method (credits). Payments are read unfiltered with `ref('base_payments').render()`, because the payment can be on another day than the event.
 - **Unit and country:** the account's `org_id` and `country_code` (a cross-border account is served by another unit than its region's).
 
-**Net revenue** = the sum of `amount_eur` where `counts_in_net_revenue` = gross + purchases − discounts − credits − refunds − lost chargebacks.
+**Net revenue** = the sum of `amount_eur` where `counts_in_net_revenue` = gross + purchases − discounts − credits − refunds − lost chargebacks. There is no cap: a card payment that is both refunded and lost in a chargeback subtracts twice, as intended (the merchant pays out twice; ADR-0008).
 
 ### `daily_revenue`: the rollup MetricFlow will sit on
 

@@ -7,6 +7,7 @@ own date: USD 0.90 / 0.92 / 0.95 and INR 0.011 / 0.0105 / 0.012 on 11-01 / 11-02
 """
 
 import os
+import shutil
 import subprocess
 import sys
 from decimal import Decimal
@@ -241,9 +242,10 @@ def nr_per_day(lake) -> dict[str, Decimal]:
     }
 
 
-def load_raw(data_dir, table: str) -> None:
+def load_raw(data_dir, table: str | None) -> None:
     subprocess.run(
-        [sys.executable, str(ROOT / "packages/orchestration/raw_loader.py"), "load-all", table],
+        [sys.executable, str(ROOT / "packages/orchestration/raw_loader.py"), "load-all"]
+        + ([table] if table else []),
         env={**os.environ, "METRICS_DATA_DIR": str(data_dir)},
         check=True,
         capture_output=True,
@@ -301,3 +303,68 @@ def test_a_late_refund_and_a_late_lost_chargeback_change_only_their_own_day(tmp_
         "- credits_eur - refunds_eur - lost_chargebacks_eur) "
         "FROM lake.core_metrics.daily_revenue GROUP BY 1 ORDER BY 1",
     ) == [(d, v) for d, v in got.items()]
+
+
+def test_a_card_payment_refunded_and_lost_in_a_chargeback_is_subtracted_twice(tmp_path):
+    """The owner's decision (ADR-0008): no cap, the merchant really pays out twice.
+
+    A tiny landing set on the fixture's reference data (a3: org_b, US, card): one invoice line
+    USD 59.00 on 11-01, its payment, a full refund dated 11-02, and a lost chargeback of the
+    payment (payment date 11-01, status date 11-03). USD 0.90 on 11-01, 0.92 on 11-02. EUR:
+      11-01: invoice line + 59.00 x 0.90 = + 53.10; lost chargeback - 53.10 at the payment
+             date's rate, not the status date's          -> 0.00
+      11-02: refund - 59.00 x 0.92 = - 54.28             -> -54.28
+    NR = 53.10 - 53.10 - 54.28 = -54.28, which is -amount at the refund day's rate: the sale
+    cancels against the chargeback and the refund is the second subtraction.
+    """
+    landing = tmp_path / "landing"
+    subprocess.run(
+        [sys.executable, str(ROOT / "packages/generator/landing.py"), "fixture"],
+        env={**os.environ, "METRICS_DATA_DIR": str(tmp_path)},
+        check=True,
+        capture_output=True,
+    )
+    for table in ["invoice_lines", "payments", "purchases", "credits", "refunds", "chargebacks"]:
+        shutil.rmtree(landing / table)  # keep the reference tables, replace the events
+    for table, header in [
+        ("purchases", "purchase_id,account_id,purchase_date,product,currency,amount"),
+        ("credits", "credit_id,account_id,credit_date,currency,amount,reason"),
+    ]:  # no purchases or credits: header-only files, so the raw tables exist
+        path = landing / table / "event_date=2026-11-01" / "batch-0001.csv"
+        path.parent.mkdir(parents=True)
+        path.write_text(f"{header}\n")
+    for table, day, content in [
+        ("invoice_lines", "2026-11-01", "il_a3,inv_a3,sub_a3,a3,2026-11-01,USD,59.00,0.00"),
+        ("payments", "2026-11-01", "pay_inv_a3,a3,2026-11-01,invoice,inv_a3,card,USD,59.00"),
+        ("refunds", "2026-11-02", "ref_inv_a3,a3,2026-11-02,invoice,inv_a3,USD,59.00"),
+        ("chargebacks", "2026-11-01", "cb_inv_a3,pay_inv_a3,a3,2026-11-01,2026-11-03,lost,USD,59.00,0"),
+    ]:  # fmt: skip
+        header = {
+            "invoice_lines": "invoice_line_id,invoice_id,subscription_id,account_id,invoice_date,currency,amount,discount_amount",
+            "payments": "payment_id,account_id,payment_date,source_type,source_id,method,currency,amount",
+            "refunds": "refund_id,account_id,refund_date,source_type,source_id,currency,amount",
+            "chargebacks": "chargeback_id,payment_id,account_id,payment_date,status_date,status,currency,amount,fee",
+        }[table]  # fmt: skip
+        path = landing / table / f"event_date={day}" / "batch-0001.csv"
+        path.parent.mkdir(parents=True)
+        path.write_text(f"{header}\n{content}\n")
+    subprocess.run(  # the starting history's other raw tables (spike events), as in every lake
+        [sys.executable, str(ROOT / "packages/generator/landing.py"), "init"],
+        env={**os.environ, "METRICS_DATA_DIR": str(tmp_path)},
+        check=True,
+        capture_output=True,
+    )
+    load_raw(tmp_path, None)
+    run("dbt", "build", "--event-time-start", "2026-11-01", "--event-time-end", "2026-11-03",
+        data_dir=tmp_path)  # fmt: skip
+
+    assert nr_per_day(tmp_path) == {"2026-11-01": D("0.00"), "2026-11-02": D("-54.28")}
+    assert rows(
+        tmp_path,
+        "SELECT event_date::varchar, event_type, amount_eur FROM lake.core_metrics.revenue_events "
+        f"WHERE {NR} ORDER BY 1, 2",
+    ) == [
+        ("2026-11-01", "chargeback_lost", D("-53.10")),
+        ("2026-11-01", "invoice_line", D("53.10")),
+        ("2026-11-02", "refund", D("-54.28")),
+    ]
