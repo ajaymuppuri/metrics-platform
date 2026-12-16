@@ -28,6 +28,8 @@ Landing contract (what Dagster's landing sensor and raw loader rely on):
 - One file per batch per day. A batch is one delivery from the source system;
   late rows for earlier days land in those days' folders under the new batch.
 - Every row's event_date matches its folder.
+- Every daily table has a file for every delivered day: header-only if it has no rows that
+  day. A day without a file never builds (no raw partition, so no base or core_metrics).
 - Files are raw text, deliberately messy (mixed-case plan names, amounts written
   differently, now and then an event re-sent in a later batch), like a real feed.
   base cleans this up.

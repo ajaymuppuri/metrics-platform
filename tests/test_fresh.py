@@ -179,9 +179,11 @@ def test_record_build_splits_the_clickhouse_copies_from_the_rest(tmp_path, monke
 # --- a dropped day where a sparse table has no rows still reaches core_metrics -------------
 
 
-def test_a_dropped_day_without_refunds_credits_or_chargebacks_still_reaches_core_metrics(
-    tmp_path, monkeypatch
-):
+def dropped_day_requests(tmp_path, monkeypatch, drop_before_first_tick: bool):
+    """Build a lake (generate, load raw, record the build), drop a day, then follow the landing
+    sensor and the automation until nothing is left. Returns {(asset, day)} requested by the
+    automation, the sensor's requests as {raw table: [days]}, and the first tick's requests
+    before the drop."""
     from dagster import (
         AssetKey,
         AssetMaterialization,
@@ -193,12 +195,17 @@ def test_a_dropped_day_without_refunds_credits_or_chargebacks_still_reaches_core
     monkeypatch.setenv("METRICS_DATA_DIR", str(tmp_path))
     env = {**os.environ, "METRICS_DATA_DIR": str(tmp_path)}
 
-    def landing(*args: str) -> None:
-        subprocess.run([sys.executable, str(GENERATOR), *args], env=env, check=True)
+    def run(script, *args: str) -> None:
+        subprocess.run([sys.executable, str(script), *args], env=env, check=True)
 
-    # 20 accounts, 14 days to 2026-11-14 (seed 42); the drop adds 2026-11-15.
+    def landing(*args: str) -> None:
+        run(GENERATOR, *args)
+
+    # 20 accounts, 14 days to 2026-11-14 (seed 42); the drop adds 2026-11-15. Some tables have
+    # no rows at all on this data (the generator writes header-only files for every day).
     landing("generate", "--accounts", "20", "--days", "14", "--as-of", "2026-11-14")
-    defs = fresh.load_definitions(clickhouse=False)
+    run(ROOT / "packages" / "orchestration" / "raw_loader.py", "load-all")
+    defs = fresh.load_definitions(clickhouse=True)
     sensor = defs.get_sensor_def("landing_sensor")
     new_day = "2026-11-15"
 
@@ -207,7 +214,11 @@ def test_a_dropped_day_without_refunds_credits_or_chargebacks_still_reaches_core
 
     with DagsterInstance.ephemeral() as instance:
         assert fresh.record_build(defs, instance) > 0  # what make run does after the build
-        cursor = sensor(build_sensor_context(instance=instance)).cursor
+        assert fresh.record_build(defs, instance, clickhouse=True) > 0
+        if not drop_before_first_tick:
+            ticked = sensor(build_sensor_context(instance=instance))
+            assert not ticked.run_requests, "a fully built lake needs no reload"
+            cursor = ticked.cursor
         auto = evaluate_automation_conditions(defs, instance)
         assert auto.total_requested == 0, "a fully built lake needs nothing"
 
@@ -218,14 +229,19 @@ def test_a_dropped_day_without_refunds_credits_or_chargebacks_still_reaches_core
             day_file = tmp_path / "landing" / table / f"event_date={new_day}" / "batch-0002.csv"
             assert len(day_file.read_text().splitlines()) == 1, table
 
+        if drop_before_first_tick:
+            cursor = None
         # The landing sensor's requests, run: raw/<table> of the new day is loaded (empty or not).
         result = sensor(build_sensor_context(instance=instance, cursor=cursor))
+        reloaded: dict[str, list[str]] = {}
         for request in result.run_requests:
             table = request.asset_selection[0].path[1]
             first = date.fromisoformat(request.tags["dagster/asset_partition_range_start"])
             last = date.fromisoformat(request.tags["dagster/asset_partition_range_end"])
             for n in range((last - first).days + 1):
-                report(instance, AssetKey(["raw", table]), str(first + timedelta(days=n)))
+                day = str(first + timedelta(days=n))
+                reloaded.setdefault(table, []).append(day)
+                report(instance, AssetKey(["raw", table]), day)
 
         # The automation then rebuilds, layer by layer, until nothing is left to do.
         requested = set()
@@ -237,7 +253,30 @@ def test_a_dropped_day_without_refunds_credits_or_chargebacks_still_reaches_core
                 for day in auto.get_requested_partitions(key):
                     requested.add(("/".join(key.path), day))
                     report(instance, key, day)
+    return requested, reloaded, new_day
 
+
+def test_a_dropped_day_without_refunds_credits_or_chargebacks_still_reaches_core_metrics(
+    tmp_path, monkeypatch
+):
+    requested, reloaded, new_day = dropped_day_requests(tmp_path, monkeypatch, False)
     for asset in ("core_metrics/revenue_events", "core_metrics/daily_revenue"):
         assert (asset, new_day) in requested
     assert ("presentation/daily_revenue", new_day) in requested
+    assert ("clickhouse/core_metrics/revenue_events", new_day) in requested
+    assert reloaded["refunds"] == reloaded["purchases"] == [new_day]
+
+
+def test_a_day_dropped_before_the_first_tick_reaches_core_metrics(tmp_path, monkeypatch):
+    requested, reloaded, new_day = dropped_day_requests(tmp_path, monkeypatch, True)
+    # Every daily raw table (header-only ones too) is reloaded for the new day.
+    daily = {"fx_rates", "accounts", "subscriptions", "invoice_lines", "purchases"} | {
+        "payments", "refunds", "credits", "chargebacks"
+    }  # fmt: skip
+    # (subscriptions also gets a late batch for 2026-11-06 in this drop, as the generator prints.)
+    assert reloaded == {table: [new_day] for table in daily} | {
+        "subscriptions": ["2026-11-06", new_day]
+    }
+    for asset in ("core_metrics/revenue_events", "core_metrics/daily_revenue"):
+        assert (asset, new_day) in requested
+    assert ("clickhouse/core_metrics/revenue_events", new_day) in requested

@@ -49,6 +49,7 @@ from dagster import (
     AutomationCondition,
     AutomationConditionSensorDefinition,
     BackfillPolicy,
+    DagsterInstance,
     DailyPartitionsDefinition,
     DefaultSensorStatus,
     Definitions,
@@ -242,23 +243,22 @@ def landing_fingerprints() -> dict[str, str]:
     }
 
 
-def unloaded_folders() -> set[str]:
+def unloaded_folders(instance: DagsterInstance) -> set[str]:
     """The landed folders whose files differ from what raw holds, as `landing_fingerprints()`
     keys. A whole table is compared on its latest batch: the only one the loader reads. A
-    header-only file of a daily table has no row to carry its `_file` into raw, so it is not
-    compared while raw holds rows of that table (a day of nothing but header-only files holds
-    nothing in raw, and matches). A table with nothing in raw is requested in full."""
+    header-only file of a daily table has no row to carry its `_file` into raw, so it counts as
+    loaded only if Dagster already has that day materialized for `raw/<table>`; otherwise it is
+    requested. A table with nothing in raw is requested in full."""
     root = raw_loader.data_dir() / "landing"
     loaded = raw_loader.loaded_files()
-    has_loaded = {key.split("/")[0] for key in loaded}
     landed: dict[str, set[str]] = {}
     for table, kind in raw_loader.RAW_TABLES.items():
+        done = instance.get_materialized_partitions(raw_key(table)) if kind == "daily" else set()
         for path in (root / table).glob("*/batch-*.csv"):
-            if kind == "daily" and table in has_loaded and not raw_loader.has_rows(path):
+            day = path.parent.name.removeprefix("event_date=")
+            if kind == "daily" and day in done and not raw_loader.has_rows(path):
                 continue
-            landed.setdefault(f"{table}/{path.parent.name.removeprefix('event_date=')}", set()).add(
-                path.name
-            )
+            landed.setdefault(f"{table}/{day}", set()).add(path.name)
         if kind == "full" and f"{table}/full" in landed:
             landed[f"{table}/full"] = {max(landed[f"{table}/full"])}
     return {
@@ -296,7 +296,7 @@ def landing_sensor(context: SensorEvaluationContext) -> SensorResult:
             key for key in previous.keys() | current.keys() if previous.get(key) != current.get(key)
         )
     else:  # first tick: only what raw doesn't already hold (`make run` builds the lake first)
-        changed = sorted(unloaded_folders())
+        changed = sorted(unloaded_folders(context.instance))
 
     def change(key: str) -> str:
         # Key on the change (before -> after), not the new state: after `make undrop` a day

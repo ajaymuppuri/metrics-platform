@@ -56,6 +56,8 @@ The generator, the raw loader and `base` share these columns.
 ### Landing layout
 Event and change tables keep the current contract, `data/landing/<table>/event_date=YYYY-MM-DD/batch-NNNN.csv`; the folder date is the table's date column (the "by" column above). Whole tables land as `data/landing/<table>/full/batch-NNNN.csv`, and the **latest batch is the table**. Landing files are never edited in place: a delivery is a new batch file, an undo deletes the batch.
 
+**Amendment (2026-12-16, #51):** every daily table gets a file for every delivered day, header-only if it has no rows that day; a day without a file never gets a `raw` partition, so it never builds.
+
 ### Metrics
 - **Net revenue** = gross billed + purchases − discounts − credits − refunds − lost chargebacks. A lost chargeback reduces NR on the date of the original payment.
 - **Chargeback fees** are a separate metric, on the date of the original payment (not the day the chargeback opens).

@@ -256,7 +256,16 @@ def test_first_tick_requests_a_day_raw_holds_whose_landing_files_are_gone(sensor
     assert ranges == {"refunds": [("2026-11-02", "2026-11-02")]}
 
 
-def test_first_tick_ignores_header_only_days_raw_holds_empty(sensor_env):
+def materialize_raw(instance, table: str, *days: str) -> None:
+    from dagster import AssetKey, AssetMaterialization
+
+    for day in days:
+        instance.report_runless_asset_event(
+            AssetMaterialization(asset_key=AssetKey(["raw", table]), partition=day)
+        )
+
+
+def test_first_tick_skips_header_only_days_dagster_has_materialized(sensor_env):
     module, instance, data = sensor_env
     generator(data, "fixture")
     landing = data / "landing"
@@ -269,9 +278,29 @@ def test_first_tick_ignores_header_only_days_raw_holds_empty(sensor_env):
     ranges, _, _ = tick(module, instance, None)
     assert ranges["refunds"] == [("2026-11-02", "2026-11-04")]  # no lake: everything is requested
     load_raw(data)
+    # Raw holds the empty days, but this instance never materialized them: requested.
+    ranges, _, _ = tick(module, instance, None)
+    assert ranges == {
+        "refunds": [("2026-11-03", "2026-11-04")],
+        "credits": [("2026-11-02", "2026-11-02")],
+    }
+    materialize_raw(instance, "refunds", "2026-11-03", "2026-11-04")
+    materialize_raw(instance, "credits", "2026-11-02")
     ranges, _, cursor = tick(module, instance, None)
-    assert ranges == {}  # raw holds these days as empty: nothing to reload
+    assert ranges == {}  # materialized empty days: nothing to reload
     # Later ticks still see a new header-only batch (the cursor holds the fingerprints).
     touch_batch(data, "refunds", "2026-11-05", 1, refunds_header)
     ranges, _, _ = tick(module, instance, cursor)
     assert ranges == {"refunds": [("2026-11-05", "2026-11-05")]}
+
+
+def test_first_tick_requests_a_header_only_day_that_landed_after_the_build(sensor_env):
+    module, instance, data = sensor_env
+    generator(data, "fixture")
+    load_raw(data)
+    for table in ("refunds", "credits"):
+        materialize_raw(instance, table, "2026-11-01", "2026-11-02", "2026-11-03")
+    header = "refund_id,account_id,refund_date"
+    touch_batch(data, "refunds", "2026-11-04", 1, header)  # dropped before the first tick
+    ranges, _, _ = tick(module, instance, None)
+    assert ranges == {"refunds": [("2026-11-04", "2026-11-04")]}
