@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Start, stop and check the local services, ending with a ✓ / ✗ summary.
 #
-#   scripts/services.sh run       start ClickHouse, Dagster and the Metrics API, print the summary, wait for Ctrl-C
+#   scripts/services.sh run       (FRESH=1: wipe and rebuild the data first) start ClickHouse, Dagster and the Metrics API, print the summary, wait for Ctrl-C
 #   scripts/services.sh status    print the summary for whatever is running now
 #   scripts/services.sh stop      stop everything started by `run`
 #   scripts/services.sh installed print the summary of what `make install` installed
 #   scripts/services.sh running   exit 0 if any service is running (used by make reset)
+#   scripts/services.sh writers-running   exit 0 if Dagster or the API is running (used by make lake-build)
 #
 # Called by the Makefile, which sets the variables below.
 
@@ -34,6 +35,7 @@ else
   GREEN="" RED="" GREY="" BOLD="" RESET=""
 fi
 
+FRESH="${FRESH:-1}"
 FAILED=0
 ok()   { printf "  %s✓%s %-12s %s\n" "$GREEN" "$RESET" "$1" "$2"; }
 fail() { printf "  %s✗%s %-12s %s\n" "$RED" "$RESET" "$1" "$2"; FAILED=1; }
@@ -202,15 +204,63 @@ stop_all() {
   echo "Stopped."
 }
 
+# FRESH=1: replace the data with a newly generated history (scripts/fresh.py wipes the
+# derived data; installed tools stay). Same steps as make lake, so make lake and make run agree.
+# Dagster starts afterwards, so its sensor's first tick finds raw already loaded.
+fresh_data() {
+  local step=0 total=2
+  [[ "$CLICKHOUSE" == "1" ]] && total=4
+  progress() { step=$((step + 1)); printf "[%d/%d] %s\n" "$step" "$total" "$1"; }
+  progress "Deleting the old data (landing files, lake, catalog, Dagster history)"
+  "$UV" run --frozen python scripts/fresh.py wipe || return 1
+  if [[ "$CLICKHOUSE" == "1" ]]; then
+    progress "Starting ClickHouse and dropping its database"
+    start_clickhouse
+    clickhouse_up || { echo "ClickHouse didn't start."; show_log "$LOGS/clickhouse.log"; return 1; }
+    "$UV" run --frozen python scripts/fresh.py drop-clickhouse || return 1
+  fi
+  progress "Generating the history, loading raw and building every layer (a few minutes)"
+  make --no-print-directory lake-build > "$LOGS/fresh.log" 2>&1 \
+    || { echo "Building the data failed:"; show_log "$LOGS/fresh.log" 15; return 1; }
+  # Dagster didn't run the build, so its history is empty: record what exists, or the
+  # automation would treat every asset as missing and never rebuild a changed day.
+  "$UV" run --frozen python scripts/fresh.py record-build >> "$LOGS/fresh.log" 2>&1 \
+    || { echo "Recording the build in Dagster failed:"; show_log "$LOGS/fresh.log" 15; return 1; }
+  if [[ "$CLICKHOUSE" == "1" ]]; then
+    progress "Copying the data into ClickHouse"
+    "$UV" run --frozen python packages/orchestration/clickhouse_sink.py load-all > "$LOGS/clickhouse-load.log" 2>&1 \
+      && "$UV" run --frozen python scripts/fresh.py record-build --clickhouse >> "$LOGS/clickhouse-load.log" 2>&1 \
+      || { echo "The ClickHouse copy failed:"; show_log "$LOGS/clickhouse-load.log" 8; return 1; }
+  fi
+}
+
+data_line() {
+  local line
+  if line=$("$UV" run --frozen python scripts/fresh.py summary 2>"$LOGS/data.log"); then
+    ok "Data" "$line"
+  else
+    skip "Data" "no generated data in data/landing; make run FRESH=1 builds it"
+  fi
+}
+
 cmd_run() {
   mkdir -p "$LOGS" "$DAGSTER_HOME"
+  if [[ "$FRESH" == "1" ]]; then
+    # Refuse before the traps below exist: stopping the services that are running is not ours to do here.
+    if "$ROOT/scripts/services.sh" running; then
+      echo "Services are running. Stop them first (make stop), or use FRESH=0."
+      exit 1
+    fi
+  fi
   trap 'trap - EXIT INT TERM; stop_all; exit 0' INT TERM
   trap 'trap - EXIT INT TERM; stop_all' EXIT
+  if [[ "$FRESH" == "1" ]]; then fresh_data || exit 1; fi
 
   start_clickhouse
   start_dagster
   start_api
   summary
+  data_line
 
   if [[ $FAILED -ne 0 ]]; then
     printf "\n%sSomething failed to start; see above. Stopping the rest.%s\n" "$RED" "$RESET"
@@ -286,5 +336,6 @@ case "${1:-}" in
   stop) cmd_stop ;;
   installed) cmd_installed ;;
   running) clickhouse_up || dagster_up || api_up ;;
-  *) echo "usage: $0 run|status|stop|installed|running" >&2; exit 2 ;;
+  writers-running) dagster_up || api_up ;;
+  *) echo "usage: $0 run|status|stop|installed|running|writers-running" >&2; exit 2 ;;
 esac

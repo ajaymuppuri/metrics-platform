@@ -18,8 +18,10 @@ Then, from the repo root:
 
 ```bash
 make install    # once, and again after every git pull
-make run        # start everything; Ctrl-C stops it all
+make run        # build fresh data (about 2 minutes), start everything; Ctrl-C stops it all
 ```
+
+`make run` starts from newly generated data every time: 500 accounts from 2026-11-01 (`lake_start_date`) to today. To keep the data you have, run `make run FRESH=0`.
 
 Run `make` on its own to list every command.
 
@@ -73,7 +75,9 @@ This table is generated from `uv.lock`. A GitHub Action regenerates it and commi
 
 ## Run
 
-`make run` starts ClickHouse, Dagster and the Metrics API in the background, waits until each one answers, and ends with a summary:
+By default (`FRESH=1`) `make run` first replaces the data: it deletes the landing files, the lake and Dagster's run history (installed tools, `.venv` and the DuckDB extensions stay), drops the ClickHouse database, generates a new history, loads `raw`, builds every layer, copies it into ClickHouse, and tells Dagster what was built (so automatic refresh works from the first drop). That takes about 2 minutes with 500 accounts and a month and a half of history. It refuses if services are already running (`make stop` first). `make run FRESH=0` skips all of that and starts on the data in `data/`, untouched. Size the history with `ACCOUNTS=` (default 500), `DAYS=` (default: from 2026-11-01 to today) and `SEED=` (default 42), e.g. `make run ACCOUNTS=100`.
+
+Then it starts ClickHouse, Dagster and the Metrics API in the background, waits until each one answers, and ends with a summary:
 
 ```
 Services
@@ -81,6 +85,7 @@ Services
   ✓ ClickHouse   http://localhost:8123   (SQL shell: make ch-client)
   ✓ Dagster      http://localhost:3000
   ✓ Metrics API  http://localhost:8000   (docs: /docs)
+  ✓ Data         500 accounts, 46 days from 2026-11-01, as of 2026-12-16; NR November 2026: EUR 157,503.79
 
   Logs: make logs        Stop: Ctrl-C
 ```
@@ -181,7 +186,7 @@ data/
 └── logs/             service logs from make run
 ```
 
-`make lake-reset` and `make reset` tear it down; installed tools are never touched.
+`make run` replaces everything except `clickhouse/` and `logs/` (and Dagster's `dagster.yaml`) unless you pass `FRESH=0`; `make lake-reset` and `make reset` tear it down by hand. Installed tools are never touched.
 
 Telemetry is off for both Dagster (`data/dagster_home/dagster.yaml`) and `clickhousectl` (`DO_NOT_TRACK=1`).
 
@@ -211,8 +216,9 @@ Larger work is planned as an epic on GitHub, then built by agents. Start Claude 
 | `make readme` | Regenerate the package table from `uv.lock` |
 | `make dbt` | Run dbt against the lake (`make dbt ARGS="build --select core_metrics_spike_daily_revenue"`; default `build`) |
 | `make mf` | Run MetricFlow (`make mf ARGS="query --metrics spike_revenue --group-by metric_time__day"`) |
-| `make lake` | Build the lake: starting history into `data/landing/` (if empty), load `raw`, build every layer |
-| `make generate` | Write a fresh synthetic SaaS history (organizations, countries, plans, FX rates, accounts, subscriptions, invoice lines, purchases, payments, refunds, credits, chargebacks) into an empty `data/landing/` (`ACCOUNTS=`, `DAYS=`, `AS_OF=`, `SEED=`); refuses if it isn't empty. Afterwards `make drop` adds the next day and `make undrop` removes it |
+| `make run FRESH=0` | Start the services on the existing data, without wiping or rebuilding anything (default `FRESH=1` replaces the data first) |
+| `make lake` | Build the lake: generate the history into `data/landing/` (if empty; `ACCOUNTS=`, `DAYS=`, `SEED=`), load `raw`, build every layer; refuses while services run |
+| `make generate` | Write a fresh synthetic SaaS history (organizations, countries, plans, FX rates, accounts, subscriptions, invoice lines, purchases, payments, refunds, credits, chargebacks) into an empty `data/landing/` (`ACCOUNTS=` default 500, `DAYS=`, `AS_OF=`, `SEED=` default 42; the history starts on `lake_start_date` unless `DAYS=` is given); refuses if it isn't empty. Afterwards `make drop` adds the next day and `make undrop` removes it |
 | `make drop` | Drop the next batch of synthetic files: the next day (`DAYS=`), refunds and credits that arrive late for earlier days and chargeback openings and resolutions, filed under the original payment's date, plus about 1% of earlier rows re-sent; for the spike's `spike_events` also `DATE=` and `LATE=0` |
 | `make undrop` | Delete the last batch |
 | `make landing` | List the landing files by day |

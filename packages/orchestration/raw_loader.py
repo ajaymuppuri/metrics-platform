@@ -85,6 +85,32 @@ def connect() -> duckdb.DuckDBPyConnection:
     return con
 
 
+def loaded_files() -> dict[str, set[str]]:
+    """The landing files raw holds, as {"<table>/<day>" or "<table>/full": {file names}}.
+
+    Read-only. A missing catalog or raw table holds nothing."""
+    d = data_dir()
+    if not (d / "catalog.sqlite").exists():
+        return {}
+    con = duckdb.connect()
+    con.sql(
+        f"ATTACH 'ducklake:sqlite:{d}/catalog.sqlite' AS lake (DATA_PATH '{d}/lake/', READ_ONLY)"
+    )
+    loaded: dict[str, set[str]] = {}
+    try:
+        for table, kind in RAW_TABLES.items():
+            if not table_exists(con, table):
+                continue
+            day = "event_date" if kind == "daily" else "'full'"
+            for folder, name in con.sql(
+                f"SELECT DISTINCT {day}, _file FROM lake.raw.{table}"
+            ).fetchall():
+                loaded.setdefault(f"{table}/{folder}", set()).add(name)
+    finally:
+        con.close()
+    return loaded
+
+
 def table_exists(con: duckdb.DuckDBPyConnection, table: str) -> bool:
     return bool(
         con.sql(

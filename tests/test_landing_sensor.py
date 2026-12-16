@@ -6,6 +6,7 @@ range of consecutive changed days (one run for a changed whole table).
 """
 
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -65,6 +66,14 @@ def tick(module, instance, cursor: str | None):
         ranges.setdefault(table, []).append(span)
         keys.setdefault(table, []).append(request.run_key)
     return {t: sorted(r, key=str) for t, r in ranges.items()}, keys, result.cursor
+
+
+def load_raw(data_dir: Path) -> None:
+    env = {**os.environ, "METRICS_DATA_DIR": str(data_dir)}
+    loader = ROOT / "packages" / "orchestration" / "raw_loader.py"
+    subprocess.run(
+        [sys.executable, str(loader), "load-all"], env=env, check=True, capture_output=True
+    )
 
 
 def touch_batch(data: Path, table: str, day: str, batch: int, header: str) -> Path:
@@ -198,3 +207,54 @@ def test_interval_comes_from_sensor_interval(monkeypatch, tmp_path):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     assert module.landing_sensor.minimum_interval_seconds == 1
+
+
+def test_first_tick_on_a_fresh_instance_with_raw_loaded_requests_nothing(sensor_env):
+    module, instance, data = sensor_env
+    generator(data, "fixture")
+    load_raw(data)  # what `make run` does before Dagster starts
+    ranges, _, cursor = tick(module, instance, None)
+    assert ranges == {}
+    assert json.loads(cursor)  # the cursor still records the landing files for later ticks
+
+    touch_batch(data, "refunds", "2026-11-02", 3, "refund_id,account_id,refund_date")
+    ranges, _, _ = tick(module, instance, cursor)
+    assert ranges == {"refunds": [("2026-11-02", "2026-11-02")]}
+
+
+def test_first_tick_requests_days_and_batches_raw_is_missing(sensor_env):
+    module, instance, data = sensor_env
+    generator(data, "fixture")
+    load_raw(data)
+    # A day raw never saw, a late batch for a loaded day, and a new batch of a whole table.
+    header = "refund_id,account_id,refund_date"
+    touch_batch(data, "refunds", "2026-11-03", 1, header)
+    touch_batch(data, "refunds", "2026-11-04", 1, header)
+    touch_batch(data, "credits", "2026-11-03", 3, header)
+    full = data / "landing" / "plans" / "full"
+    (full / "batch-0002.csv").write_text((full / "batch-0001.csv").read_text())
+    ranges, _, _ = tick(module, instance, None)
+    assert ranges == {
+        "refunds": [("2026-11-03", "2026-11-04")],
+        "credits": [("2026-11-03", "2026-11-03")],
+        "plans": [None],
+    }
+
+
+def test_first_tick_without_a_lake_requests_everything(sensor_env):
+    module, instance, data = sensor_env
+    generator(data, "fixture")
+    assert not (data / "catalog.sqlite").exists()
+    ranges, _, _ = tick(module, instance, None)
+    assert set(ranges) == EVERY_TABLE
+
+
+def test_first_tick_requests_a_day_raw_holds_whose_landing_files_are_gone(sensor_env):
+    module, instance, data = sensor_env
+    generator(data, "fixture")
+    load_raw(data)
+    # The fixture's refunds land on 2026-11-02 only; deleting them leaves raw holding that day.
+    for path in (data / "landing" / "refunds" / "event_date=2026-11-02").glob("batch-*.csv"):
+        path.unlink()
+    ranges, _, _ = tick(module, instance, None)
+    assert ranges == {"refunds": [("2026-11-02", "2026-11-02")]}

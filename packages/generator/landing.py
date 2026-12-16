@@ -1,7 +1,7 @@
 """Synthetic source system: write batches of spike events into the landing folder.
 
     python packages/generator/landing.py init            starting history from examples/landing/
-    python packages/generator/landing.py generate        the synthetic SaaS history (saas.py)
+    python packages/generator/landing.py generate        the synthetic SaaS history (saas.py), from lake_start_date to today
     python packages/generator/landing.py fixture         the hand-written revenue fixture (tests/fixtures/revenue/)
     python packages/generator/landing.py drop            next day + a few late rows for earlier days
     python packages/generator/landing.py drop --date D   one batch for day D only (spike_events)
@@ -12,10 +12,11 @@
 
 Run through make: `make lake`, `make generate`, `make drop`, `make undrop`, `make landing`.
 
-`generate [--accounts N] [--days N] [--as-of D] [--seed N]` writes every SaaS table
+`generate [--accounts N] [--days N] [--as-of D] [--start D] [--seed N]` writes every SaaS table
 (organizations, countries, plans, fx_rates, accounts, subscriptions, invoice_lines,
 purchases, payments, refunds, credits, chargebacks) as batch 1 into an
-empty landing folder: whole tables under <table>/full/, the others under
+empty landing folder. The history starts on `lake_start_date` (dbt/dbt_project.yml) and ends
+at --as-of (today) unless --days or --start say otherwise: whole tables under <table>/full/, the others under
 <table>/event_date=<day>/ (ADR-0008). Once those tables exist, `drop`, `undrop` and
 `status` work on them instead of on spike_events: `drop` appends the next day as a new
 batch, plus the late refunds and credits that arrive that day (they land in earlier days'
@@ -50,6 +51,8 @@ import sys
 from datetime import date, timedelta
 from pathlib import Path
 
+import yaml
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import saas
 
@@ -72,6 +75,12 @@ REFRESH_HINT = (
     "With `make run`, Dagster reloads those days into raw within seconds.\n"
     "Then materialize the daily tables for those days in Dagster (http://localhost:3000)."
 )
+
+
+def lake_start_date() -> date:
+    """The first day of the lake, from the one place it is defined (dbt/dbt_project.yml)."""
+    project = yaml.safe_load((ROOT / "dbt" / "dbt_project.yml").read_text())
+    return date.fromisoformat(str(project["vars"]["lake_start_date"]))
 
 
 def landing_root() -> Path:
@@ -492,7 +501,9 @@ def main() -> None:
     sub.add_parser("fixture", help="copy the revenue fixture into an empty landing folder")
     gen = sub.add_parser("generate", help="write the synthetic SaaS history into an empty landing")
     gen.add_argument("--accounts", type=int, default=500)
-    gen.add_argument("--days", type=int, default=180)
+    gen.add_argument(
+        "--days", type=int, help="days of history ending at --as-of (default: from the lake start)"
+    )
     gen.add_argument("--as-of", type=date.fromisoformat, default=date.today())
     gen.add_argument(
         "--start", type=date.fromisoformat, help="history start (default: --days back)"
@@ -513,7 +524,13 @@ def main() -> None:
     elif args.command == "fixture":
         cmd_fixture()
     elif args.command == "generate":
-        cmd_generate(saas.Config(args.seed, args.accounts, args.days, args.as_of, args.start))
+        start = args.start
+        if start is None and args.days is None:
+            start = lake_start_date()  # base tables keep every generated day
+        days = args.days if args.days is not None else (args.as_of - start).days + 1
+        if days < 1:
+            sys.exit(f"--as-of {args.as_of} is before the history start {start}")
+        cmd_generate(saas.Config(args.seed, args.accounts, days, args.as_of, start))
     elif args.command == "drop" and saas_present():
         if args.date:
             sys.exit("--date isn't supported for the SaaS tables: drop writes the next day.")

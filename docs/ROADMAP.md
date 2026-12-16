@@ -19,7 +19,7 @@ Dagster arrived early (PR 3, now part of epic #25) so the refresh loop can be wa
 Replaces PRs 2, 3 and 4 of the original plan. The data model is in [ADR-0008](adr/0008-revenue-data-model.md). Each sub-issue is one PR that leaves `main` working, in this order:
 
 1. #26 Decision record and docs (ADR-0008; docs only) ✅
-2. #27 Generator: reference data (organizations, countries, plans), FX rates, accounts, subscriptions; `make generate`, `make drop`, `make undrop` for them; 500 accounts, 180 days, seed 42. ✅
+2. #27 Generator: reference data (organizations, countries, plans), FX rates, accounts, subscriptions; `make generate`, `make drop`, `make undrop` for them; 500 accounts, seed 42 (history from `lake_start_date` since #35). ✅
 3. #28 Generator: invoice lines, purchases, payments, refunds, credits (late refunds up to 14 days, credits up to 7). ✅
 4. #29 Generator: chargebacks with a dispute lifecycle (opened, then won or lost; fee). ✅
 5. #30 Raw loading and the landing sensor for every table, including whole tables (`full/`); one run per table and range of consecutive changed days; the hand-written revenue fixture (`tests/fixtures/revenue/`). ✅ The automation condition for plain base dimension tables (a plain base dimension table rebuilds when any day of its raw source changes, and the affected `core_metrics` days run after it in the same evaluation, ADR-0008) needs the base models, so it moves to #31.
@@ -27,11 +27,11 @@ Replaces PRs 2, 3 and 4 of the original plan. The data model is in [ADR-0008](ad
 7. #32 `core_metrics`: FX conversion, `revenue_events`, `daily_revenue`, time spine; reconciliation test; ClickHouse DDL for both tables (`clickhouse/core_metrics/revenue_events.sql`, `daily_revenue.sql`), so their copies work as soon as they exist. ✅ (`revenue_events` has the nine event types; late refunds and late lost chargebacks rebuild only their own day.)
 8. #33 MetricFlow metrics (gross billed, purchases, discounts, credits, refunds, lost chargebacks, chargeback fees, `net_revenue`, `chargeback_rate`), `presentation`, API and MCP on the new data; golden queries. ✅
 9. #34 Example analyses on the ClickHouse copies of both `core_metrics` tables (`docs/clickhouse-analysis.md`; the DDL files and their copy test arrived with #32; a test runs every query). ✅
-10. #35 `make run` rebuilds from scratch (`FRESH=0` keeps the data). **Includes:** the lake start must cover the generated history. `lake_start_date` is `2026-11-01` but the generator's default 180-day history starts around 2026-06-20, so `make lake` on default data loses the days before `lake_start_date`, and late refunds of invoices from before it fail the relationship check (warn in base, error in #32's joins). Decide there: derive `lake_start_date` from the history start, or generate from it (DESIGN §5).
+10. #35 `make run` rebuilds from scratch (`FRESH=0` keeps the data). **Decided (2026-12-16):** the lake keeps `lake_start_date` 2026-11-01 and the generator's default history starts there (about 45 days to today; `DAYS=` overrides), so base tables keep every generated day and no late refund points at an invoice from before the lake starts. `make lake` generates instead of copying the spike history; the spike's starting history is still written alongside until #36. The landing sensor's first tick on a fresh instance loads only days raw doesn't hold.
 11. #36 Retire the spike data: tables, metric, examples and the spike-only tests.
 
 **Acceptance (epic)**
-- After `make run`, a fresh 500-account, 180-day dataset is generated, built through every layer and present in ClickHouse.
+- After `make run`, a fresh 500-account dataset (from 2026-11-01 to today) is generated, built through every layer and present in ClickHouse.
 - NR for Org A in Germany for a month is the same in ClickHouse SQL, `POST /query/run` and Claude's `run_metric_query`; a golden test pins it on the fixture.
 - `make drop` adds a day plus late refunds, credits and chargeback updates for earlier days, and only those days are rebuilt, in the lake and in ClickHouse.
 
