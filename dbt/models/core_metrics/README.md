@@ -1,15 +1,52 @@
 # core_metrics
 
-The metrics layer: daily rollups that metric definitions sit on. Reads `base` only.
+The metrics layer: daily rollups that metric definitions sit on. Reads `base` only, with one exception: `daily_revenue` reads `revenue_events` (below).
 
 What happens between `base` and `core_metrics`:
-- **Business logic**: joins between base tables and rules such as net revenue = gross − discounts − credits − refunds are defined here, once.
+- **Business logic**: joins between base tables and rules such as net revenue = gross + purchases − discounts − credits − refunds − lost chargebacks are defined here, once.
 - **Aggregation**: one row per day and per dimension the metrics can be sliced by.
 - **Metric definitions**: MetricFlow semantic models and metrics live next to these tables (`_spike.yml`).
 
 This layer is the source of truth for numbers: the Metrics API, Claude and ClickHouse read it.
 
-Today: `core_metrics.spike_daily_revenue` (metric `spike_revenue`) and `core_metrics.metricflow_time_spine`.
+Today: `core_metrics.revenue_events` and `core_metrics.daily_revenue` (ADR-0008), `core_metrics.spike_daily_revenue` (metric `spike_revenue`, until #36) and `core_metrics.metricflow_time_spine`.
+
+## Revenue tables
+
+Both are microbatch on `event_date` (see Configuration) and carry `config: event_time: event_date` in `_revenue.yml`.
+
+### `revenue_events`: one signed row per money movement
+
+Amounts are in the event's currency and in EUR: `amount_eur = round(amount * eur_per_unit, 2)`, with `base.fx_rates` joined on (`event_date`, `currency`), the rate of the event's own day. A missing rate leaves `eur_per_unit` NULL and the `not_null` tests on `eur_per_unit` and `amount_eur` fail the build; nothing is silently dropped.
+
+| `event_type` | From | `event_date` | Signed `amount` | `counts_in_net_revenue` |
+|---|---|---|---|---|
+| `invoice_line` | `invoice_lines` | invoice date | + amount (before discount) | yes |
+| `discount` | `invoice_lines` with `discount_amount > 0` | invoice date | − discount | yes |
+| `purchase` | `purchases` | purchase date | + amount | yes |
+| `refund` | `refunds` | refund date | − amount | yes |
+| `credit` | `credits` | credit date | − amount | yes |
+| `chargeback_lost` | `chargebacks`, status `lost` | payment date | − amount | yes |
+| `chargeback_fee` | `chargebacks`, status `opened` | payment date | − fee | no |
+| `card_payment` | `payments`, method `card` | payment date | + amount | no (chargeback rate) |
+| `chargeback_opened` | `chargebacks`, status `opened` | payment date | 0 | no (chargeback rate) |
+
+Chargeback rows are filed under the original card payment's date, so a lost chargeback and its fee count on that day at that day's rate, whenever the status changed.
+
+Columns: `event_date, event_type, event_id` (`<event_type>:<source id>`, unique), `account_id, parent_org_id, org_id, org_name, country_code, region, plan_tier, billing_interval, payment_method, currency, amount, eur_per_unit, amount_eur, counts_in_net_revenue`.
+
+Dimensions come from the whole `base` tables (accounts, organizations, countries, subscriptions, plans, payments), not the day's slice:
+- **Plan tier and interval:** an invoice line's subscription; for every other event the account's subscription active on the event date (started on or before it, not cancelled before it; the latest start if several), `none` if there is none.
+- **Payment method:** the payment of the invoice or purchase an event belongs to (a refund: the payment of what it refunds; a chargeback or card payment: its own payment), otherwise the account's method (credits). Payments are read unfiltered with `ref('base_payments').render()`, because the payment can be on another day than the event.
+- **Unit and country:** the account's `org_id` and `country_code` (a cross-border account is served by another unit than its region's).
+
+**Net revenue** = the sum of `amount_eur` where `counts_in_net_revenue` = gross + purchases − discounts − credits − refunds − lost chargebacks.
+
+### `daily_revenue`: the rollup MetricFlow will sit on
+
+Grain: `event_date × parent_org_id × org_id × country_code × region × plan_tier × billing_interval × payment_method × currency`. All amounts are positive (the metric subtracts): `gross_billed`, `purchases`, `discounts`, `credits`, `refunds`, `lost_chargebacks`, `chargeback_fees`, each as `*_eur` and `*_local` (the grain has one currency per row), plus the counts `invoice_lines, purchases, card_payments, chargebacks_opened, chargebacks_lost`.
+
+**The one exception to "reads `base` only":** `daily_revenue` does `ref('core_metrics_revenue_events')`. It is a rollup of the event table, so the two cannot disagree: `tests/test_core_metrics.py` pins that they reconcile per day and currency, and with `base`.
 
 ## Configuration
 
@@ -54,6 +91,9 @@ The model's YAML repeats `config: event_time: event_date` so that models reading
 | Test | On | What it checks |
 |---|---|---|
 | `not_null` | `spike_daily_revenue.event_date` | Every row belongs to a day. |
+| `unique`, `not_null` | `revenue_events.event_id` | One row per event. |
+| `not_null` | every dimension of `revenue_events` and `daily_revenue`, `eur_per_unit`, `amount_eur` | A join that found nothing (an account, org, country, plan or **FX rate**) fails the build instead of producing NULL. Hard errors here, unlike the `warn` relationships in `base`. |
+| `accepted_values` | `revenue_events.event_type`, `plan_tier` (also `none`), `billing_interval` (also `none`), `currency` | Only the known values reach the metrics layer. |
 | `accepted_values` | `spike_daily_revenue.plan_tier` | Only `starter`, `pro`, `enterprise` reach the metrics layer. |
 
 `accepted_values` takes its list under `arguments: values:` (the dbt 1.11+ form for generic test arguments). Tests run with `make dbt` (`build` runs models and their tests) and fail the build on bad data.

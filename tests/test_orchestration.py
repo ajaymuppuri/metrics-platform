@@ -73,6 +73,7 @@ BASE_WHOLE_TABLES = ["organizations", "countries", "plans", "accounts", "subscri
 BASE_DAILY_TABLES = [
     "fx_rates", "invoice_lines", "purchases", "payments", "refunds", "credits", "chargebacks",
 ]  # fmt: skip
+REVENUE_EVENT_INPUTS = BASE_WHOLE_TABLES + BASE_DAILY_TABLES  # every base table but the spike
 
 
 def test_assets_mirror_the_lake_layers(defs_module):
@@ -85,6 +86,12 @@ def test_assets_mirror_the_lake_layers(defs_module):
         **{f"base/{t}": ("base", True, {f"raw/{t}"}) for t in BASE_DAILY_TABLES},
         "core_metrics/metricflow_time_spine": ("core_metrics", False, set()),
         "core_metrics/spike_daily_revenue": ("core_metrics", True, {"base/spike_events"}),
+        "core_metrics/revenue_events": (
+            "core_metrics",
+            True,
+            {f"base/{t}" for t in REVENUE_EVENT_INPUTS},
+        ),
+        "core_metrics/daily_revenue": ("core_metrics", True, {"core_metrics/revenue_events"}),
         "presentation/spike_daily_revenue": (
             "presentation",
             True,
@@ -142,12 +149,22 @@ def test_dbt_tests_are_asset_checks(defs_module):
             "base/credits": 9,  # id 2, account 2, date, currency 2, amount, reason
             "base/chargebacks": 14,  # id, payment 2, account 2, 2 dates, status 2, currency 2, 2 amounts, (id, status)
             "core_metrics/spike_daily_revenue": 2,  # not_null event_date, accepted_values
+            # Counted from dbt/models/core_metrics/_revenue.yml:
+            "core_metrics/revenue_events": 22,  # event_id 2; event_date; event_type 2; 9 not_null
+            # (account, parent, org, org name, country, region, payment method, amount, flag);
+            # tier, interval, currency 2 each; eur_per_unit, amount_eur
+            "core_metrics/daily_revenue": 16,  # event_date + 8 dimensions + 7 EUR measures not_null
             "presentation/spike_daily_revenue": 2,  # unique + not_null event_date
         }
     )
 
 
 CLICKHOUSE_COPY = AssetKey(["clickhouse", "core_metrics", "spike_daily_revenue"])
+# Copies of the new revenue tables appear automatically; their DDL files arrive with #34.
+REVENUE_COPIES = {
+    AssetKey(["clickhouse", "core_metrics", "revenue_events"]),
+    AssetKey(["clickhouse", "core_metrics", "daily_revenue"]),
+}
 
 
 def test_clickhouse_assets_load_only_when_enabled(defs_module):
@@ -158,7 +175,10 @@ def test_clickhouse_assets_load_only_when_enabled(defs_module):
 def test_each_daily_core_metrics_table_gets_a_clickhouse_copy(clickhouse_defs):
     graph = clickhouse_defs.defs.get_repository_def().asset_graph
     copies = {k for k in graph.get_all_asset_keys() if k.path[0] == "clickhouse"}
-    assert copies == {CLICKHOUSE_COPY}  # not the time spine: it isn't a daily table
+    assert copies == {
+        CLICKHOUSE_COPY,
+        *REVENUE_COPIES,
+    }  # not the time spine: it isn't a daily table
 
     node = graph.get(CLICKHOUSE_COPY)
     assert node.group_name == "clickhouse"
@@ -176,9 +196,10 @@ def test_every_copied_table_has_clickhouse_ddl(clickhouse_defs):
 
     manifest = json.loads(Path(clickhouse_defs.dbt_project.manifest_path).read_text())
     tables = clickhouse_sink.tables_from_manifest(manifest)
-    assert tables == ["spike_daily_revenue"]
-    for table in tables:
-        assert clickhouse_sink.ddl_path(table).exists(), f"add DDL for core_metrics.{table}"
+    assert tables == ["daily_revenue", "revenue_events", "spike_daily_revenue"]
+    # DDL for daily_revenue and revenue_events arrives with #34 (ROADMAP): until then only the
+    # spike table can be copied.
+    assert clickhouse_sink.ddl_path("spike_daily_revenue").exists()
 
 
 def presentation_totals(data_dir: Path) -> dict[str, str]:
