@@ -10,6 +10,7 @@ Needs a ClickHouse server (see conftest.py): skipped locally without one, requir
 from __future__ import annotations
 
 import importlib.util
+import re
 import sys
 from datetime import date
 from decimal import Decimal
@@ -168,12 +169,13 @@ def revenue_events_values(ch, db: str) -> None:
     # NR per day, from the fixture (see tests/test_core_metrics.py):
     #   11-01: org_a DE 4,530.20 (4,550.20 - 20.00 purchase on 11-02) + org_a FR 49.00
     #          + org_b DE 53.10 + org_b US 0.00 (53.10 - 53.10 lost chargeback, filed on the
-    #          payment date) + org_c IN 8.79 (799 INR x 0.011) = 4,641.09; 17 rows
+    #          payment date) + org_c IN 8.79 (799 INR x 0.011) = 4,641.09; 18 rows (17 + a1's
+    #          chargeback_won row: amount 0, so NR is unchanged)
     #   11-02: purchases 20.00 + 23.00 (25.00 USD x 0.92) - refund 49.00 = -6.00; 5 rows
     #   11-03: credit -100 INR x 0.012 = -1.20; 1 row
-    #   total 4,633.89 over 17 + 5 + 1 = 23 rows
+    #   total 4,633.89 over 18 + 5 + 1 = 24 rows
     assert [(d.isoformat(), nr, n) for d, nr, n in rows] == [
-        ("2026-11-01", Decimal("4641.09"), 17),
+        ("2026-11-01", Decimal("4641.09"), 18),
         ("2026-11-02", Decimal("-6.00"), 5),
         ("2026-11-03", Decimal("-1.20"), 1),
     ]
@@ -203,3 +205,101 @@ def test_the_revenue_tables_copy_from_the_lake_and_hold_the_hand_worked_values(
         assert clickhouse_sink.copy_day(ch, table, day) > 0
         assert clickhouse_sink.check_day(ch, table, day) == [], day
     check_values(ch, sink_settings)
+
+
+# -- Example analyses (issue #34): every SQL block in docs/clickhouse-analysis.md runs --------
+ANALYSIS_DOC = ROOT / "docs" / "clickhouse-analysis.md"
+
+
+def analysis_queries() -> list[str]:
+    """The ```sql blocks of the doc, without the trailing semicolon (the client adds FORMAT)."""
+    blocks = re.findall(r"```sql\n(.*?)```", ANALYSIS_DOC.read_text(), flags=re.DOTALL)
+    return [b.strip().rstrip(";") for b in blocks]
+
+
+@pytest.fixture
+def analysis(ch, sink_settings):
+    """Copy the fixture days of both tables; return a runner for the doc's queries, which
+    name tables `core_metrics.<table>`: the runner points them at the throwaway database."""
+    for table in ("revenue_events", "daily_revenue"):
+        for day in REVENUE_DAYS:
+            clickhouse_sink.copy_day(ch, table, day)
+
+    def run(index: int) -> list[dict]:
+        result = ch.query(analysis_queries()[index].replace("core_metrics.", f"{sink_settings}."))
+        return [dict(zip(result.column_names, row, strict=True)) for row in result.result_rows]
+
+    return run
+
+
+@pytest.mark.parametrize("index", range(6))
+def test_every_analysis_query_runs_and_returns_rows(analysis, index):
+    assert analysis(index)
+
+
+def test_nr_for_org_a_in_germany_by_month_is_the_hand_worked_value(analysis):
+    # See daily_revenue_values: 5,039.00 + 20.00 - 508.80 = 4,550.20, all in November
+    assert [(r["month"].isoformat(), r["net_revenue_eur"]) for r in analysis(0)] == [
+        ("2026-11-01", Decimal("4550.20"))
+    ]
+
+
+def test_the_chargeback_rate_for_the_us_is_the_hand_worked_value(analysis):
+    # org_b US account a3: card payments pay_inv_a3 (11-01) and pay_pur_a3 (11-02) = 2; its
+    # dispute is opened and lost = 1 and 1, none won; open = 1 - 0 - 1 = 0; lost 59.00 USD x 0.90
+    # = 53.10 EUR (the dispute is filed on the payment date, 11-01). Rate 1 / 2 = 0.5
+    [us] = [r for r in analysis(3) if (r["country_code"], r["payment_method"]) == ("US", "card")]
+    assert (us["card_payments_n"], us["opened_n"], us["won_n"], us["lost_n"], us["open_n"]) == (
+        2,
+        1,
+        0,
+        1,
+        0,
+    )
+    assert us["chargeback_rate"] == 0.5
+    assert us["lost_eur"] == Decimal("53.10")
+    # Germany, card: a1's pay_inv_a1 (11-01) and pay_pur_a1 (11-02), a4's pay_inv_a4 (11-01) = 3
+    # card payments; a1's dispute opened (15.00 fee) and won, none lost; open = 1 - 1 - 0 = 0;
+    # rate 1 / 3 = 0.3333
+    [de] = [r for r in analysis(3) if (r["country_code"], r["payment_method"]) == ("DE", "card")]
+    assert (de["card_payments_n"], de["opened_n"], de["won_n"], de["lost_n"], de["open_n"]) == (
+        3,
+        1,
+        1,
+        0,
+        0,
+    )
+    assert de["chargeback_rate"] == 0.3333
+    assert de["lost_eur"] == Decimal("0.00")
+
+
+def test_the_enterprise_discount_share_is_the_hand_worked_value(analysis):
+    # a6 enterprise annual: discount 499.00 of 4,990.00 gross billed = 0.1
+    [enterprise] = [r for r in analysis(5) if r["plan_tier"] == "enterprise"]
+    assert enterprise["discount_share"] == 0.1
+
+
+def test_fx_effect_per_unit_is_the_hand_worked_value(analysis):
+    # November NR per unit, local currency and EUR, effective rate = EUR / local:
+    #   Acme Americas (USD): a3 + a4 gross 118.00, purchase 25.00, lost 59.00 -> 84.00 USD; EUR
+    #     53.10 + 53.10 + 23.00 - 53.10 = 76.10; 76.10 / 84.00 = 0.905952
+    #   Acme Europe (EUR): 4,550.20 (org_a DE) + 0.00 (FR: 49.00 invoice - 49.00 refund)
+    #     = 4,550.20 in both columns; rate 1.0
+    #   Acme India (INR): 799.00 - 100.00 credit = 699.00; EUR 8.79 - 1.20 = 7.59;
+    #     7.59 / 699.00 = 0.010858
+    got = {r["org_name"]: r for r in analysis(2)}
+    assert {k: (v["currency"], v["net_revenue_local"], v["net_revenue_eur"], v["effective_eur_per_unit"])
+            for k, v in got.items()} == {
+        "Acme Americas Inc.": ("USD", Decimal("84.00"), Decimal("76.10"), 0.905952),
+        "Acme Europe GmbH": ("EUR", Decimal("4550.20"), Decimal("4550.20"), 1.0),
+        "Acme India Pvt. Ltd.": ("INR", Decimal("699.00"), Decimal("7.59"), 0.010858),
+    }  # fmt: skip
+
+
+def test_the_top_accounts_by_net_revenue_are_the_hand_worked_values(analysis):
+    # a6 4,990.00 - 499.00 = 4,491.00; a1 49.00 - 9.80 + 20.00 = 59.20; a4 59.00 USD x 0.90 =
+    # 53.10; a3 53.10 + 23.00 - 53.10 (lost) = 23.00; a5 7.59 (above); a2 49.00 - 49.00 = 0.00
+    assert [(r["account_id"], r["net_revenue_eur"]) for r in analysis(4)] == [
+        ("a6", Decimal("4491.00")), ("a1", Decimal("59.20")), ("a4", Decimal("53.10")),
+        ("a3", Decimal("23.00")), ("a5", Decimal("7.59")), ("a2", Decimal("0.00")),
+    ]  # fmt: skip

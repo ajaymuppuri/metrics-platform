@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS {database}.daily_revenue (
     purchases              Int64,
     card_payments          Int64,
     chargebacks_opened     Int64,
-    chargebacks_lost       Int64
+    chargebacks_lost       Int64,
+    chargebacks_won        Int64
 ) ENGINE = MergeTree
 PARTITION BY event_date
 ORDER BY (event_date, org_id, country_code, plan_tier, billing_interval, payment_method, currency);

@@ -65,6 +65,14 @@ with events as (
 
     union all
     select
+        event_date, 'chargeback_won', 'chargeback_won:' || chargeback_id,
+        account_id, null, payment_id,
+        currency, 0, false
+    from {{ ref('base_chargebacks') }}
+    where status = 'won'
+
+    union all
+    select
         event_date, 'chargeback_fee', 'chargeback_fee:' || chargeback_id,
         account_id, null, payment_id,
         currency, -fee, false

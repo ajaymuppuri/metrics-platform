@@ -33,7 +33,7 @@ def rows(lake, sql: str) -> list[tuple]:
 def test_events_per_type_hand_counted(starting_history):
     # invoice_line 6 (a1..a6); discount 2 (a1 9.80, a6 499.00; a4's is 0.00); purchase 2;
     # refund 1; credit 1; chargeback_lost 1 (a3); chargeback_fee 2 and chargeback_opened 2
-    # (a3, a1 opened); card_payment 6 (pay_inv_a1, a3, a4, a5 on 11-01; pay_pur_a1, a3 on 11-02).
+    # (a3, a1 opened); chargeback_won 1 (a1, status won on 11-03); card_payment 6 (pay_inv_a1, a3, a4, a5 on 11-01; pay_pur_a1, a3 on 11-02).
     # The sepa and bank_transfer payments are not card payments.
     assert rows(
         starting_history,
@@ -43,6 +43,7 @@ def test_events_per_type_hand_counted(starting_history):
         ("chargeback_fee", 2),
         ("chargeback_lost", 1),
         ("chargeback_opened", 2),
+        ("chargeback_won", 1),
         ("credit", 1),
         ("discount", 2),
         ("invoice_line", 6),
@@ -176,6 +177,29 @@ def test_rollup_rows_for_org_b_us_on_11_01(starting_history):
         "SELECT purchases_eur, purchases_local, purchases, card_payments, gross_billed_eur "
         "FROM lake.core_metrics.daily_revenue WHERE event_date = '2026-11-02' AND org_id = 'org_b'",
     ) == [(D("23.00"), D("25.00"), 1, 1, D("0.00"))]
+
+
+def test_a_won_chargeback_is_a_zero_row_and_a_count_on_the_payment_date(starting_history):
+    # a1's dispute (EUR, org_a DE card): opened and won, both status date 11-03, filed under 11-01.
+    # The won event moves no money (amount 0, not in NR) and has no fee: it is counted once.
+    assert rows(
+        starting_history,
+        """SELECT event_date::varchar, payment_method, amount, amount_eur, counts_in_net_revenue
+           FROM lake.core_metrics.revenue_events WHERE event_id = 'chargeback_won:cb_inv_a1'""",
+    ) == [("2026-11-01", "card", D("0.00"), D("0.00"), False)]
+    # rollup, org_a DE card EUR on 11-01: a1 is the only card payment (39.20 paid), one dispute
+    # opened, one won, none lost; its fee 15.00 is the only fee
+    assert rows(
+        starting_history,
+        """SELECT chargebacks_opened, chargebacks_won, chargebacks_lost, chargeback_fees_eur
+           FROM lake.core_metrics.daily_revenue
+           WHERE event_date = '2026-11-01' AND org_id = 'org_a' AND country_code = 'DE'
+             AND payment_method = 'card'""",
+    ) == [(1, 1, 0, D("15.00"))]
+    # all won in the lake: one
+    assert rows(
+        starting_history, "SELECT sum(chargebacks_won) FROM lake.core_metrics.daily_revenue"
+    ) == [(1,)]
 
 
 def test_events_reconcile_with_base_per_day_and_currency(starting_history):

@@ -31,8 +31,8 @@ DAILY_ROWS = {
     "payments": {"2026-11-01": 6, "2026-11-02": 2},
     "refunds": {"2026-11-02": 1},
     "credits": {"2026-11-03": 1},
-    # a3 opened + a3 lost + a1 opened, all filed under the payment date
-    "chargebacks": {"2026-11-01": 3},
+    # a3 opened + a3 lost + a1 opened + a1 won, all filed under the payment date
+    "chargebacks": {"2026-11-01": 4},
 }
 FULL_ROWS = {"organizations": 4, "countries": 4, "plans": 4}
 

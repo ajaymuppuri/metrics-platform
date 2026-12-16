@@ -61,7 +61,7 @@ metrics-platform/
 │   ├── test_metrics_api.py   Metrics API: every endpoint on the revenue fixture lake, golden values, sandbox
 │   ├── test_mcp_server.py    MCP tools through the MCP SDK client, in-process and over stdio
 │   ├── test_clickhouse_spike.py  ClickHouse mechanics for the sink: Arrow insert, REPLACE PARTITION, empty days
-│   ├── test_clickhouse_sink.py   The sink against ClickHouse: copy, one day only, empty days, check, the Dagster asset
+│   ├── test_clickhouse_sink.py   The sink against ClickHouse: copy, one day only, empty days, check, the Dagster asset, the revenue tables and every query in docs/clickhouse-analysis.md
 │   ├── fixtures/revenue/     Hand-written landing fixture for the revenue tables (3 days, 2 batches); `landing.py fixture` copies it; README has the layout
 │   └── conftest.py           Shared fixtures: ClickHouse client and a throwaway database per test; the read-only starting-history lake; one `dbt parse` before the workers start
 │
@@ -69,6 +69,7 @@ metrics-platform/
 │   ├── DESIGN.md             Architecture, layers, naming, stack, risks
 │   ├── ROADMAP.md            Planned PRs, in order, with acceptance criteria
 │   ├── STRUCTURE.md          This file
+│   ├── clickhouse-analysis.md  Example ClickHouse SQL on revenue_events and daily_revenue (every query is run by a test)
 │   ├── claude-setup.md       Registering the MCP server with Claude Code and the Claude desktop app
 │   └── adr/                  Decision records, numbered (0001-…); add a new one per decision
 │

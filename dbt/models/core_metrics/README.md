@@ -30,6 +30,7 @@ Amounts are in the event's currency and in EUR: `amount_eur = round(amount * eur
 | `chargeback_fee` | `chargebacks`, status `opened` | payment date | − fee | no |
 | `card_payment` | `payments`, method `card` | payment date | + amount | no (chargeback rate) |
 | `chargeback_opened` | `chargebacks`, status `opened` | payment date | 0 | no (chargeback rate) |
+| `chargeback_won` | `chargebacks`, status `won` | payment date | 0 (a won dispute moves no money) | no (counted as `chargebacks_won`) |
 
 Chargeback rows are filed under the original card payment's date, so a lost chargeback and its fee count on that day at that day's rate, whenever the status changed.
 
@@ -44,7 +45,7 @@ Dimensions come from the whole `base` tables (accounts, organizations, countries
 
 ### `daily_revenue`: the rollup MetricFlow sits on
 
-Grain: `event_date × parent_org_id × org_id × country_code × region × plan_tier × billing_interval × payment_method × currency`. `org_name` is carried along (one name per `org_id`, so it does not change the grain). All amounts are positive (the metric subtracts): `gross_billed`, `purchases`, `discounts`, `credits`, `refunds`, `lost_chargebacks`, `chargeback_fees`, each as `*_eur` and `*_local` (the grain has one currency per row), plus the counts `invoice_lines, purchases, card_payments, chargebacks_opened, chargebacks_lost`.
+Grain: `event_date × parent_org_id × org_id × country_code × region × plan_tier × billing_interval × payment_method × currency`. `org_name` is carried along (one name per `org_id`, so it does not change the grain). All amounts are positive (the metric subtracts): `gross_billed`, `purchases`, `discounts`, `credits`, `refunds`, `lost_chargebacks`, `chargeback_fees`, each as `*_eur` and `*_local` (the grain has one currency per row), plus the counts `invoice_lines, purchases, card_payments, chargebacks_opened, chargebacks_lost, chargebacks_won`.
 
 **The one exception to "reads `base` only":** `daily_revenue` does `ref('core_metrics_revenue_events')`. It is a rollup of the event table, so the two cannot disagree: `tests/test_core_metrics.py` pins that they reconcile per day and currency, and with `base`.
 

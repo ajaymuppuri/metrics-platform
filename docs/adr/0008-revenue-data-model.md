@@ -59,7 +59,7 @@ Event and change tables keep the current contract, `data/landing/<table>/event_d
 ### Metrics
 - **Net revenue** = gross billed + purchases − discounts − credits − refunds − lost chargebacks. A lost chargeback reduces NR on the date of the original payment.
 - **Chargeback fees** are a separate metric, on the date of the original payment (not the day the chargeback opens).
-- Open and won chargebacks do not reduce NR.
+- Open and won chargebacks do not reduce NR. A won one is a zero-amount `chargeback_won` row in `revenue_events` and a `chargebacks_won` count in `daily_revenue`, so open / won / lost can be split (open = opened − won − lost).
 - **Chargeback rate**, per payment day = disputes (one per `chargeback_id`, whatever the latest status) on card payments made that day / card payments that day. Recent days rise as disputes open, up to 56 days later.
 - Metrics: `gross_billed_revenue`, `purchases_revenue`, `discounts`, `credits`, `refunds`, `lost_chargebacks`, `chargeback_fees`, `net_revenue` (synonyms "NR", "net revenue"), `chargeback_rate`.
 - Revenue stays on the event date (no recognition over service periods, as in ADR-0001).

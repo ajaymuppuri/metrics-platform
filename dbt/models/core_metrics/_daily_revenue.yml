@@ -79,6 +79,9 @@ semantic_models:
       - name: chargebacks_lost
         description: Number of chargebacks lost, counted on the original card payment's date.
         agg: sum
+      - name: chargebacks_won
+        description: Number of chargebacks won, counted on the original card payment's date.
+        agg: sum
 
 metrics:
   - name: gross_billed_revenue

@@ -27,7 +27,7 @@ BASE_ROWS = {
     "payments": 8,  # 6 invoice payments + 2 purchase payments
     "refunds": 1,
     "credits": 1,
-    "chargebacks": 3,  # a3 opened, a3 lost, a1 opened
+    "chargebacks": 4,  # a3 opened, a3 lost, a1 opened, a1 won
 }
 
 
@@ -110,8 +110,9 @@ def test_chargebacks_keep_one_row_per_status_under_the_payment_date(starting_his
         "SELECT chargeback_id, status, event_date, status_date, amount, fee "
         "FROM lake.base.chargebacks ORDER BY 1, 2",
     ) == [
-        # a1's dispute: opened on 11-03, still open
+        # a1's dispute: opened on 11-03 (fee 15.00), won the same day (fee 0)
         ("cb_inv_a1", "opened", date(2026, 11, 1), date(2026, 11, 3), Decimal("39.20"), Decimal("15.00")),
+        ("cb_inv_a1", "won", date(2026, 11, 1), date(2026, 11, 3), Decimal("39.20"), Decimal("0.00")),
         # a3's dispute: opened on 11-02 (batch 1), 'Lost' on 11-03 (batch 2) -> lower-cased
         ("cb_inv_a3", "lost", date(2026, 11, 1), date(2026, 11, 3), Decimal("59.00"), Decimal("0.00")),
         ("cb_inv_a3", "opened", date(2026, 11, 1), date(2026, 11, 2), Decimal("59.00"), Decimal("15.00")),
