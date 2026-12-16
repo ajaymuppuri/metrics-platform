@@ -43,8 +43,8 @@ There's no free-form SQL tool (ADR-0006).
 ## Try it
 
 - "Which metrics do we have?"
-- "What was daily spike revenue in the first week of November?"
-- "Show spike revenue by plan tier on 2026-11-03, and the SQL you used."
+- "What was daily net revenue in the first week of November?" (on the test fixture 2026-11-01..03, the group's total is 4,633.89)
+- "Show net revenue by plan tier on 2026-11-03, and the SQL you used."
 - "What was NR for Org A in Germany in November?" — Claude should use `net_revenue` filtered on `revenue__org_id` = `org_a` and `revenue__country_code` = `DE`, and show the SQL (4,550.20 on the test fixture 2026-11-01..03).
 - "What's the chargeback rate?"
 - "What's our churn rate?" — no metric covers it, so Claude should say so rather than guess.

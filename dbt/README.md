@@ -17,8 +17,8 @@ Always through `make`, from the repo root:
 make dbt                                   # dbt build (models + tests)
 make dbt ARGS="build --full-refresh"       # rebuild every day
 make dbt ARGS="build --event-time-start 2026-11-03 --event-time-end 2026-11-04"   # one day
-make mf ARGS="query --metrics spike_revenue --group-by metric_time__day"
-make tables / make show T=base.spike_events / make sql Q="select ..."
+make mf ARGS="query --metrics net_revenue --group-by metric_time__day"
+make tables / make show T=base.invoice_lines / make sql Q="select ..."
 ```
 
 Don't `cd dbt && dbt ...` by hand: the lake's catalog stores the absolute path of its data folder, and the Makefile always passes exactly that path (`METRICS_DATA_DIR`). It also sets `DBT_PROFILES_DIR` and runs dbt from this folder.
@@ -59,6 +59,6 @@ Don't `cd dbt && dbt ...` by hand: the lake's catalog stores the absolute path o
 | Macro | What it does | Example |
 |---|---|---|
 | `generate_schema_name` | Uses the configured schema as-is, instead of dbt's default `<target schema>_<schema>`. | `+schema: base` → `base`, not `main_base` |
-| `generate_alias_name` | Strips the layer prefix from the model name to get the table name. Model files keep the prefix because dbt model names must be unique. An explicit `alias` wins. | `base_spike_events` → `base.spike_events`; `core_metrics_daily_revenue` → `core_metrics.daily_revenue` |
+| `generate_alias_name` | Strips the layer prefix from the model name to get the table name. Model files keep the prefix because dbt model names must be unique. An explicit `alias` wins. | `base_invoice_lines` → `base.invoice_lines`; `core_metrics_daily_revenue` → `core_metrics.daily_revenue` |
 
-In dbt commands and `ref()` use the **model name** (`base_spike_events`); in SQL use the **table name** (`base.spike_events`).
+In dbt commands and `ref()` use the **model name** (`base_invoice_lines`); in SQL use the **table name** (`base.invoice_lines`).

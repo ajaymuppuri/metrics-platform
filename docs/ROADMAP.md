@@ -6,12 +6,12 @@ Dagster arrived early (PR 3, now part of epic #25) so the refresh loop can be wa
 
 ---
 
-## PR 1 — Scaffold and compatibility spike ✅
+## PR 1 — Scaffold and compatibility check ✅
 
 **Done**
 - Pinned stack in `uv.lock`; Makefile (`install`, `run`, `test`, `dbt`, `mf`, `lake-reset`, `reset`); CI workflow.
 - `dbt/` dbt project with DuckLake (SQLite catalog) attached in `profiles.yml`.
-- Spike model, semantic model and metric; `tests/test_dbt_ducklake.py` proves partitioned writes, single-day rebuilds (dbt microbatch), MetricFlow queries and concurrent reads.
+- A first model, semantic model and metric (replaced by the revenue data in #36); `tests/test_dbt_ducklake.py` proves partitioned writes, single-day rebuilds (dbt microbatch), MetricFlow queries and concurrent reads.
 - Finding: the SQLite catalog allows one writer at a time, so dbt uses one thread and Dagster must serialize lake writes (DESIGN.md §5).
 
 ## Revenue data (epic #25)
@@ -23,19 +23,21 @@ Replaces PRs 2, 3 and 4 of the original plan. The data model is in [ADR-0008](ad
 3. #28 Generator: invoice lines, purchases, payments, refunds, credits (late refunds up to 14 days, credits up to 7). ✅
 4. #29 Generator: chargebacks with a dispute lifecycle (opened, then won or lost; fee). ✅
 5. #30 Raw loading and the landing sensor for every table, including whole tables (`full/`); one run per table and range of consecutive changed days; the hand-written revenue fixture (`tests/fixtures/revenue/`). ✅ The automation condition for plain base dimension tables (a plain base dimension table rebuilds when any day of its raw source changes, and the affected `core_metrics` days run after it in the same evaluation, ADR-0008) needs the base models, so it moves to #31.
-6. #31 `base` models for every source, with tests, and the automation condition for plain base dimension tables (from #30): whole tables rebuild when any day of their raw source changes; daily tables ignore whole-table updates (a new account doesn't rebuild every day) but wait for a pending whole-table rebuild. The spike model leaves the cascade here or in #36.
+6. #31 `base` models for every source, with tests, and the automation condition for plain base dimension tables (from #30): whole tables rebuild when any day of their raw source changes; daily tables ignore whole-table updates (a new account doesn't rebuild every day) but wait for a pending whole-table rebuild.
 7. #32 `core_metrics`: FX conversion, `revenue_events`, `daily_revenue`, time spine; reconciliation test; ClickHouse DDL for both tables (`clickhouse/core_metrics/revenue_events.sql`, `daily_revenue.sql`), so their copies work as soon as they exist. ✅ (`revenue_events` has the nine event types; late refunds and late lost chargebacks rebuild only their own day.)
 8. #33 MetricFlow metrics (gross billed, purchases, discounts, credits, refunds, lost chargebacks, chargeback fees, `net_revenue`, `chargeback_rate`), `presentation`, API and MCP on the new data; golden queries. ✅
 9. #34 Example analyses on the ClickHouse copies of both `core_metrics` tables (`docs/clickhouse-analysis.md`; the DDL files and their copy test arrived with #32; a test runs every query). ✅
-10. #35 `make run` rebuilds from scratch (`FRESH=0` keeps the data). **Decided (2026-12-16):** the lake keeps `lake_start_date` 2026-11-01 and the generator's default history starts there (about 45 days to today; `DAYS=` overrides), so base tables keep every generated day and no late refund points at an invoice from before the lake starts. `make lake` generates instead of copying the spike history; the spike's starting history is still written alongside until #36. The landing sensor's first tick on a fresh instance loads only days raw doesn't hold.
-11. #36 Retire the spike data: tables, metric, examples and the spike-only tests.
+10. #35 `make run` rebuilds from scratch (`FRESH=0` keeps the data). **Decided (2026-12-16):** the lake keeps `lake_start_date` 2026-11-01 and the generator's default history starts there (about 45 days to today; `DAYS=` overrides), so base tables keep every generated day and no late refund points at an invoice from before the lake starts. `make lake` generates the history instead of copying a fixed one. The landing sensor's first tick on a fresh instance loads only days raw doesn't hold.
+11. #36 Retire PR 1's placeholder data (its tables, metric, example files and ClickHouse table), move its tests onto the revenue fixture and remove it from the docs. ✅
+
+**Status:** the epic is done. Two follow-ups stay open and are the remaining work: #51 (a `make drop` day doesn't reach `core_metrics` when sparse tables have no rows that day) and #52 (a small `ACCOUNTS=` gives wrong account counts and can fail the build).
 
 **Acceptance (epic)**
 - After `make run`, a fresh 500-account dataset (from 2026-11-01 to today) is generated, built through every layer and present in ClickHouse.
 - NR for Org A in Germany for a month is the same in ClickHouse SQL, `POST /query/run` and Claude's `run_metric_query`; a golden test pins it on the fixture.
 - `make drop` adds a day plus late refunds, credits and chargeback updates for earlier days, and only those days are rebuilt, in the lake and in ClickHouse.
 
-**Kept from the original PR 3** (done on the spike data): dbt models as Dagster assets keyed `layer/table`, daily partitions with single-run backfills, dbt tests as asset checks, the `lake_writer` pool limited to 1, telemetry off.
+**Kept from the original PR 3** (done in PR 3's first version, on PR 1's placeholder data): dbt models as Dagster assets keyed `layer/table`, daily partitions with single-run backfills, dbt tests as asset checks, the `lake_writer` pool limited to 1, telemetry off.
 
 ---
 
@@ -43,12 +45,12 @@ Replaces PRs 2, 3 and 4 of the original plan. The data model is in [ADR-0008](ad
 
 Folded into the revenue data epic (#25).
 
-## PR 6 — Metrics API ✅ (on the spike metric)
+## PR 6 — Metrics API ✅
 
 **Done**
 - `packages/metrics_api/`: `service.py` (MetricFlow adapter) and `app.py` (FastAPI) with every endpoint below; `make api`.
 - Execution on its own DuckDB connection: lake attached read-only, one SELECT only, file access limited to `data/`, row cap and timeout. Structured errors.
-- `tests/test_metrics_api.py` against the spike lake; governance `meta` (owner, synonyms, …) on `spike_revenue`.
+- `tests/test_metrics_api.py` on the revenue fixture lake; governance `meta` (owner, synonyms, …) on every metric.
 - `make run` starts the API with ClickHouse and Dagster.
 - Golden query for `net_revenue` (NR for Org A in DE = 4,550.20) since #33 of epic #25.
 
@@ -60,12 +62,12 @@ Folded into the revenue data epic (#25).
 - Contract tests for every endpoint on a tiny seeded lake.
 - `/query/run` for `net_revenue` by day matches the golden query (on the new data from #33).
 
-## PR 7 — MCP server and Claude setup ✅ (on the spike metric)
+## PR 7 — MCP server and Claude setup ✅
 
 **Done**
 - `packages/mcp_server/server.py` (MCP Python SDK 2, stdio) with the four tools; it calls `metrics_api/service.py` in-process, so Claude needs no running API (DESIGN.md §9).
 - `make mcp`, `make mcp-register` (Claude Code), `make mcp-config` (desktop app); `docs/claude-setup.md`.
-- `tests/test_mcp_server.py`: tools through the SDK client, in-process and over stdio. Synonym lookup is tested with `SR` → `spike_revenue` and `NR` → `net_revenue` (#33).
+- `tests/test_mcp_server.py`: tools through the SDK client, in-process and over stdio. Synonym lookup is tested with `NR` → `net_revenue`.
 
 **Scope**
 - MCP server (stdio): `list_metrics` (name + synonym search), `describe_metric`, `compile_metric_query`, `run_metric_query`.
@@ -87,9 +89,9 @@ Folded into the revenue data epic (#25).
 
 ## PR 9 — ClickHouse analysis sink (optional)
 
-Copies the `core_metrics` tables into a local ClickHouse. See DESIGN.md §7a and ADR-0007. Split in two: 9a proves the ClickHouse mechanics in CI, 9b builds the sink on the spike table `core_metrics.spike_daily_revenue` (it doesn't need to wait for the revenue epic: `core_metrics.revenue_events` and `core_metrics.daily_revenue` get their copies automatically once they exist; their DDL files arrive with #32).
+Copies the `core_metrics` tables into a local ClickHouse. See DESIGN.md §7a and ADR-0007. Split in two: 9a proves the ClickHouse mechanics in CI, 9b builds the sink; every daily `core_metrics` table gets its copy automatically once its DDL file exists (`revenue_events` and `daily_revenue` since #32).
 
-### PR 9a — ClickHouse in CI and a spike on the copy mechanics (issue #21) ✅
+### PR 9a — ClickHouse in CI and a check of the copy mechanics (issue #21) ✅
 
 **Done**
 - CI runs the ClickHouse tests against `clickhouse/clickhouse-server:26.8.46.6`; they are required there and skip locally without a server.
@@ -98,7 +100,7 @@ Copies the `core_metrics` tables into a local ClickHouse. See DESIGN.md §7a and
 **Scope**
 - CI: a `clickhouse/clickhouse-server` service container (pinned), with `CLICKHOUSE_*` settings passed to `make test`.
 - `tests/conftest.py`: a ClickHouse client fixture (skips locally without a server, fails in CI) and a throwaway database per test.
-- `tests/test_clickhouse_spike.py`: Arrow from DuckDB round-trips exactly; `REPLACE PARTITION` from a staging table swaps exactly one day, twice without duplicates; what `DROP PARTITION` and `REPLACE PARTITION` do on a day with no rows.
+- A test file (since folded into `tests/test_clickhouse_sink.py`): Arrow from DuckDB round-trips exactly; `REPLACE PARTITION` from a staging table swaps exactly one day, twice without duplicates; what `DROP PARTITION` and `REPLACE PARTITION` do on a day with no rows.
 
 **Acceptance**
 - CI green, with the ClickHouse tests run (not skipped); locally without ClickHouse they skip.
@@ -108,12 +110,12 @@ Copies the `core_metrics` tables into a local ClickHouse. See DESIGN.md §7a and
 
 **Done**
 - `packages/orchestration/clickhouse_sink.py`: `copy_day` (lake day → Arrow → stage → `REPLACE PARTITION`, or `DROP PARTITION` for an empty day), `check_day`, and `load-all` for `make ch-load`.
-- DDL per table in `packages/orchestration/clickhouse/core_metrics/`; `spike_daily_revenue.sql`, plus `revenue_events.sql` and `daily_revenue.sql` since #32.
+- DDL per table in `packages/orchestration/clickhouse/core_metrics/`; `revenue_events.sql` and `daily_revenue.sql` since #32.
 - Dagster: `clickhouse/core_metrics/<table>` for every daily `core_metrics` table (from the dbt manifest), daily partitions, `eager_any_day`, pool `clickhouse_writer`, check `matches_lake`. Loaded only with `CLICKHOUSE_ENABLED=1`, which `make run` / `make dagster` set from `CLICKHOUSE`.
 - Tests: copy and check against ClickHouse in CI (`tests/test_clickhouse_sink.py`), the asset graph and DDL coverage (`tests/test_orchestration.py`), automation (`tests/test_auto_refresh.py`).
 
 **Acceptance**
-- With `make run` up and the starting history, `make ch-load` fills `core_metrics.spike_daily_revenue` in ClickHouse with daily totals 108.00, 460.00, 568.00, 39.00, 558.00, and every check passes.
+- With `make run` up and the starting history, `make ch-load` fills `core_metrics.revenue_events` and `core_metrics.daily_revenue` in ClickHouse, and every check passes.
 - A day changed by `make drop` / `make undrop` is re-copied in ClickHouse by itself, and only that day.
 - With `CLICKHOUSE=0`, Dagster loads and runs without ClickHouse installed.
 - CI green, with the ClickHouse tests run.
