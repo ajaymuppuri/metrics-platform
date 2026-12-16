@@ -2,6 +2,6 @@ invoice_line_id,invoice_id,subscription_id,account_id,invoice_date,currency,amou
 il_a1,inv_a1,sub_a1,a1,2026-11-01,EUR,"49,00",9.80
 il_a2,inv_a2,sub_a2,a2,2026-11-01,eur,49.00,0.00
 il_a3,inv_a3,sub_a3,a3,2026-11-01,usd,59.00,0.00
-il_a4,inv_a4,sub_a4,a4,2026-11-01,USD,59.00,0.00
+il_a4,inv_a4,sub_a4,a4,2026-11-01,USD,95.00,0.00
 il_a5,inv_a5,sub_a5,a5,2026-11-01,INR,799.00,0.00
 il_a6,inv_a6,sub_a6,a6,2026-11-01, EUR,"4990,00",499.00

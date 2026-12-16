@@ -5,13 +5,14 @@ through every layer. Expected values are counted and worked out by hand from the
 raw keeps every landed row, base keeps one per key.
 """
 
+import json
 import os
 import subprocess
 import sys
 from datetime import date
 from decimal import Decimal
 
-from test_dbt_ducklake import ROOT, connect, run
+from test_dbt_ducklake import ROOT, connect, dbt_target, run
 
 # Rows per base table. raw has the same, except invoice_lines (7: a4's line was sent twice).
 BASE_ROWS = {
@@ -174,3 +175,26 @@ def test_subscriptions_keep_the_latest_change_then_the_latest_batch(tmp_path):
         ("sub_x", "pro_monthly_eur", date(2026, 11, 2), date(2026, 11, 2)),
         ("sub_y", "starter_monthly_inr", None, date(2026, 11, 1)),
     ]
+
+
+def test_cross_table_relationships_on_daily_tables_only_warn(starting_history):
+    """A day run can build before the table it points at, so these checks must not fail the run.
+    Read from the manifest dbt wrote for the test lake, so a mis-written YAML (a repeated
+    `config:` key silently drops the first) shows up here."""
+    manifest = json.loads((dbt_target(starting_history) / "manifest.json").read_text())
+    nodes = manifest["nodes"]
+    checked = []
+    for node in nodes.values():
+        meta = node.get("test_metadata") or {}
+        if node["resource_type"] != "test" or meta.get("name") != "relationships":
+            continue
+        model = nodes[node["attached_node"]]
+        if not model["name"].startswith("base_"):
+            continue
+        daily = model["config"]["materialized"] == "incremental"
+        if daily or (model["name"], node["column_name"]) == ("base_subscriptions", "account_id"):
+            checked.append(node["name"])
+            assert node["config"]["severity"].lower() == "warn", node["name"]
+    # 7 daily models' account/subscription/source references: invoice_lines 2, purchases 1,
+    # payments 1 + 2 source_id, refunds 1 + 2, credits 1, chargebacks 2; + subscriptions.account_id
+    assert len(checked) == 13, checked

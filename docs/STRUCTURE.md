@@ -17,7 +17,7 @@ metrics-platform/
 ├── dbt/                      dbt project: the lake's layers (dbt/README.md: project settings)
 │   ├── dbt_project.yml       Project settings: folder → schema, lake_start_date, telemetry off
 │   ├── profiles.yml          Connection: in-memory DuckDB + DuckLake lake attached as `lake`
-│   ├── macros/               generate_schema_name, generate_alias_name (naming rules), the unique_combination test
+│   ├── macros/               generate_schema_name, generate_alias_name (naming rules)
 │   └── models/               One folder per layer, each with a README
 │       ├── raw/              `raw`: dbt source declarations (_raw_sources.yml); loaded by the raw loader
 │       ├── base/             `base`: typed, cleaned, deduplicated; reads raw

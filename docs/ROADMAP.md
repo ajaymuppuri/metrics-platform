@@ -27,7 +27,7 @@ Replaces PRs 2, 3 and 4 of the original plan. The data model is in [ADR-0008](ad
 7. #32 `core_metrics`: FX conversion, `revenue_events`, `daily_revenue`, time spine; reconciliation test.
 8. #33 MetricFlow metrics (gross billed, purchases, discounts, credits, refunds, lost chargebacks, chargeback fees, `net_revenue`, `chargeback_rate`), `presentation`, API and MCP on the new data; golden queries.
 9. #34 ClickHouse copies of both `core_metrics` tables (DDL files) and example analyses.
-10. #35 `make run` rebuilds from scratch (`FRESH=0` keeps the data).
+10. #35 `make run` rebuilds from scratch (`FRESH=0` keeps the data). **Includes:** the lake start must cover the generated history. `lake_start_date` is `2026-11-01` but the generator's default 180-day history starts around 2026-06-20, so `make lake` on default data loses the days before `lake_start_date`, and late refunds of invoices from before it fail the relationship check (warn in base, error in #32's joins). Decide there: derive `lake_start_date` from the history start, or generate from it (DESIGN §5).
 11. #36 Retire the spike data: tables, metric, examples and the spike-only tests.
 
 **Acceptance (epic)**

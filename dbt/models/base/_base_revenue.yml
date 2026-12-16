@@ -120,6 +120,8 @@ models:
               arguments:
                 to: ref('base_accounts')
                 field: account_id
+              config:
+                severity: warn
       - name: plan_id
         data_tests:
           - not_null
@@ -264,7 +266,6 @@ models:
                 field: invoice_id
               config:
                 severity: warn
-              config:
                 where: "source_type = 'invoice'"
           - relationships:
               arguments:
@@ -272,7 +273,6 @@ models:
                 field: purchase_id
               config:
                 severity: warn
-              config:
                 where: "source_type = 'purchase'"
       - name: method
         data_tests:
@@ -325,7 +325,6 @@ models:
                 field: invoice_id
               config:
                 severity: warn
-              config:
                 where: "source_type = 'invoice'"
           - relationships:
               arguments:
@@ -333,7 +332,6 @@ models:
                 field: purchase_id
               config:
                 severity: warn
-              config:
                 where: "source_type = 'purchase'"
       - name: currency
         data_tests:

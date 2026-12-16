@@ -145,6 +145,8 @@ dbt needs unique model names, so model files are prefixed with their layer (`bas
 ### Partition contract
 Partitioned models use dbt's **microbatch** incremental strategy: `event_time='event_date'`, `batch_size='day'`, `begin=var('lake_start_date')`, `lookback=0`. dbt rebuilds whole days: for each day it deletes that day's rows and inserts the recomputed ones, so a day whose source rows were all removed ends up empty. Dagster passes a partition as `--event-time-start <day> --event-time-end <day + 1>`. A full rebuild is `dbt build --full-refresh`.
 
+**`lake_start_date` must cover the generated history.** Microbatch models start at `lake_start_date` (`2026-11-01`) and daily `base` models drop rows dated before it. The generator's default history is 180 days (it starts around 2026-06-20 for today's date), so on default generated data `make lake` loses every day before `lake_start_date`, and a late refund of an invoice from before it points at an invoice line that isn't there (a `warn` on the relationship test). The fixture and tests start on the date, so they aren't affected. Open decision, resolved in #35 (ROADMAP).
+
 Upstream models and seeds declare `event_time` too, so dbt only reads the matching day from them.
 
 ### Tests
