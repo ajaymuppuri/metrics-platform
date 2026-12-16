@@ -126,7 +126,7 @@ class MetricQuery:
 
     `group_by`, `where` and `order_by` use MetricFlow names: `metric_time__day`,
     `<entity>__<dimension>`, a leading `-` in `order_by` for descending. `where`
-    entries are MetricFlow filters, e.g. `{{ Dimension('spike_revenue_row__plan_tier') }} = 'pro'`.
+    entries are MetricFlow filters, e.g. `{{ Dimension('revenue__plan_tier') }} = 'pro'`.
     `start` and `end` are inclusive days on `metric_time`.
     """
 

@@ -23,15 +23,17 @@ from dagster import (
 )
 
 ROOT = Path(__file__).resolve().parent.parent
-RAW = AssetKey(["raw", "spike_events"])
-BASE = AssetKey(["base", "spike_events"])
-CORE = AssetKey(["core_metrics", "spike_daily_revenue"])
-PRESENTATION = AssetKey(["presentation", "spike_daily_revenue"])
+RAW = AssetKey(["raw", "invoice_lines"])
+BASE = AssetKey(["base", "invoice_lines"])
+EVENTS = AssetKey(["core_metrics", "revenue_events"])
+CORE = AssetKey(["core_metrics", "daily_revenue"])
+PRESENTATION = AssetKey(["presentation", "daily_revenue"])
 SPINE = AssetKey(["core_metrics", "metricflow_time_spine"])
 DAYS = ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05"]
 
 
-CLICKHOUSE = AssetKey(["clickhouse", "core_metrics", "spike_daily_revenue"])
+CLICKHOUSE_EVENTS = AssetKey(["clickhouse", "core_metrics", "revenue_events"])
+CLICKHOUSE = AssetKey(["clickhouse", "core_metrics", "daily_revenue"])
 
 
 def load_definitions(monkeypatch, clickhouse: bool):
@@ -49,17 +51,25 @@ def load_definitions(monkeypatch, clickhouse: bool):
 
 @pytest.fixture
 def lake_state(tmp_path, monkeypatch):
-    """Definitions plus an instance where every layer is built for the starting days."""
+    """Definitions plus an instance where every table is built for the starting days."""
     monkeypatch.setenv("METRICS_DATA_DIR", str(tmp_path))
     module = load_definitions(monkeypatch, clickhouse=False)
     with DagsterInstance.ephemeral() as instance:
-        for key in [RAW, BASE, CORE, PRESENTATION]:
-            for day in DAYS:
-                materialized(instance, key, day)
-        materialized(instance, SPINE)
+        build_everything(module.defs, instance)
         result = evaluate_automation_conditions(module.defs, instance)
         assert result.total_requested == 0, "a fully built lake should need nothing"
         yield module.defs, instance, result.cursor
+
+
+def build_everything(defs, instance):
+    """Every asset of the graph materialized: every day of the daily ones, once the whole ones."""
+    graph = defs.get_repository_def().asset_graph
+    for key in graph.get_all_asset_keys():
+        if graph.get(key).partitions_def is None:
+            materialized(instance, key)
+        else:
+            for day in DAYS:
+                materialized(instance, key, day)
 
 
 def materialized(instance, key, day=None):
@@ -67,7 +77,7 @@ def materialized(instance, key, day=None):
 
 
 def requested(result) -> dict[str, set[str]]:
-    keys = [RAW, BASE, CORE, PRESENTATION, SPINE, CLICKHOUSE]
+    keys = [RAW, BASE, EVENTS, CORE, PRESENTATION, SPINE, CLICKHOUSE_EVENTS, CLICKHOUSE]
     return {
         "/".join(k.path): set(result.get_requested_partitions(k) or [])
         for k in keys
@@ -75,10 +85,12 @@ def requested(result) -> dict[str, set[str]]:
     }
 
 
+# What a changed day of raw.invoice_lines rebuilds. The other base tables are not asked for it.
 CHAIN = [
-    "base/spike_events",
-    "core_metrics/spike_daily_revenue",
-    "presentation/spike_daily_revenue",
+    "base/invoice_lines",
+    "core_metrics/revenue_events",
+    "core_metrics/daily_revenue",
+    "presentation/daily_revenue",
 ]
 
 
@@ -91,7 +103,7 @@ def test_a_changed_raw_day_rebuilds_that_day_in_every_layer_in_one_go(lake_state
     result = evaluate_automation_conditions(defs, instance, cursor=cursor)
     assert requested(result) == {table: {"2026-11-03"} for table in CHAIN}
 
-    for key in [BASE, CORE, PRESENTATION]:
+    for key in [BASE, EVENTS, CORE, PRESENTATION]:
         materialized(instance, key, "2026-11-03")  # the run finished
     result = evaluate_automation_conditions(defs, instance, cursor=result.cursor)
     assert result.total_requested == 0  # done: nothing else to rebuild
@@ -101,8 +113,18 @@ def test_several_days_from_one_drop_are_rebuilt_together(lake_state):
     """A drop touches a new day and earlier (late) days: all of them, and only them."""
     defs, instance, cursor = lake_state
     days = {"2026-11-02", "2026-11-04", "2026-11-06"}
-    for day in days:
-        materialized(instance, RAW, day)
+    # The new day 11-06 has no rows in any table yet: a drop writes every daily raw table.
+    for table in [
+        "fx_rates",
+        "invoice_lines",
+        "purchases",
+        "payments",
+        "refunds",
+        "credits",
+        "chargebacks",
+    ]:
+        for day in days:
+            materialized(instance, AssetKey(["raw", table]), day)
     result = evaluate_automation_conditions(defs, instance, cursor=cursor)
     assert requested(result) == {table: days for table in CHAIN}
 
@@ -116,23 +138,38 @@ def test_old_days_are_refreshed_not_just_today(lake_state):
 
 
 def test_a_change_in_the_middle_only_rebuilds_downstream(lake_state):
-    """Re-materializing core_metrics for a day rebuilds presentation, not base."""
+    """Re-materializing core_metrics for a day rebuilds what reads it, not what it reads."""
     defs, instance, cursor = lake_state
     materialized(instance, CORE, "2026-11-04")
     result = evaluate_automation_conditions(defs, instance, cursor=cursor)
-    assert requested(result) == {"presentation/spike_daily_revenue": {"2026-11-04"}}
+    assert requested(result) == {"presentation/daily_revenue": {"2026-11-04"}}
+
+    materialized(instance, EVENTS, "2026-11-02")  # the table the rollup reads
+    result = evaluate_automation_conditions(defs, instance, cursor=result.cursor)
+    assert requested(result) == {
+        "core_metrics/daily_revenue": {"2026-11-02"},
+        "presentation/daily_revenue": {"2026-11-02"},
+    }
 
 
 def test_raw_has_no_automation_and_dbt_tables_have_one_by_kind(lake_state):
     defs, _, _ = lake_state
     graph = defs.get_repository_def().asset_graph
     assert graph.get(RAW).automation_condition is None  # loaded by the landing sensor
-    for key in [BASE, CORE, PRESENTATION]:
+    for key in [BASE, EVENTS, CORE, PRESENTATION]:
         assert graph.get(key).automation_condition.get_label() == "eager_any_day"
     for table in ["organizations", "countries", "plans", "accounts", "subscriptions"]:
         condition = graph.get(AssetKey(["base", table])).automation_condition
         assert condition.get_label() == "any_dep_updated", table  # whole tables
-    for table in ["fx_rates", "invoice_lines", "purchases", "payments", "refunds", "credits"]:
+    for table in [
+        "fx_rates",
+        "invoice_lines",
+        "purchases",
+        "payments",
+        "refunds",
+        "credits",
+        "chargebacks",
+    ]:
         condition = graph.get(AssetKey(["base", table])).automation_condition
         assert condition.get_label() == "eager_any_day", table
     assert graph.get(AssetKey(["base", "chargebacks"])).automation_condition.get_label() == (
@@ -172,7 +209,7 @@ def test_a_whole_table_is_rebuilt_when_its_raw_source_changes(lake_state):
 
 
 # -- Daily tables downstream of a whole table (a synthetic graph) --------------------
-# No daily model reads a whole table yet (core_metrics, #32, will), so the rule is tested on
+# The rule behind core_metrics.revenue_events (daily, reads whole tables too), tested on
 # a small graph of the same shape: raw days -> whole table -> daily table (also reading raw days).
 
 
@@ -314,10 +351,7 @@ def clickhouse_state(tmp_path, monkeypatch):
     monkeypatch.setenv("METRICS_DATA_DIR", str(tmp_path))
     module = load_definitions(monkeypatch, clickhouse=True)
     with DagsterInstance.ephemeral() as instance:
-        for key in [RAW, BASE, CORE, PRESENTATION]:
-            for day in DAYS:
-                materialized(instance, key, day)
-        materialized(instance, SPINE)
+        build_everything(module.defs, instance)
         yield module.defs, instance
 
 
@@ -333,27 +367,34 @@ def test_days_built_before_the_clickhouse_asset_existed_are_not_copied_by_themse
 
 def test_a_changed_raw_day_reaches_clickhouse_in_the_same_go(clickhouse_state):
     defs, instance = clickhouse_state
-    for day in DAYS:
-        materialized(instance, CLICKHOUSE, day)  # e.g. after make ch-load
+    for day in DAYS:  # e.g. after make ch-load
+        materialized(instance, CLICKHOUSE_EVENTS, day)
+        materialized(instance, CLICKHOUSE, day)
     result = evaluate_automation_conditions(defs, instance)
     assert result.total_requested == 0
 
     materialized(instance, RAW, "2026-11-03")  # the landing sensor reloaded this day
     result = evaluate_automation_conditions(defs, instance, cursor=result.cursor)
     assert requested(result) == {
-        table: {"2026-11-03"} for table in [*CHAIN, "clickhouse/core_metrics/spike_daily_revenue"]
+        table: {"2026-11-03"}
+        for table in [
+            *CHAIN,
+            "clickhouse/core_metrics/revenue_events",
+            "clickhouse/core_metrics/daily_revenue",
+        ]
     }
 
 
 def test_only_a_new_core_metrics_day_is_copied(clickhouse_state):
     defs, instance = clickhouse_state
     for day in DAYS:
+        materialized(instance, CLICKHOUSE_EVENTS, day)
         materialized(instance, CLICKHOUSE, day)
     result = evaluate_automation_conditions(defs, instance)
 
     materialized(instance, CORE, "2026-11-04")
     result = evaluate_automation_conditions(defs, instance, cursor=result.cursor)
     assert requested(result) == {
-        "presentation/spike_daily_revenue": {"2026-11-04"},
-        "clickhouse/core_metrics/spike_daily_revenue": {"2026-11-04"},
+        "presentation/daily_revenue": {"2026-11-04"},
+        "clickhouse/core_metrics/daily_revenue": {"2026-11-04"},  # not revenue_events: unchanged
     }

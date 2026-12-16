@@ -8,15 +8,16 @@ day builds only that day while a range builds every day in one run.
 import importlib.util
 import json
 import os
+from decimal import Decimal
 from pathlib import Path
 
 import duckdb
 import pytest
 from dagster import AssetKey, DagsterInstance, materialize
-from test_dbt_ducklake import EXPECTED_DAILY_TOTALS, write_landing_and_load_raw
+from test_dbt_ducklake import EXPECTED_DAILY_NR, write_landing_and_load_raw
 
 ROOT = Path(__file__).resolve().parent.parent
-RAW = AssetKey(["raw", "spike_events"])
+RAW = AssetKey(["raw", "invoice_lines"])
 EXPECTED_RAW_TABLES = {  # raw_loader.RAW_TABLES, written out so a change to it is a deliberate edit
     "organizations": "full",
     "countries": "full",
@@ -30,12 +31,23 @@ EXPECTED_RAW_TABLES = {  # raw_loader.RAW_TABLES, written out so a change to it 
     "refunds": "daily",
     "credits": "daily",
     "chargebacks": "daily",
-    "spike_events": "daily",
 }
 DAILY_TABLES = [
-    AssetKey(["base", "spike_events"]),
-    AssetKey(["core_metrics", "spike_daily_revenue"]),
-    AssetKey(["presentation", "spike_daily_revenue"]),
+    *(
+        AssetKey(["base", t])
+        for t in [
+            "fx_rates",
+            "invoice_lines",
+            "purchases",
+            "payments",
+            "refunds",
+            "credits",
+            "chargebacks",
+        ]
+    ),
+    AssetKey(["core_metrics", "revenue_events"]),
+    AssetKey(["core_metrics", "daily_revenue"]),
+    AssetKey(["presentation", "daily_revenue"]),
 ]
 
 
@@ -73,7 +85,7 @@ BASE_WHOLE_TABLES = ["organizations", "countries", "plans", "accounts", "subscri
 BASE_DAILY_TABLES = [
     "fx_rates", "invoice_lines", "purchases", "payments", "refunds", "credits", "chargebacks",
 ]  # fmt: skip
-REVENUE_EVENT_INPUTS = BASE_WHOLE_TABLES + BASE_DAILY_TABLES  # every base table but the spike
+REVENUE_EVENT_INPUTS = BASE_WHOLE_TABLES + BASE_DAILY_TABLES
 
 
 def test_assets_mirror_the_lake_layers(defs_module):
@@ -81,22 +93,15 @@ def test_assets_mirror_the_lake_layers(defs_module):
     expected = {
         # asset: (group, partitioned, upstream)
         **{f"raw/{t}": ("raw", k == "daily", set()) for t, k in EXPECTED_RAW_TABLES.items()},
-        "base/spike_events": ("base", True, {"raw/spike_events"}),
         **{f"base/{t}": ("base", False, {f"raw/{t}"}) for t in BASE_WHOLE_TABLES},
         **{f"base/{t}": ("base", True, {f"raw/{t}"}) for t in BASE_DAILY_TABLES},
         "core_metrics/metricflow_time_spine": ("core_metrics", False, set()),
-        "core_metrics/spike_daily_revenue": ("core_metrics", True, {"base/spike_events"}),
         "core_metrics/revenue_events": (
             "core_metrics",
             True,
             {f"base/{t}" for t in REVENUE_EVENT_INPUTS},
         ),
         "core_metrics/daily_revenue": ("core_metrics", True, {"core_metrics/revenue_events"}),
-        "presentation/spike_daily_revenue": (
-            "presentation",
-            True,
-            {"core_metrics/spike_daily_revenue"},
-        ),
         "presentation/daily_revenue": ("presentation", True, {"core_metrics/daily_revenue"}),
     }
     assert {"/".join(k.path) for k in graph.get_all_asset_keys()} == set(expected)
@@ -135,7 +140,6 @@ def test_dbt_tests_are_asset_checks(defs_module):
     assert (
         {asset: len(names) for asset, names in per_asset.items()}
         == {
-            "base/spike_events": 4,  # unique + not_null event_id, not_null event_date, accepted_values
             # Counted from dbt/models/base/_base_revenue.yml, test by test:
             "base/organizations": 7,  # org_id 2, name, parent, country, currency 2
             "base/countries": 5,  # country_code 2, name, region 2
@@ -149,23 +153,20 @@ def test_dbt_tests_are_asset_checks(defs_module):
             "base/refunds": 13,  # as payments without method
             "base/credits": 9,  # id 2, account 2, date, currency 2, amount, reason
             "base/chargebacks": 14,  # id, payment 2, account 2, 2 dates, status 2, currency 2, 2 amounts, (id, status)
-            "core_metrics/spike_daily_revenue": 2,  # not_null event_date, accepted_values
             # Counted from dbt/models/core_metrics/_revenue.yml:
             "core_metrics/revenue_events": 22,  # event_id 2; event_date; event_type 2; 9 not_null
             # (account, parent, org, org name, country, region, payment method, amount, flag);
             # tier, interval, currency 2 each; eur_per_unit, amount_eur
             "core_metrics/daily_revenue": 17,  # event_date + 9 dimensions + 7 EUR measures not_null
-            "presentation/spike_daily_revenue": 2,  # unique + not_null event_date
             "presentation/daily_revenue": 5,  # unique (day, org); not_null event_date, org_id, org_name, NR
         }
     )
 
 
-CLICKHOUSE_COPY = AssetKey(["clickhouse", "core_metrics", "spike_daily_revenue"])
-# Copies of the new revenue tables appear automatically; their DDL files arrive with #34.
+CLICKHOUSE_COPY = AssetKey(["clickhouse", "core_metrics", "daily_revenue"])
 REVENUE_COPIES = {
     AssetKey(["clickhouse", "core_metrics", "revenue_events"]),
-    AssetKey(["clickhouse", "core_metrics", "daily_revenue"]),
+    CLICKHOUSE_COPY,
 }
 
 
@@ -177,14 +178,11 @@ def test_clickhouse_assets_load_only_when_enabled(defs_module):
 def test_each_daily_core_metrics_table_gets_a_clickhouse_copy(clickhouse_defs):
     graph = clickhouse_defs.defs.get_repository_def().asset_graph
     copies = {k for k in graph.get_all_asset_keys() if k.path[0] == "clickhouse"}
-    assert copies == {
-        CLICKHOUSE_COPY,
-        *REVENUE_COPIES,
-    }  # not the time spine: it isn't a daily table
+    assert copies == REVENUE_COPIES  # not the time spine: it isn't a daily table
 
     node = graph.get(CLICKHOUSE_COPY)
     assert node.group_name == "clickhouse"
-    assert {"/".join(p.path) for p in node.parent_keys} == {"core_metrics/spike_daily_revenue"}
+    assert {"/".join(p.path) for p in node.parent_keys} == {"core_metrics/daily_revenue"}
     assert node.partitions_def == clickhouse_defs.daily_partitions
     assert node.automation_condition.get_label() == "eager_any_day"
     assert node.pools == {"clickhouse_writer"}  # reads the lake, so not lake_writer
@@ -198,16 +196,17 @@ def test_every_copied_table_has_clickhouse_ddl(clickhouse_defs):
 
     manifest = json.loads(Path(clickhouse_defs.dbt_project.manifest_path).read_text())
     tables = clickhouse_sink.tables_from_manifest(manifest)
-    assert tables == ["daily_revenue", "revenue_events", "spike_daily_revenue"]
+    assert tables == ["daily_revenue", "revenue_events"]
     for table in tables:
         assert clickhouse_sink.ddl_path(table).exists(), table
 
 
-def presentation_totals(data_dir: Path) -> dict[str, str]:
+def presentation_totals(data_dir: Path) -> dict[str, Decimal]:
     with duckdb.connect() as con:
         con.sql(f"ATTACH 'ducklake:sqlite:{data_dir}/catalog.sqlite' AS lake (READ_ONLY)")
         rows = con.sql(
-            "SELECT event_date::varchar, total_eur FROM lake.presentation.spike_daily_revenue"
+            "SELECT event_date::varchar, sum(net_revenue_eur) FROM lake.presentation.daily_revenue "
+            "GROUP BY 1"
         ).fetchall()
     return dict(rows)
 
@@ -217,7 +216,7 @@ def test_materialize_one_day_then_a_range(defs_module, tmp_path, monkeypatch):
     d = defs_module
     assets = [*d.raw_assets, d.dbt_daily_tables, d.dbt_whole_tables]
     with DagsterInstance.ephemeral() as instance:
-        write_landing_and_load_raw(tmp_path)  # landing files for the starting history
+        write_landing_and_load_raw(tmp_path)  # landing files for the revenue fixture
         whole = materialize([d.dbt_whole_tables], resources=d.defs.resources, instance=instance)
         assert whole.success
 
@@ -235,7 +234,7 @@ def test_materialize_one_day_then_a_range(defs_module, tmp_path, monkeypatch):
             if e.event_type_value == "ASSET_CHECK_EVALUATION"
         ]
         assert checks and all(c.passed for c in checks)
-        assert presentation_totals(tmp_path) == {"2026-11-03": EXPECTED_DAILY_TOTALS["2026-11-03"]}
+        assert presentation_totals(tmp_path) == {"2026-11-03": EXPECTED_DAILY_NR["2026-11-03"]}
 
         a_range = materialize(
             assets,
@@ -244,13 +243,13 @@ def test_materialize_one_day_then_a_range(defs_module, tmp_path, monkeypatch):
             instance=instance,
             tags={
                 "dagster/asset_partition_range_start": "2026-11-01",
-                "dagster/asset_partition_range_end": "2026-11-05",
+                "dagster/asset_partition_range_end": "2026-11-03",
             },
         )
         assert a_range.success
         # Single-run backfill: the whole range is one dbt invocation (plus one raw load step).
         steps = [e.step_key for e in a_range.all_events if e.event_type_value == "STEP_START"]
         assert steps.count("dbt_daily_tables") == 1
-        assert presentation_totals(tmp_path) == EXPECTED_DAILY_TOTALS
+        assert presentation_totals(tmp_path) == EXPECTED_DAILY_NR
 
     assert os.environ["METRICS_DATA_DIR"] == str(tmp_path)

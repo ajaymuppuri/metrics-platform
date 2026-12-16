@@ -64,7 +64,7 @@ class ErrorBody(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     code: str = Field(examples=["unknown_metric"])
-    message: str = Field(examples=["No metric named 'spike'."])
+    message: str = Field(examples=["No metric named 'net_revenu'."])
 
 
 class ErrorResponse(BaseModel):
@@ -92,7 +92,7 @@ class HealthResponse(BaseModel):
 
 
 class MetricSummary(BaseModel):
-    name: str = Field(description="The metric's name in dbt", examples=["spike_revenue"])
+    name: str = Field(description="The metric's name in dbt", examples=["net_revenue"])
     label: str | None
     description: str | None
     type: str = Field(description="simple, derived, ratio, …", examples=["simple"])
@@ -116,7 +116,7 @@ class DimensionWithMetrics(Dimension):
 
 
 class LineageTable(BaseModel):
-    table: str = Field(examples=["core_metrics.spike_daily_revenue"])
+    table: str = Field(examples=["core_metrics.daily_revenue"])
     layer: str = Field(examples=["core_metrics"])
     dbt_node: str
     description: str | None
@@ -160,7 +160,7 @@ class QueryRequest(BaseModel):
     """A metric query. Names are MetricFlow names; see GET /dimensions for what's valid."""
 
     metrics: list[str] = Field(
-        min_length=1, description="Metric names from GET /metrics", examples=[["spike_revenue"]]
+        min_length=1, description="Metric names from GET /metrics", examples=[["net_revenue"]]
     )
     group_by: list[str] = Field(
         default_factory=list,
@@ -171,7 +171,7 @@ class QueryRequest(BaseModel):
     where: list[str] = Field(
         default_factory=list,
         description="MetricFlow filters, all applied (AND)",
-        examples=[["{{ Dimension('spike_revenue_row__plan_tier') }} = 'pro'"]],
+        examples=[["{{ Dimension('revenue__plan_tier') }} = 'pro'"]],
     )
     order_by: list[str] = Field(
         default_factory=list,
@@ -204,12 +204,12 @@ class QueryRequest(BaseModel):
 QUERY_EXAMPLES: dict[str, Any] = {
     "total": {
         "summary": "One number: the total",
-        "value": {"metrics": ["spike_revenue"]},
+        "value": {"metrics": ["net_revenue"]},
     },
     "daily": {
         "summary": "Daily series",
         "value": {
-            "metrics": ["spike_revenue"],
+            "metrics": ["net_revenue"],
             "group_by": ["metric_time__day"],
             "order_by": ["metric_time__day"],
         },
@@ -217,9 +217,9 @@ QUERY_EXAMPLES: dict[str, Any] = {
     "by_tier": {
         "summary": "Daily, by plan tier, date range",
         "value": {
-            "metrics": ["spike_revenue"],
-            "group_by": ["metric_time__day", "spike_revenue_row__plan_tier"],
-            "order_by": ["metric_time__day", "spike_revenue_row__plan_tier"],
+            "metrics": ["net_revenue"],
+            "group_by": ["metric_time__day", "revenue__plan_tier"],
+            "order_by": ["metric_time__day", "revenue__plan_tier"],
             "start": "2026-11-02",
             "end": "2026-11-04",
         },
@@ -227,9 +227,9 @@ QUERY_EXAMPLES: dict[str, Any] = {
     "filtered": {
         "summary": "Daily, pro tier only (filter)",
         "value": {
-            "metrics": ["spike_revenue"],
+            "metrics": ["net_revenue"],
             "group_by": ["metric_time__day"],
-            "where": ["{{ Dimension('spike_revenue_row__plan_tier') }} = 'pro'"],
+            "where": ["{{ Dimension('revenue__plan_tier') }} = 'pro'"],
             "order_by": ["-metric_time__day"],
             "limit": 3,
         },
@@ -302,7 +302,7 @@ def create_app(service: MetricsService | None = None) -> FastAPI:
         responses={404: UNKNOWN_METRIC, 503: NOT_READY},
     )
     def metric(
-        name: Annotated[str, Path(description="Exact metric name", examples=["spike_revenue"])],
+        name: Annotated[str, Path(description="Exact metric name", examples=["net_revenue"])],
     ) -> MetricDetail:
         """How the metric is computed, what it can be grouped by, the tables behind it, and its SQL.
 

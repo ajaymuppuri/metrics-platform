@@ -1,7 +1,7 @@
 """Landing folder (make lake / drop / undrop) and the raw loader.
 
-The generator writes deterministic, messy batches; the loader replaces a day of
-raw.spike_events with the rows in all of that day's files.
+The generator writes deterministic, messy batches; the loader replaces a day of a raw table
+with the rows in all of that day's files.
 """
 
 import os
@@ -16,6 +16,11 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 GENERATOR = ROOT / "packages" / "generator" / "landing.py"
 LOADER = ROOT / "packages" / "orchestration" / "raw_loader.py"
+GENERATE = ("generate", "--accounts", "20", "--days", "14", "--as-of", "2026-11-14")
+INVOICE_HEADER = (
+    "invoice_line_id,invoice_id,subscription_id,account_id,invoice_date,currency,amount,"
+    "discount_amount"
+)
 
 
 def generator(data_dir: Path, *args: str) -> str:
@@ -26,8 +31,9 @@ def generator(data_dir: Path, *args: str) -> str:
 
 
 def files(data_dir: Path) -> dict[str, str]:
-    root = data_dir / "landing" / "spike_events"
-    return {str(p.relative_to(root)): p.read_text() for p in sorted(root.glob("*/*.csv"))}
+    """Every landed file: path under landing/ -> content."""
+    root = data_dir / "landing"
+    return {str(p.relative_to(root)): p.read_text() for p in sorted(root.glob("*/*/*.csv"))}
 
 
 @pytest.fixture
@@ -39,93 +45,74 @@ def loader(tmp_path, monkeypatch):
     return raw_loader
 
 
-def raw_rows(data_dir: Path) -> dict[str, int]:
+def raw_rows(data_dir: Path, table: str, day_column: str = "event_date") -> dict[str, int]:
     with duckdb.connect() as con:
         con.sql(f"ATTACH 'ducklake:sqlite:{data_dir}/catalog.sqlite' AS lake (READ_ONLY)")
         rows = con.sql(
-            "SELECT event_date::varchar, count(*) FROM lake.raw.spike_events GROUP BY 1"
+            f"SELECT {day_column}::varchar, count(*) FROM lake.raw.{table} GROUP BY 1"
         ).fetchall()
     return dict(rows)
-
-
-def test_init_writes_the_starting_history_as_batches(tmp_path):
-    generator(tmp_path, "init")
-    assert sorted(files(tmp_path)) == [
-        "event_date=2026-11-01/batch-0001.csv",
-        "event_date=2026-11-01/batch-0002.csv",  # event 3 re-sent in batch 2
-        "event_date=2026-11-02/batch-0001.csv",
-        "event_date=2026-11-03/batch-0002.csv",
-        "event_date=2026-11-04/batch-0002.csv",
-        "event_date=2026-11-05/batch-0003.csv",
-    ]
-    assert "already has" in generator(tmp_path, "init")  # running it again changes nothing
 
 
 def test_drop_is_deterministic_and_undrop_removes_the_batch(tmp_path):
     a, b = tmp_path / "a", tmp_path / "b"
     for d in (a, b):
-        generator(d, "init")
+        generator(d, *GENERATE)
         generator(d, "drop")
-    assert files(a) == files(b)  # same batch number -> same files
+    assert files(a) == files(b)  # same seed, same batch number -> same files
 
-    new = {k for k in files(a) if "batch-0004" in k}
-    assert "event_date=2026-11-06/batch-0004.csv" in new  # the next day
-    assert any(k < "event_date=2026-11-06" for k in new)  # plus late rows for earlier days
+    new = {k for k in files(a) if "batch-0002" in k}
+    assert "invoice_lines/event_date=2026-11-15/batch-0002.csv" in new  # the next day
+    assert any("event_date=2026-11-15" not in k and "full" not in k for k in new)  # plus late rows
 
     out = generator(a, "undrop")
-    assert "Removed batch 0004" in out
-    assert not any("batch-0004" in k for k in files(a))
-    assert not (a / "landing" / "spike_events" / "event_date=2026-11-06").exists()
+    assert "Removed batch 0002" in out
+    assert not any("batch-0002" in k for k in files(a))
+    assert not (a / "landing" / "invoice_lines" / "event_date=2026-11-15").exists()
+    assert "Dropped batch 0002" in generator(a, "drop")  # the next drop is batch 2 again
 
 
 def test_loading_a_day_replaces_it_from_its_files(tmp_path, loader):
-    generator(tmp_path, "init")
-    for day in loader.landed_days("spike_events"):
-        loader.load_day("spike_events", day)
-    assert raw_rows(tmp_path) == {
-        "2026-11-01": 4,
-        "2026-11-02": 3,
-        "2026-11-03": 4,
-        "2026-11-04": 2,
-        "2026-11-05": 3,
-    }
+    generator(tmp_path, "fixture")
+    for day in loader.landed_days("invoice_lines"):
+        loader.load_day("invoice_lines", day)
+    # raw keeps what arrived: 11-01 has 6 lines in batch 1 and a4's corrected line re-sent in batch 2
+    assert raw_rows(tmp_path, "invoice_lines") == {"2026-11-01": 7}
 
-    generator(tmp_path, "drop", "--date", "2026-11-02")
-    added = (
-        len(
-            (tmp_path / "landing/spike_events/event_date=2026-11-02/batch-0004.csv")
-            .read_text()
-            .splitlines()
-        )
-        - 1
+    # A later delivery: a new batch of two lines for 11-01 replaces the day with all three files.
+    extra = tmp_path / "landing/invoice_lines/event_date=2026-11-01/batch-0003.csv"
+    extra.write_text(
+        f"{INVOICE_HEADER}\n"
+        "il_x1,inv_x1,sub_a1,a1,2026-11-01,EUR,10.00,0.00\n"
+        "il_x2,inv_x2,sub_a1,a1,2026-11-01,EUR,20.00,0.00\n"
     )
-    loader.load_day("spike_events", date(2026, 11, 2))
-    assert raw_rows(tmp_path)["2026-11-02"] == 3 + added
+    loader.load_day("invoice_lines", date(2026, 11, 1))
+    assert raw_rows(tmp_path, "invoice_lines") == {"2026-11-01": 9}  # 7 + 2, not 2
 
-    generator(tmp_path, "undrop")
-    loader.load_day("spike_events", date(2026, 11, 2))
-    assert raw_rows(tmp_path)["2026-11-02"] == 3  # back to the starting history
+    extra.unlink()  # an undo
+    loader.load_day("invoice_lines", date(2026, 11, 1))
+    assert raw_rows(tmp_path, "invoice_lines") == {"2026-11-01": 7}  # back to the first deliveries
 
 
 def test_a_day_with_no_files_left_is_emptied(tmp_path, loader):
-    generator(tmp_path, "init")
-    generator(tmp_path, "drop", "--late", "0")  # only a new day, 2026-11-06
-    loader.load_day("spike_events", date(2026, 11, 6))
-    assert raw_rows(tmp_path).get("2026-11-06", 0) > 0
+    generator(tmp_path, "fixture")
+    loader.load_day("refunds", date(2026, 11, 2))
+    assert raw_rows(tmp_path, "refunds") == {"2026-11-02": 1}  # a2's late refund
 
-    generator(tmp_path, "undrop")
-    loader.load_day("spike_events", date(2026, 11, 6))
-    assert "2026-11-06" not in raw_rows(tmp_path)
+    for path in (tmp_path / "landing/refunds/event_date=2026-11-02").glob("batch-*.csv"):
+        path.unlink()
+    loader.load_day("refunds", date(2026, 11, 2))
+    assert raw_rows(tmp_path, "refunds") == {}
 
 
 def test_rows_in_the_wrong_day_folder_are_rejected(tmp_path, loader):
-    folder = tmp_path / "landing" / "spike_events" / "event_date=2026-11-01"
-    folder.mkdir(parents=True)
-    (folder / "batch-0001.csv").write_text(
-        "event_id,event_date,plan_tier,amount_eur,_batch\n1,2026-11-02,pro,49,1\n"
-    )
+    # Only a file that carries its own event_date column is checked against its folder (the
+    # revenue tables' files carry invoice_date, payment_date, ...: those are not checked).
+    path = tmp_path / "batch-0001.csv"
+    path.write_text("event_id,event_date,amount\n1,2026-11-02,49\n")
     with pytest.raises(ValueError, match="doesn't match its folder"):
-        loader.load_day("spike_events", date(2026, 11, 1))
+        loader.read_files([path], date(2026, 11, 1))
+    assert loader.read_files([path], date(2026, 11, 2))[1][0]["event_id"] == "1"
 
 
 def test_fixture_copies_the_revenue_files_into_an_empty_landing_folder(tmp_path):

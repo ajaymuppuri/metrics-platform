@@ -121,11 +121,11 @@ def create_server(service: MetricsService | None = None) -> MCPServer:
         """The SQL MetricFlow generates for a metric query, without running it.
 
         Args:
-            metrics: Metric names, e.g. ["spike_revenue"].
+            metrics: Metric names, e.g. ["net_revenue"].
             group_by: Dimension names from describe_metric, e.g. ["metric_time__day"]
                 (also __week, __month).
             where: MetricFlow filters, e.g.
-                ["{{ Dimension('spike_revenue_row__plan_tier') }} = 'pro'"].
+                ["{{ Dimension('revenue__plan_tier') }} = 'pro'"].
             order_by: Names from metrics or group_by; prefix "-" for descending.
             start: First day of metric_time, YYYY-MM-DD (inclusive).
             end: Last day of metric_time, YYYY-MM-DD (inclusive).

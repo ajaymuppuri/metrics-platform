@@ -1,7 +1,7 @@
 """Query the local lake with plain SQL, read-only.
 
     python scripts/lake.py tables                     every table, grouped by layer, with row counts
-    python scripts/lake.py show base.spike_events     preview a table (--limit N, default 20)
+    python scripts/lake.py show base.invoice_lines     preview a table (--limit N, default 20)
     python scripts/lake.py sql "select ... "          run any SQL; tables are layer.table
 
 Run through make: `make tables`, `make show T=...`, `make sql Q="..."`.
@@ -58,7 +58,9 @@ def tables(con: duckdb.DuckDBPyConnection) -> None:
 
 def show(con: duckdb.DuckDBPyConnection, table: str, limit: int) -> None:
     if "." not in table:
-        sys.exit(f"Use layer.table, e.g. base.spike_events (got {table!r}). List them: make tables")
+        sys.exit(
+            f"Use layer.table, e.g. base.invoice_lines (got {table!r}). List them: make tables"
+        )
     layer, name = table.split(".", 1)
     con.sql(f'SELECT * FROM "{layer}"."{name}" LIMIT {int(limit)}').show(max_rows=limit)
 
@@ -76,7 +78,7 @@ def main() -> None:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("tables", help="list every table by layer")
     p_show = sub.add_parser("show", help="preview a table")
-    p_show.add_argument("table", help="layer.table, e.g. base.spike_events")
+    p_show.add_argument("table", help="layer.table, e.g. base.invoice_lines")
     p_show.add_argument("--limit", type=int, default=20)
     p_sql = sub.add_parser("sql", help="run SQL")
     p_sql.add_argument("query")
