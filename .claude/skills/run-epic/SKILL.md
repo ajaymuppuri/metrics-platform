@@ -1,6 +1,6 @@
 ---
 name: run-epic
-description: Build the unblocked sub-issues of an epic in parallel. Sonnet implements each in its own worktree, Opus reviews, then a PR is opened. Never merges.
+description: Build the unblocked sub-issues of an epic in parallel. Sonnet implements each in its own worktree, Opus reviews, then a PR is opened and merged once review, open questions and CI are all clear.
 argument-hint: <epic number> [issue numbers]
 disable-model-invocation: true
 ---
@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 Arguments: $ARGUMENTS (the epic, then optionally the only issues to work on)
 
-You coordinate. The `implementer` agent writes the code and the `reviewer` agent checks it; you don't do either yourself. By running this, the user asks you to push branches and open PRs for these issues. **Never merge a PR, push to `main`, force-push or close an issue.** The user merges.
+You coordinate. The `implementer` agent writes the code and the `reviewer` agent checks it; you don't do either yourself. By running this, the user asks you to push branches and open PRs for these issues. It also asks you to merge each PR, but only when all of these hold (step 5): the last reviewer said `APPROVE`, no question to the user about that issue is unanswered, and CI is green on the PR's current head. Otherwise the user merges. **Never push to `main`, force-push, close an issue by hand, or merge any other PR.**
 
 ## 1. Pick the issues
 
@@ -58,9 +58,19 @@ The description has `Closes #<n>` and `Part of #<epic>`, what changed, how it wa
 
 If CI fails, send the failing log to the implementer, have a reviewer check the new commits, then push. If it still fails after two attempts, stop and report. Before every later push, check that the PR is still open.
 
-## 5. Report
+## 5. Merge
 
-One line per issue: the PR and its CI result, or why it stopped and what you need from the user. Say what the open PRs will unblock once merged, and that `/run-epic <epic>` continues from there. If every sub-issue is closed, go through the epic's "Done when" list with the user instead.
+Merge the PR yourself only when **all** of these hold:
+
+- the last `reviewer` on the PR's current head said `APPROVE` (any commit after the approval, including your own, needs a new approving review);
+- no question you asked the user about this issue (a design question, `NEEDS DESIGN`, a decision card, an open finding you handed over) is still unanswered;
+- CI is green on the PR's current head, and GitHub reports it mergeable with no conflicts.
+
+Then merge with a merge commit (`gh api -X PUT repos/{owner}/{repo}/pulls/<pr>/merge -f merge_method=merge`), the way the repo's history already does. If any condition fails, leave the PR open, say which one, and let the user merge. A PR that merged lets the next issue in the chain start.
+
+## 6. Report
+
+One line per issue: the PR, its CI result and whether you merged it, or why it stopped and what you need from the user. Say what the open PRs will unblock once merged, and that `/run-epic <epic>` continues from there. If every sub-issue is closed, go through the epic's "Done when" list with the user instead.
 
 ## Picking up earlier work
 
