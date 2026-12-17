@@ -3,9 +3,9 @@
 #
 #   scripts/services.sh run       (FRESH=1: wipe and rebuild the data first) start ClickHouse, Dagster and the Metrics API, print the summary, wait for Ctrl-C
 #   scripts/services.sh status    print the summary for whatever is running now
-#   scripts/services.sh stop      stop everything started by `run`
+#   scripts/services.sh stop      stop everything started by `run`, plus any of our own processes still holding a service port
 #   scripts/services.sh installed print the summary of what `make install` installed
-#   scripts/services.sh running   exit 0 if any service is running (used by make reset)
+#   scripts/services.sh running   exit 0 if any service is running, naming each (used by make reset)
 #   scripts/services.sh writers-running   exit 0 if Dagster or the API is running (used by make lake-build)
 #
 # Called by the Makefile, which sets the variables below.
@@ -53,6 +53,25 @@ dagster_up()    { curl -fs --max-time 2 "http://localhost:$DAGSTER_PORT/server_i
 dagster_pid()   { [[ -f "$DAGSTER_PID_FILE" ]] && cat "$DAGSTER_PID_FILE"; }
 api_up()        { curl -fs --max-time 2 "http://localhost:$API_PORT/health" >/dev/null 2>&1; }
 api_pid()       { [[ -f "$API_PID_FILE" ]] && cat "$API_PID_FILE"; }
+
+# Which services answer, by name. `running` and `writers-running` print one line per answering service.
+report_up() {  # report_up <check> <name> <port>
+  "$1" || return 1
+  echo "$2 is answering on port $3."
+}
+running_services() {
+  local any=1
+  report_up clickhouse_up "ClickHouse" "$CLICKHOUSE_HTTP_PORT" && any=0
+  report_up dagster_up "Dagster" "$DAGSTER_PORT" && any=0
+  report_up api_up "Metrics API" "$API_PORT" && any=0
+  return $any
+}
+writers_running() {
+  local any=1
+  report_up dagster_up "Dagster" "$DAGSTER_PORT" && any=0
+  report_up api_up "Metrics API" "$API_PORT" && any=0
+  return $any
+}
 
 # wait_for <check> <seconds> [pid]: poll until the check passes; stop early if pid dies.
 wait_for() {
@@ -128,7 +147,10 @@ start_clickhouse() {
 
 stop_clickhouse() {
   [[ -f "$CLICKHOUSE_DIR/.initialised" ]] || return 0
-  (cd "$CLICKHOUSE_DIR" && "$CLICKHOUSECTL" local clickhouse stop) >> "$LOGS/clickhouse.log" 2>&1 || true
+  # A failure is not fatal here: stop_all checks the port afterwards and stops our own
+  # ClickHouse directly. The output goes to the log, so say where.
+  (cd "$CLICKHOUSE_DIR" && "$CLICKHOUSECTL" local clickhouse stop) >> "$LOGS/clickhouse.log" 2>&1 \
+    || echo "clickhousectl couldn't stop ClickHouse (see data/logs/clickhouse.log)."
 }
 
 start_dagster() {
@@ -195,6 +217,80 @@ stop_api() {
   rm -f "$API_PID_FILE"
 }
 
+# --- Stopping processes that have no PID file ------------------------------------------------
+# A Dagster or API from `make dagster` / `make api`, or one whose PID file was lost, still
+# answers on its port. stop_all finds the listener and stops it only if it is ours.
+
+ROOT_REAL="$(cd "$ROOT" && pwd -P)"
+
+listening_pids() { lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null | sort -u; }
+pid_command()    { ps -ww -o command= -p "$1" 2>/dev/null; }
+pid_cwd()        { lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -1; }
+
+# under <dir> <command> <cwd>: the command line or the working directory is inside <dir>.
+under() {
+  [[ "$2" == *"$1/"* || "$3/" == "$1/"* ]] && return 0
+  [[ "$1" == "$ROOT" && ( "$2" == *"$ROOT_REAL/"* || "$3/" == "$ROOT_REAL/"* ) ]]
+}
+
+# is_ours <kind> <pid>: the process is the service this repo starts.
+#   dagster:    command contains "dagster"; command line or cwd under this repo
+#   api:        command contains "uvicorn" and "metrics_api"; command line or cwd under this repo
+#   clickhouse: command contains "clickhouse"; command line or cwd under data/clickhouse
+is_ours() {
+  local cmd cwd
+  cmd=$(pid_command "$2") || return 1
+  [[ -n "$cmd" ]] || return 1
+  cwd=$(pid_cwd "$2")
+  case "$1" in
+    dagster)    [[ "$cmd" == *dagster* ]] && under "$ROOT" "$cmd" "$cwd" ;;
+    api)        [[ "$cmd" == *uvicorn* && "$cmd" == *metrics_api* ]] && under "$ROOT" "$cmd" "$cwd" ;;
+    clickhouse) [[ "$cmd" == *clickhouse* ]] && under "$CLICKHOUSE_DIR" "$cmd" "$cwd" ;;
+  esac
+}
+
+# stop_stray <name> <port> <port variable> <kind> <check>: if something still answers, stop it
+# when it is ours; otherwise say who holds the port. Returns 1 if the service is still up.
+stop_stray() {
+  local name=$1 port=$2 var=$3 kind=$4 check=$5 pid pids pgid
+  "$check" || return 0
+  if ! command -v lsof >/dev/null 2>&1; then
+    echo "$name is still answering on port $port, and lsof isn't installed to find out what holds it. Stop it yourself, or use $var=..."
+    return 1
+  fi
+  pids=$(listening_pids "$port")
+  if [[ -z "$pids" ]]; then
+    echo "$name is still answering on port $port, but no process listening there could be found (it may belong to another user). Stop it yourself, or use $var=..."
+    return 1
+  fi
+  for pid in $pids; do
+    if is_ours "$kind" "$pid"; then
+      echo "Stopping $name (pid $pid), which has no PID file."
+      pgid=$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')
+      # Dagster is a tree (webserver, daemon, code server): stop its whole group if the
+      # group leader is ours too. Never signal our own group.
+      if [[ "$kind" == dagster && -n "$pgid" && "$pgid" != "$(ps -o pgid= -p $$ | tr -d ' ')" ]] \
+          && is_ours dagster "$pgid"; then
+        kill -TERM -- "-$pgid" 2>/dev/null
+        for _ in {1..30}; do "$check" || break; sleep 0.5; done
+        kill -KILL -- "-$pgid" 2>/dev/null || true
+      else
+        kill -TERM "$pid" 2>/dev/null
+        for _ in {1..30}; do "$check" || break; sleep 0.5; done
+        kill -KILL "$pid" 2>/dev/null || true
+      fi
+    else
+      echo "Port $port is held by $(pid_command "$pid") (pid $pid), which make run didn't start; stop it or use $var=..."
+    fi
+  done
+  sleep 0.5
+  if "$check"; then
+    echo "$name is still answering on port $port."
+    return 1
+  fi
+}
+
+# Ctrl-C of `make run` ends here: it stops what run started, by PID file.
 stop_all() {
   echo ""
   echo "Stopping..."
@@ -288,9 +384,23 @@ cmd_status() {
   [[ $FAILED -eq 0 ]]
 }
 
+# `make stop`: stop by PID file, then anything of ours still answering on a service port.
 cmd_stop() {
   mkdir -p "$LOGS"
-  stop_all
+  echo ""
+  echo "Stopping..."
+  stop_api
+  stop_dagster
+  stop_clickhouse
+  local left=0
+  stop_stray "ClickHouse" "$CLICKHOUSE_HTTP_PORT" CLICKHOUSE_HTTP_PORT clickhouse clickhouse_up || left=1
+  stop_stray "Dagster" "$DAGSTER_PORT" DAGSTER_PORT dagster dagster_up || left=1
+  stop_stray "Metrics API" "$API_PORT" API_PORT api api_up || left=1
+  if [[ $left -ne 0 ]]; then
+    echo "Not everything is stopped; see above."
+    return 1
+  fi
+  echo "Stopped."
 }
 
 cmd_installed() {
@@ -335,7 +445,7 @@ case "${1:-}" in
   status) cmd_status ;;
   stop) cmd_stop ;;
   installed) cmd_installed ;;
-  running) clickhouse_up || dagster_up || api_up ;;
-  writers-running) dagster_up || api_up ;;
+  running) running_services ;;
+  writers-running) writers_running ;;
   *) echo "usage: $0 run|status|stop|installed|running|writers-running" >&2; exit 2 ;;
 esac

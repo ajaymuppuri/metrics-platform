@@ -204,7 +204,7 @@ Larger work is planned as an epic on GitHub, then built by agents. Start Claude 
 
 | Command | What it does |
 |---|---|
-| `make stop` | Stop everything `make run` started |
+| `make stop` | Stop everything `make run` started, and any Dagster, Metrics API or ClickHouse of this repo still answering on its port (e.g. from `make dagster` or `make api`). A process that isn't ours is left alone and named; it exits non-zero while a port is still taken. If `make run` says a service is answering, the message names the port: free it, or use `DAGSTER_PORT=`, `API_PORT=` or `CLICKHOUSE_HTTP_PORT=` |
 | `make status` | Print the ✓ / ✗ summary of what's running |
 | `make logs` | Follow the Dagster and ClickHouse logs |
 | `make api` | Run only the Metrics API in the foreground (`API_PORT=` to change; `make run` starts it too) |

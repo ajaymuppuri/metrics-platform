@@ -150,7 +150,7 @@ mcp-config: ## Print the entry to add to the Claude desktop app's claude_desktop
 	@printf '{\n  "mcpServers": {\n    "%s": {\n      "command": "%s",\n      "args": ["%s"]\n    }\n  }\n}\n' \
 		"$(MCP_NAME)" "$(MCP_COMMAND)" "$(MCP_SERVER)"
 
-stop: ## Stop everything started by make run
+stop: ## Stop everything started by make run (and this repo's own stray Dagster/API/ClickHouse on their ports)
 	@$(SERVICES) stop
 
 status: ## Print the ✓ / ✗ summary for what's running
