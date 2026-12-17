@@ -67,6 +67,23 @@ Always go through `make`; run `make` alone to list targets.
 - **Expected values are hard-coded and worked out by hand**, never computed from the same input the pipeline reads. If you change seed or input data, update the expected values and show the arithmetic in a comment.
 - **Tests run in parallel** (pytest-xdist, `-n auto --dist loadfile`; `pytest -n0` for one process): a test file runs in one worker. Keep tests independent of other files: a temp folder per lake, and dbt's artifacts and log inside the lake folder (`run()` in `tests/test_dbt_ducklake.py` does this); never write `dbt/target`'s top-level artifacts. The `starting_history` fixture (`tests/conftest.py`) is one built lake, shared by all workers (built once under a file lock), for tests that only read it; a test that writes to a lake builds its own.
 - A new layer or table gets a test that it builds and holds the expected values.
+- **ClickHouse tests skip silently without a server.** If a change touches ClickHouse and one is running on port 8123, run `CLICKHOUSE_REQUIRED=1 make test` (each test uses a throwaway database). Without one, say that they didn't run.
+
+## When planning, also decide
+
+- Source data: tables, columns, grain, how it arrives, late data
+- Layers touched, and the columns and grain of every new table
+- Metric definitions: formula, date, currency, dimensions, synonyms
+- Empty days, late rows and reruns
+- Effect on the Metrics API, the MCP server, Dagster and ClickHouse
+
+## When reviewing, also check
+
+- The numbers on empty days, with late rows, duplicates and NULLs, and after a rerun; rounding and currency
+- The dbt layer rules, naming and the microbatch config
+- Every lake write uses the `lake_writer` pool, and nothing makes a remote call
+- The docs changed as the table below asks, with a decision record for an architectural decision
+- The ClickHouse tests ran, if the change touches ClickHouse
 
 ## Documentation moves with the code
 
@@ -91,7 +108,7 @@ Always go through `make`; run `make` alone to list targets.
 - Work on a branch and open a pull request; don't commit to `main`.
 - **Agents working in parallel each use their own git worktree**, not just their own branch in a shared checkout: switching branches there changes the files under everyone else. Claude Code creates one with `isolation: worktree` on a subagent, or `claude --worktree`. A single person or agent working alone can use a plain branch.
   - A new worktree has no `.venv` or lake. Run `make install CLICKHOUSE=0` there first.
-  - Ports and ClickHouse are shared with the other checkouts. `make test` starts no services. To start them, choose free ports and leave ClickHouse off: `make run DAGSTER_PORT=3101 API_PORT=8101 CLICKHOUSE=0`. Don't run `make ch-load` from a worktree: it writes to the same ClickHouse tables as the main checkout.
-- **Don't push or open PRs unless the user asks.** Running `/run-epic` is asking, for that epic's issues. Merging is up to the user, with one exception: `/run-epic` merges its own PR once the reviewer agent approved the current head, no question to the user about that issue is open, and CI is green (see `.claude/skills/run-epic/SKILL.md`, step 5).
+  - Ports and ClickHouse are shared with the other checkouts. `make test` starts no services. To start them, choose free ports and leave ClickHouse off: `make run DAGSTER_PORT=3101 API_PORT=8101 CLICKHOUSE=0`, counting up if those are taken. Don't run `make ch-load` from a worktree: it writes to the same ClickHouse tables as the main checkout.
+- **Don't push or open PRs unless the user asks.** Running `/harness:run-epic` (from the [agents-harness](https://github.com/ajaymuppuri/agents-harness) plugin) is asking, for that epic's issues. Merging is up to the user, with one exception: `/harness:run-epic` merges its own PR once the reviewer agent approved the current head, no question to the user about that issue is open, and CI is green.
 - Before pushing to an existing PR branch, check the PR is still open. Commits pushed after a merge never reach `main`.
 - One topic per PR. The description says what changed, how it was tested, and what wasn't tested.
