@@ -89,12 +89,12 @@ else:
 """
 
 
-def services(repo, command, api_port, dagster_port=None):
+def services(repo, command, api_port, dagster_port=None, clickhouse_port=None):
     env = {
         **os.environ,
         "NO_COLOR": "1",
         "CLICKHOUSE": "0",
-        "CLICKHOUSE_HTTP_PORT": str(free_port()),
+        "CLICKHOUSE_HTTP_PORT": str(clickhouse_port or free_port()),
         "DAGSTER_PORT": str(dagster_port or free_port()),
         "API_PORT": str(api_port),
     }
@@ -260,3 +260,21 @@ def test_stop_kills_only_the_listener_when_the_group_leader_is_not_ours(repo, pr
     assert (marks / "term-child").exists()
     assert leader.poll() is None
     assert not (marks / "term-leader").exists()
+
+
+def test_clickhouse_zero_leaves_clickhouse_alone(repo, procs, tmp_path):
+    ch_port = free_port()
+    (tmp_path / "server.py").write_text(SERVER)
+    p = start(
+        procs,
+        [sys.executable, str(tmp_path / "server.py"), "--port", str(ch_port)],
+        ch_port,
+        tmp_path,
+    )
+    api_port, dagster_port = free_port(), free_port()
+    result = services(repo, "stop", api_port, dagster_port, ch_port)
+    assert result.returncode == 0, result.stdout
+    assert p.poll() is None and answers(ch_port)
+    result = services(repo, "running", api_port, dagster_port, ch_port)
+    assert result.returncode != 0
+    assert "ClickHouse" not in result.stdout

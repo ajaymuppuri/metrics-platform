@@ -75,7 +75,7 @@ This table is generated from `uv.lock`. A GitHub Action regenerates it and commi
 
 ## Run
 
-By default (`FRESH=1`) `make run` first replaces the data: it deletes the landing files, the lake and Dagster's run history (installed tools, `.venv` and the DuckDB extensions stay), drops the ClickHouse database, generates a new history, loads `raw`, builds every layer, copies it into ClickHouse, and tells Dagster what was built (so automatic refresh works from the first drop). That takes about 2 minutes with 500 accounts and a month and a half of history. It refuses if services are already running (`make stop` first). `make run FRESH=0` skips all of that and starts on the data in `data/`, untouched. Size the history with `ACCOUNTS=` (default 500), `DAYS=` (default: from 2026-11-01 to today) and `SEED=` (default 42), e.g. `make run ACCOUNTS=100`.
+By default (`FRESH=1`) `make run` first replaces the data: it deletes the landing files, the lake and Dagster's run history (installed tools, `.venv` and the DuckDB extensions stay), drops the ClickHouse database, generates a new history, loads `raw`, builds every layer, copies it into ClickHouse, and tells Dagster what was built (so automatic refresh works from the first drop). That takes about 2 minutes with 500 accounts and a month and a half of history. It refuses if services are already running (`make stop` first); with `CLICKHOUSE=0` ClickHouse doesn't count as running, and services under `.claude/worktrees/` are never treated as ours. `make run FRESH=0` skips all of that and starts on the data in `data/`, untouched. Size the history with `ACCOUNTS=` (default 500), `DAYS=` (default: from 2026-11-01 to today) and `SEED=` (default 42), e.g. `make run ACCOUNTS=100`.
 
 Then it starts ClickHouse, Dagster and the Metrics API in the background, waits until each one answers, and ends with a summary:
 
@@ -204,7 +204,7 @@ Larger work is planned as an epic on GitHub, then built by agents. Start Claude 
 
 | Command | What it does |
 |---|---|
-| `make stop` | Stop everything `make run` started, and any Dagster, Metrics API or ClickHouse of this repo still answering on its port (e.g. from `make dagster` or `make api`). A process that isn't ours is left alone and named; it exits non-zero while a port is still taken. If `make run` says a service is answering, the message names the port: free it, or use `DAGSTER_PORT=`, `API_PORT=` or `CLICKHOUSE_HTTP_PORT=` |
+| `make stop` | Stop everything `make run` started, and any Dagster, Metrics API or ClickHouse (only with `CLICKHOUSE=1`; with `CLICKHOUSE=0` it is left alone) of this repo still answering on its port (e.g. from `make dagster` or `make api`). Services under `.claude/worktrees/` are never treated as ours. A process that isn't ours is left alone and named; it exits non-zero while a port is still taken. If `make run` says a service is answering, the message names the port: free it, or use `DAGSTER_PORT=`, `API_PORT=` or `CLICKHOUSE_HTTP_PORT=` |
 | `make status` | Print the ✓ / ✗ summary of what's running |
 | `make logs` | Follow the Dagster and ClickHouse logs |
 | `make api` | Run only the Metrics API in the foreground (`API_PORT=` to change; `make run` starts it too) |

@@ -149,6 +149,7 @@ start_clickhouse() {
 }
 
 stop_clickhouse() {
+  [[ "$CLICKHOUSE" == "1" ]] || return 0
   [[ -f "$CLICKHOUSE_DIR/.initialised" ]] || return 0
   # A failure is not fatal here: stop_all checks the port afterwards and stops our own
   # ClickHouse directly. The output goes to the log, so say where.
@@ -403,8 +404,8 @@ cmd_stop() {
   stop_dagster
   local left=0
   # CLICKHOUSE=0: leave ClickHouse alone; a worktree shares the main checkout's.
+  stop_clickhouse
   if [[ "$CLICKHOUSE" == "1" ]]; then
-    stop_clickhouse
     stop_stray "ClickHouse" "$CLICKHOUSE_HTTP_PORT" CLICKHOUSE_HTTP_PORT clickhouse clickhouse_up || left=1
   fi
   stop_stray "Dagster" "$DAGSTER_PORT" DAGSTER_PORT dagster dagster_up || left=1
