@@ -271,9 +271,42 @@ def test_clickhouse_zero_leaves_clickhouse_alone(repo, procs, tmp_path):
         ch_port,
         tmp_path,
     )
+    # ClickHouse looks installed, and clickhousectl records every call it gets.
+    (repo / "data" / "clickhouse").mkdir(parents=True)
+    (repo / "data" / "clickhouse" / ".initialised").touch()
+    calls = tmp_path / "clickhousectl-calls"
+    ctl = tmp_path / "clickhousectl"
+    ctl.write_text(f'#!/bin/bash\necho "$@" >> {calls}\n')
+    ctl.chmod(0o755)
     api_port, dagster_port = free_port(), free_port()
-    result = services(repo, "stop", api_port, dagster_port, ch_port)
+
+    def run(command, **extra):
+        env = {
+            **os.environ,
+            "NO_COLOR": "1",
+            "CLICKHOUSE": "0",
+            "CLICKHOUSECTL": str(ctl),
+            "CLICKHOUSE_HTTP_PORT": str(ch_port),
+            "DAGSTER_PORT": str(dagster_port),
+            "API_PORT": str(api_port),
+            **extra,
+        }
+        return subprocess.run(
+            ["bash", str(repo / "scripts" / "services.sh"), command],
+            check=False,
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=60,
+        )
+
+    # `run` exits at once (.venv/bin/dagster is missing), and its EXIT trap runs stop_all.
+    result = run("run", FRESH="0", UV="false")
+    assert "Stopped." in result.stdout, result.stdout
+    assert not calls.exists()
+    result = run("stop")
     assert result.returncode == 0, result.stdout
+    assert not calls.exists()
     assert p.poll() is None and answers(ch_port)
     result = services(repo, "running", api_port, dagster_port, ch_port)
     assert result.returncode != 0
