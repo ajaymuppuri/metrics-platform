@@ -73,11 +73,6 @@ metrics-platform/
 │   ├── claude-setup.md       Registering the MCP server with Claude Code and the Claude desktop app
 │   └── adr/                  Decision records, numbered (0001-…); add a new one per decision
 │
-├── .claude/                  Claude Code: planning and building epics
-│   ├── skills/plan-epic/     /plan-epic: questions until the design is locked, then the epic and its issues
-│   ├── skills/run-epic/      /run-epic: builds an epic's unblocked issues in parallel and opens PRs
-│   └── agents/               implementer (Sonnet, own worktree) and reviewer (Opus), used by /run-epic
-│
 └── .github/workflows/
     ├── ci.yml                make install CLICKHOUSE=0 && make test on every PR, with a ClickHouse service container
     └── readme-packages.yml   Regenerates the README package table when dependencies change
@@ -115,7 +110,7 @@ metrics-platform/
 | Helper script for a Make target | `scripts/` | |
 | Python dependency | `pyproject.toml` → `uv lock` → `make readme` | `[tool.readme-packages.purpose]` entry |
 | Test | `tests/test_<area>.py` | Hand-checked expected values |
-| Claude Code skill or agent | `.claude/skills/<name>/SKILL.md`, `.claude/agents/<name>.md` | |
+| Claude Code skill or agent for planning and building epics | The [agents-harness](https://github.com/ajaymuppuri/agents-harness) repo, not here | Rules specific to this repo go in `AGENTS.md` |
 | Architectural decision | `docs/adr/NNNN-<title>.md` | Link it from DESIGN.md §15 |
 
 ## Planned (not created yet)
