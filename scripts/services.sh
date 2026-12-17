@@ -61,7 +61,10 @@ report_up() {  # report_up <check> <name> <port>
 }
 running_services() {
   local any=1
-  report_up clickhouse_up "ClickHouse" "$CLICKHOUSE_HTTP_PORT" && any=0
+  # With CLICKHOUSE=0 a ClickHouse on the port isn't ours (worktrees share the main checkout's), so it isn't reported.
+  if [[ "$CLICKHOUSE" == "1" ]]; then
+    report_up clickhouse_up "ClickHouse" "$CLICKHOUSE_HTTP_PORT" && any=0
+  fi
   report_up dagster_up "Dagster" "$DAGSTER_PORT" && any=0
   report_up api_up "Metrics API" "$API_PORT" && any=0
   return $any
@@ -176,8 +179,9 @@ start_dagster() {
 stop_dagster() {
   local pid
   pid=$(dagster_pid) || return 0
-  if kill -0 "$pid" 2>/dev/null; then
-    # Signal the whole process group (negative pid), then wait up to 15 seconds.
+  if kill -0 -- "-$pid" 2>/dev/null || kill -0 "$pid" 2>/dev/null; then
+    # Signal the whole process group (negative pid), then wait up to 15 seconds. The group
+    # is tested, not just the leader: a dead leader can leave the daemon running.
     kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null
     for _ in {1..30}; do kill -0 -- "-$pid" 2>/dev/null || break; sleep 0.5; done
     kill -KILL -- "-$pid" 2>/dev/null || true
@@ -229,6 +233,11 @@ pid_cwd()        { lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | h
 
 # under <dir> <command> <cwd>: the command line or the working directory is inside <dir>.
 under() {
+  # A worktree under .claude/worktrees is another checkout's services, not ours.
+  if [[ "$1" == "$ROOT" && ( "$2" == *"$ROOT/.claude/worktrees/"* || "$3/" == "$ROOT/.claude/worktrees/"* \
+      || "$2" == *"$ROOT_REAL/.claude/worktrees/"* || "$3/" == "$ROOT_REAL/.claude/worktrees/"* ) ]]; then
+    return 1
+  fi
   [[ "$2" == *"$1/"* || "$3/" == "$1/"* ]] && return 0
   [[ "$1" == "$ROOT" && ( "$2" == *"$ROOT_REAL/"* || "$3/" == "$ROOT_REAL/"* ) ]]
 }
@@ -264,6 +273,7 @@ stop_stray() {
     return 1
   fi
   for pid in $pids; do
+    kill -0 "$pid" 2>/dev/null || continue   # exited since lsof
     if is_ours "$kind" "$pid"; then
       echo "Stopping $name (pid $pid), which has no PID file."
       pgid=$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')
@@ -272,11 +282,11 @@ stop_stray() {
       if [[ "$kind" == dagster && -n "$pgid" && "$pgid" != "$(ps -o pgid= -p $$ | tr -d ' ')" ]] \
           && is_ours dagster "$pgid"; then
         kill -TERM -- "-$pgid" 2>/dev/null
-        for _ in {1..30}; do "$check" || break; sleep 0.5; done
+        for _ in {1..30}; do kill -0 -- "-$pgid" 2>/dev/null || break; sleep 0.5; done
         kill -KILL -- "-$pgid" 2>/dev/null || true
       else
         kill -TERM "$pid" 2>/dev/null
-        for _ in {1..30}; do "$check" || break; sleep 0.5; done
+        for _ in {1..30}; do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
         kill -KILL "$pid" 2>/dev/null || true
       fi
     else
@@ -391,9 +401,12 @@ cmd_stop() {
   echo "Stopping..."
   stop_api
   stop_dagster
-  stop_clickhouse
   local left=0
-  stop_stray "ClickHouse" "$CLICKHOUSE_HTTP_PORT" CLICKHOUSE_HTTP_PORT clickhouse clickhouse_up || left=1
+  # CLICKHOUSE=0: leave ClickHouse alone; a worktree shares the main checkout's.
+  if [[ "$CLICKHOUSE" == "1" ]]; then
+    stop_clickhouse
+    stop_stray "ClickHouse" "$CLICKHOUSE_HTTP_PORT" CLICKHOUSE_HTTP_PORT clickhouse clickhouse_up || left=1
+  fi
   stop_stray "Dagster" "$DAGSTER_PORT" DAGSTER_PORT dagster dagster_up || left=1
   stop_stray "Metrics API" "$API_PORT" API_PORT api api_up || left=1
   if [[ $left -ne 0 ]]; then

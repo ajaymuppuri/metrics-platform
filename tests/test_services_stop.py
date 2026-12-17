@@ -55,13 +55,47 @@ def procs():
         p.wait()
 
 
-def services(repo, command, api_port):
+# A stand-in for Dagster's process tree. "leader" starts a "child" (the listener) in the same
+# process group and reaps it; "lonely" ignores SIGCHLD and just sleeps. Each one answers SIGTERM
+# by exiting after a second and writing <marker dir>/term-<role>; a SIGKILL leaves no marker.
+TREE = """
+import os, signal, subprocess, sys, time
+role, marks = sys.argv[1], sys.argv[2]
+port = sys.argv[3] if len(sys.argv) > 3 else None
+child = None
+
+def term(*a):
+    time.sleep(1)
+    if child:
+        child.wait()
+    open(os.path.join(marks, "term-" + role), "w").close()
+    os._exit(0)
+
+signal.signal(signal.SIGTERM, term)
+if role == "child":
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200); self.end_headers(); self.wfile.write(b"ok")
+        def log_message(self, *a): pass
+    HTTPServer(("127.0.0.1", int(port)), H).serve_forever()
+else:
+    if role == "lonely":
+        signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+    child_script = os.environ["CHILD_SCRIPT"]
+    child = subprocess.Popen([sys.executable, child_script, "child", marks, port])
+    while True:
+        time.sleep(1)
+"""
+
+
+def services(repo, command, api_port, dagster_port=None):
     env = {
         **os.environ,
         "NO_COLOR": "1",
         "CLICKHOUSE": "0",
         "CLICKHOUSE_HTTP_PORT": str(free_port()),
-        "DAGSTER_PORT": str(free_port()),
+        "DAGSTER_PORT": str(dagster_port or free_port()),
         "API_PORT": str(api_port),
     }
     return subprocess.run(
@@ -148,3 +182,81 @@ def test_stop_with_nothing_running_succeeds(repo):
     result = services(repo, "stop", free_port())
     assert result.returncode == 0
     assert "Stopped." in result.stdout
+
+
+def test_stop_ignores_a_worktrees_api(repo, procs):
+    port = free_port()
+    worktree = repo / ".claude" / "worktrees" / "other"
+    stub = worktree / ".venv" / "bin" / "uvicorn"
+    stub.parent.mkdir(parents=True)
+    stub.write_text(SERVER)
+    p = start(
+        procs,
+        [
+            sys.executable,
+            str(stub),
+            "--app-dir",
+            "packages",
+            "metrics_api.app:app",
+            "--port",
+            str(port),
+        ],
+        port,
+        worktree,
+    )
+    result = services(repo, "stop", port)
+    assert result.returncode != 0
+    assert f"Port {port} is held by" in result.stdout
+    assert p.poll() is None and answers(port)
+
+
+def tree(repo, tmp_path, procs, leader_role, leader_script, port):
+    """Start the dummy tree; returns (leader, marks dir). The child (listener) always looks like ours."""
+    marks = tmp_path / "marks"
+    marks.mkdir()
+    child_script = repo / ".venv" / "bin" / "dagster"
+    child_script.parent.mkdir(parents=True)
+    child_script.write_text(TREE)
+    leader_script.write_text(TREE)
+    env = {**os.environ, "CHILD_SCRIPT": str(child_script)}
+    leader = subprocess.Popen(
+        [sys.executable, str(leader_script), leader_role, str(marks), str(port)],
+        cwd=leader_script.parent,
+        env=env,
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    procs.append(leader)
+    for _ in range(300):
+        if answers(port):
+            return leader, marks
+        time.sleep(0.1)
+    raise AssertionError("dummy tree didn't start")
+
+
+def test_stop_stops_our_dagster_group_with_term_and_spares_outsiders(repo, procs, tmp_path):
+    port = free_port()
+    # The leader's command line has "dagster" and the repo path, like `.venv/bin/dagster dev`.
+    leader_script = repo / ".venv" / "bin" / "dagster-leader"
+    leader, marks = tree(repo, tmp_path, procs, "leader", leader_script, port)
+    outsider = subprocess.Popen(["sleep", "60"])
+    procs.append(outsider)
+    result = services(repo, "stop", free_port(), dagster_port=port)
+    assert result.returncode == 0, result.stdout
+    assert leader.wait(timeout=10) == 0
+    assert not answers(port)
+    # Both exited through their SIGTERM handler, not SIGKILL.
+    assert (marks / "term-leader").exists() and (marks / "term-child").exists()
+    assert outsider.poll() is None
+
+
+def test_stop_kills_only_the_listener_when_the_group_leader_is_not_ours(repo, procs, tmp_path):
+    port = free_port()
+    leader, marks = tree(repo, tmp_path, procs, "lonely", tmp_path / "leader.py", port)
+    result = services(repo, "stop", free_port(), dagster_port=port)
+    assert result.returncode == 0, result.stdout
+    assert not answers(port)
+    assert (marks / "term-child").exists()
+    assert leader.poll() is None
+    assert not (marks / "term-leader").exists()
