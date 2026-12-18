@@ -76,6 +76,8 @@ Always go through `make`; run `make` alone to list targets.
 - Metric definitions: formula, date, currency, dimensions, synonyms
 - Empty days, late rows and reruns
 - Effect on the Metrics API, the MCP server, Dagster and ClickHouse
+- Who else writes into or deletes from `data/landing/` or the lake (the generator, `make drop`/`undrop`, the wipe in `make run`, `make lake-reset` and `make reset`, and outside writers such as an app in another repo), and which of them owns each folder. For example, `undrop` deletes the highest batch number across every landing folder (`cmd_undrop_saas` in `packages/generator/landing.py`)
+- The tests and fixtures that list every table, metric or tool, and so change with a new one: `EXPECTED_RAW_TABLES` and the asset graph in `tests/test_orchestration.py`, `test_each_layer_builds_its_table` in `tests/test_dbt_ducklake.py`, the revenue fixture that `landing.py fixture` copies (it backs `starting_history`), the metric count and `/dimensions` in `tests/test_metrics_api.py`, and `TOOLS` in `tests/test_mcp_server.py`
 
 ## When reviewing, also check
 
