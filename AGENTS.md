@@ -85,6 +85,25 @@ Always go through `make`; run `make` alone to list targets.
 - The docs changed as the table below asks, with a decision record for an architectural decision
 - The ClickHouse tests ran, if the change touches ClickHouse
 
+## How to run it for review
+
+In the worktree, build a small lake and look at the numbers the change affects. Use free ports and leave ClickHouse off (see Git, below):
+
+```bash
+make install CLICKHOUSE=0
+make generate ACCOUNTS=50      # a small history from the fixed seed
+make lake                      # load raw and build every layer
+make tables                    # every table with its row count
+```
+
+Then show, with the commands and their output:
+
+- **A new or changed table:** `make show T=<layer>.<table>`, and a `make sql Q="..."` that checks the expected values from the issue on the days it names, including an empty day and a rerun (`make lake` again gives the same numbers).
+- **A metric, the API or the MCP server:** start the API with `make api API_PORT=8101 &`, then `curl -s localhost:8101/health`, `curl -s localhost:8101/metrics/<metric>` and a `curl -s localhost:8101/query/run` with the issue's example query. Stop it when you're done.
+- **Dagster, sensors or landing files:** `make run FRESH=0 DAGSTER_PORT=3101 API_PORT=8101 CLICKHOUSE=0`, `make drop DAYS=1`, and once the sensor has run, the rows that changed. Then `make stop`.
+
+Never run `make run` or `make lake-reset` in the main checkout for a review: they replace its data.
+
 ## Documentation moves with the code
 
 | If you change… | Also update… |
