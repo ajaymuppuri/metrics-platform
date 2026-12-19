@@ -1,0 +1,71 @@
+# Sets the harness/review commit status from the harness reviewer's verdict.
+# The reviewer posts its review from the repo owner's account, which can't
+# approve its own PR or (from cloud sessions) write statuses, so this workflow
+# turns the verdict in the review's first-line marker into the status:
+#   <!-- harness:reviewer round=<k> verdict=<approve|changes-needed|needs-ajay> must-fix=<n> -->
+# A new commit gets "pending" until a review of that commit arrives.
+# Copied from agents-harness: plugins/harness/workflows/harness-review.yml
+name: harness-review
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+  pull_request_review:
+    types: [submitted]
+
+permissions:
+  statuses: write
+  pull-requests: read
+
+jobs:
+  status:
+    # Only pushes and the owner's marker reviews get here: other reviews and
+    # thread replies would otherwise queue in the group below and could cancel
+    # a queued verdict run (GitHub keeps one queued run per group).
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event.review.author_association == 'OWNER' &&
+       startsWith(github.event.review.body, '<!-- harness:reviewer'))
+    # One run at a time per PR, so a "pending" for a push can't land after the
+    # verdict for the same commit.
+    concurrency:
+      group: harness-review-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pending on a new commit
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Skip if the reviewer already reviewed this commit (the review's run came first).
+          reviewed=$(gh api "repos/$REPO/pulls/$PR/reviews?per_page=100" \
+            --jq "[.[] | select(.commit_id == \"$SHA\" and .author_association == \"OWNER\" and (.body | startswith(\"<!-- harness:reviewer\")))] | length")
+          if [ "$reviewed" != "0" ]; then echo "Already reviewed"; exit 0; fi
+          gh api "repos/$REPO/statuses/$SHA" -f context=harness/review -f state=pending \
+            -f description="Waiting for the harness reviewer"
+
+      - name: Verdict from the review
+        if: github.event_name == 'pull_request_review'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.review.commit_id }}
+          BODY: ${{ github.event.review.body }}
+        run: |
+          marker=$(printf '%s\n' "$BODY" | head -n 1)
+          verdict=$(printf '%s' "$marker" | sed -nE 's/.*verdict=([a-z-]+).*/\1/p')
+          round=$(printf '%s' "$marker" | sed -nE 's/.*round=([0-9]+).*/\1/p')
+          mustfix=$(printf '%s' "$marker" | sed -nE 's/.*must-fix=([0-9]+).*/\1/p')
+          in_round=${round:+ in round $round}
+          case "$verdict" in
+            approve)        state=success; desc="Approved$in_round" ;;
+            changes-needed) state=failure; desc="${mustfix:-Some} must-fix$in_round" ;;
+            needs-ajay)     state=failure; desc="Decision needed from Ajay" ;;
+            *) echo "No verdict in the marker: $marker"; exit 0 ;;
+          esac
+          gh api "repos/$REPO/statuses/$SHA" -f context=harness/review -f state="$state" \
+            -f description="$desc"
