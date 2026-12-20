@@ -15,6 +15,8 @@ A batch is one delivery. Batch 1 is what the source knew on 11-02; batch 2 was d
 
 Chargebacks are filed under the original payment's date (`payment_date`, ADR-0008): all four rows sit in `chargebacks/event_date=2026-11-01/`, in the batch delivered on their `status_date`.
 
+`landing.py fixture` also writes a header-only `exposures` and `conversions` file (`batch-0001.csv`) into each of the three days: they aren't in this folder, so the landing folder ends up with 17 files from here plus 2 x 3 = 6 header-only ones, 23 in all, and `raw.exposures` and `raw.conversions` exist with 0 rows.
+
 Rows per table and day (all batches, re-sent row included): `fx_rates` 3 per day; `accounts` 6, `subscriptions` 6, `invoice_lines` 7 (6 + the re-send), `payments` 6, `chargebacks` 4 on 11-01; `purchases` 2, `payments` 2, `refunds` 1 on 11-02; `credits` 1 on 11-03. Whole tables: `organizations` 4, `countries` 4, `plans` 4.
 
 ## Data

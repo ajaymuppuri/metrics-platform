@@ -97,6 +97,33 @@ def test_summary_without_generated_data_exits_with_a_message(tmp_path):
         assert "Traceback" not in done.stderr
 
 
+def test_summary_and_record_build_use_the_generator_days_not_the_app_days(tmp_path, monkeypatch):
+    from dagster import AssetKey, DagsterInstance
+
+    monkeypatch.setenv("METRICS_DATA_DIR", str(tmp_path))
+    env = {**os.environ, "METRICS_DATA_DIR": str(tmp_path)}
+    subprocess.run([sys.executable, str(GENERATOR), "fixture"], env=env, check=True)
+    # The app lands an exposure two days after the fixture's last day (2026-11-03).
+    app = tmp_path / "landing/exposures/event_date=2026-11-05/batch-0004.csv"
+    app.parent.mkdir(parents=True)
+    app.write_text("event_id,event_time,experiment,variant,visitor_id\n")
+    (tmp_path / "landing" / "saas_config.json").write_text(
+        json.dumps({"accounts": 6, "start": "2026-11-01"})
+    )
+    # 2026-11-01 .. 2026-11-03 is 3 days; November hasn't ended by 11-03, so no NR month.
+    assert fresh.summary_line(tmp_path) == (
+        "6 accounts, 3 days from 2026-11-01, latest day 2026-11-03; no full month yet for NR"
+    )
+
+    defs = fresh.load_definitions(clickhouse=False)
+    with DagsterInstance.ephemeral() as instance:
+        fresh.record_build(defs, instance)
+        days = instance.get_materialized_partitions(AssetKey(["base", "fx_rates"]))
+        raw_days = instance.get_materialized_partitions(AssetKey(["raw", "exposures"]))
+    assert days == {"2026-11-01", "2026-11-02", "2026-11-03"}  # not the app's 11-05
+    assert raw_days == {"2026-11-01", "2026-11-02", "2026-11-03", "2026-11-05"}  # its own days
+
+
 # --- record-build: a lake built outside Dagster must not block the automation -------------
 
 DAY = "2026-11-02"  # the fixture's refunds land on this day
@@ -269,7 +296,8 @@ def test_a_dropped_day_without_refunds_credits_or_chargebacks_still_reaches_core
 
 def test_a_day_dropped_before_the_first_tick_reaches_core_metrics(tmp_path, monkeypatch):
     requested, reloaded, new_day = dropped_day_requests(tmp_path, monkeypatch, True)
-    # Every daily raw table (header-only ones too) is reloaded for the new day.
+    # Every daily raw table (header-only ones too) is reloaded for the new day; not exposures
+    # or conversions, which drop doesn't write (their generated days are recorded by record-build).
     daily = {"fx_rates", "accounts", "subscriptions", "invoice_lines", "purchases"} | {
         "payments", "refunds", "credits", "chargebacks"
     }  # fmt: skip

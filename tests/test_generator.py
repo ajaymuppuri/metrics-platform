@@ -211,7 +211,11 @@ def test_drop_writes_the_next_day_as_a_full_generation_would(tmp_path):
     generator(tmp_path / "full", "generate", *SMALL_ARGS, str(day), "--start", str(SMALL.start))
     dropped, generated = day_files(tmp_path / "drop", day), day_files(tmp_path / "full", day)
     assert "fx_rates/event_date=" + str(day) in dropped
-    assert dropped == generated
+    # generate also writes header-only exposures and conversions files for the app's tables on
+    # every day; drop doesn't (ADR-0009). Everything else is the same.
+    app = {f"{t}/event_date={day}" for t in ("exposures", "conversions")}
+    assert app <= set(generated) and not app & set(dropped)
+    assert dropped == {k: v for k, v in generated.items() if k not in app}
     assert (tmp_path / "drop/landing/fx_rates" / f"event_date={day}" / "batch-0002.csv").exists()
 
 

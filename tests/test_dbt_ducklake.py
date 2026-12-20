@@ -155,6 +155,8 @@ def test_each_layer_builds_its_table(lake: Path):
         "invoice_lines", "purchases", "payments", "refunds", "credits", "chargebacks",
     }  # fmt: skip
     assert tables == {
+        "raw.exposures",  # header-only on every fixture day: empty, but there
+        "raw.conversions",
         "core_metrics.revenue_events",
         "core_metrics.daily_revenue",
         "core_metrics.metricflow_time_spine",
@@ -162,6 +164,18 @@ def test_each_layer_builds_its_table(lake: Path):
         *(f"raw.{t}" for t in revenue_tables),
         *(f"base.{t}" for t in revenue_tables),
     }
+
+
+def test_the_app_tables_exist_empty_on_the_revenue_fixture(lake: Path):
+    """The fixture has no experiment events: `landing.py fixture` writes a header-only exposures
+    and conversions file on each of its 3 days, so both raw tables exist with 0 rows, and the
+    `lake` fixture's `dbt build` above passed with them."""
+    with connect(lake) as con:
+        counts = {
+            t: con.sql(f"SELECT count(*) FROM lake.raw.{t}").fetchone()[0]
+            for t in ["exposures", "conversions"]
+        }
+    assert counts == {"exposures": 0, "conversions": 0}
 
 
 def test_dbt_model_has_expected_values(lake: Path):

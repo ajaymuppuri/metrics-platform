@@ -9,10 +9,11 @@
 
 Run through make: `make lake`, `make generate`, `make drop`, `make undrop`, `make landing`.
 
-`generate [--accounts N] [--days N] [--as-of D] [--start D] [--seed N]` writes every SaaS table
+`generate [--accounts N] [--days N] [--as-of D] [--start D] [--seed N] [--if-empty]` writes every SaaS table
 (organizations, countries, plans, fx_rates, accounts, subscriptions, invoice_lines,
-purchases, payments, refunds, credits, chargebacks) as batch 1 into an
-empty landing folder. The history starts on `lake_start_date` (dbt/dbt_project.yml) and ends
+purchases, payments, refunds, credits, chargebacks) as batch 1 into a landing
+folder without the generator's tables (with --if-empty, `make lake`: skips instead of refusing
+when they are there). The history starts on `lake_start_date` (dbt/dbt_project.yml) and ends
 at --as-of (today) unless --days or --start say otherwise: whole tables under <table>/full/, the others under
 <table>/event_date=<day>/ (ADR-0008). `drop` appends the next day as a new
 batch, plus the late refunds and credits that arrive that day (they land in earlier days'
@@ -22,6 +23,14 @@ the original payment's date, `payment_date`), plus about 1% of earlier rows re-s
 
 `fixture` copies the hand-written revenue fixture (three days, two batches; see its README) into
 an empty landing folder. The tests load it and check hand-worked numbers.
+
+The generator owns only its own tables (GENERATOR_TABLES). Other writers share the landing
+folder: the exp-assignments app writes `exposures` and `conversions` (APP_TABLES, ADR-0009).
+Batch numbering, `undrop`, `status` and the "is landing empty" checks look only at the
+generator's tables, so they never count, renumber or delete the app's files. `generate` and
+`fixture` write a header-only batch-0001 of each app table into every generated day that has no
+file of that table yet (so `raw.exposures` and `raw.conversions` exist on a fresh history);
+`drop` doesn't, and no command ever overwrites or adds to a day the app has written.
 
 Landing contract (what Dagster's landing sensor and raw loader rely on):
 - data/landing/<table>/event_date=YYYY-MM-DD/batch-NNNN.csv
@@ -171,7 +180,14 @@ COLUMNS_BY_TABLE = {
         "fee",
     ],
 }
+GENERATOR_TABLES = list(COLUMNS_BY_TABLE)  # the tables the generator owns in landing/
 WHOLE_TABLES = ["organizations", "countries", "plans"]  # the latest batch is the table
+# Tables another writer (the exp-assignments app) lands, with the app's exact headers. The
+# generator only fills generated days that have no file with a header-only batch (ADR-0009).
+APP_TABLES = {
+    "exposures": ["event_id", "event_time", "experiment", "variant", "visitor_id"],
+    "conversions": ["event_id", "event_time", "visitor_id", "event_name"],
+}
 DATE_COLUMN = {
     "fx_rates": "rate_date",
     "accounts": "created_date",
@@ -215,7 +231,40 @@ def saas_present() -> bool:
 
 
 def saas_files() -> list[Path]:
-    return sorted(landing_root().glob("*/*/batch-*.csv"))
+    """The generator's landing files (never another writer's, such as the app's exposures)."""
+    root = landing_root()
+    return sorted(p for t in GENERATOR_TABLES for p in (root / t).glob("*/batch-*.csv"))
+
+
+def generator_landed() -> bool:
+    """Whether the landing folder holds anything of the generator's (other writers' files don't count)."""
+    root = landing_root()
+    return (root / CONFIG_FILE).exists() or any(
+        (root / t).exists() and any((root / t).iterdir()) for t in GENERATOR_TABLES
+    )
+
+
+def refuse_unless_empty() -> None:
+    if generator_landed():
+        sys.exit(f"{landing_root()} isn't empty. To start over: make lake-reset")
+
+
+def write_app_placeholders(days: list[date]) -> list[Path]:
+    """A header-only batch-0001 of each app table for every day that has no file of it yet.
+
+    Without them `raw.exposures` and `raw.conversions` never exist on a fresh history, and
+    their base days would stay missing. A day the app already wrote is left alone."""
+    written = []
+    for table, columns in APP_TABLES.items():
+        for day in days:
+            folder = landing_root() / table / f"event_date={day}"
+            if any(folder.glob("batch-*.csv")):
+                continue
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / "batch-0001.csv"
+            write_csv(path, columns, [])
+            written.append(path)
+    return written
 
 
 def write_table_file(table: str, folder: str, batch: int, rows: list[dict], seed: int) -> Path:
@@ -247,8 +296,7 @@ def write_event_rows(
 
 def cmd_generate(cfg: "saas.Config") -> None:
     root = landing_root()
-    if root.exists() and any(root.iterdir()):
-        sys.exit(f"{root} isn't empty. To start over: make lake-reset")
+    refuse_unless_empty()
     tables = saas.simulate(cfg)
     root.mkdir(parents=True, exist_ok=True)
     for table in WHOLE_TABLES:
@@ -256,6 +304,7 @@ def cmd_generate(cfg: "saas.Config") -> None:
     window = [cfg.start + timedelta(days=i) for i in range((cfg.as_of - cfg.start).days + 1)]
     for table in DATE_COLUMN:
         write_event_rows(table, 1, tables[table], cfg.seed, window)
+    write_app_placeholders(window)
     config = {
         "seed": cfg.seed,
         "accounts": cfg.accounts,
@@ -272,8 +321,7 @@ def cmd_generate(cfg: "saas.Config") -> None:
 
 def cmd_fixture() -> None:
     root = landing_root()
-    if root.exists() and any(root.iterdir()):
-        sys.exit(f"{root} isn't empty. To start over: make lake-reset")
+    refuse_unless_empty()
     files = sorted(FIXTURE.glob("*/*/batch-*.csv"))
     for path in files:
         target = root / path.relative_to(FIXTURE)
@@ -281,7 +329,14 @@ def cmd_fixture() -> None:
         tmp = target.with_name(f".{target.name}.tmp")  # atomic, like every landing write
         shutil.copyfile(path, tmp)
         os.replace(tmp, target)
-    print(f"Copied the revenue fixture ({len(files)} files) to {root}")
+    days = sorted(
+        {date.fromisoformat(p.parent.name.split("=")[1]) for p in files if "=" in p.parent.name}
+    )
+    placeholders = write_app_placeholders(days)
+    print(
+        f"Copied the revenue fixture ({len(files)} files) to {root}, "
+        f"plus {len(placeholders)} header-only app files"
+    )
 
 
 def last_landed_day() -> date:
@@ -379,6 +434,11 @@ def main() -> None:
         "--start", type=date.fromisoformat, help="history start (default: --days back)"
     )
     gen.add_argument("--seed", type=int, default=42)
+    gen.add_argument(
+        "--if-empty",
+        action="store_true",
+        help="skip (instead of refusing) when the generator's tables are already landed (make lake)",
+    )
     drop = sub.add_parser("drop", help="drop the next batch")
     drop.add_argument("--days", type=int, default=1, help="number of new days, one batch each")
     sub.add_parser("undrop", help="delete the last batch")
@@ -387,6 +447,8 @@ def main() -> None:
 
     if args.command == "fixture":
         cmd_fixture()
+    elif args.command == "generate" and args.if_empty and generator_landed():
+        print(f"{landing_root()} already has the generator's history; not generating")
     elif args.command == "generate":
         start = args.start
         if start is None and args.days is None:

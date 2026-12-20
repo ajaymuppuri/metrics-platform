@@ -22,6 +22,19 @@ INVOICE_HEADER = (
     "discount_amount"
 )
 
+# The exp-assignments app's headers (ADR-0009), written out by hand.
+EXPOSURES_HEADER = "event_id,event_time,experiment,variant,visitor_id"
+CONVERSIONS_HEADER = "event_id,event_time,visitor_id,event_name"
+APP_ROW = "e1,2026-11-14T10:00:00Z,pricing_button_text,control,v1"
+
+
+def app_file(data_dir: Path, day: str, batch: int, rows: list[str] = (APP_ROW,)) -> Path:
+    """An exposures file as the exp-assignments app writes it."""
+    path = data_dir / "landing" / "exposures" / f"event_date={day}" / f"batch-{batch:04d}.csv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join([EXPOSURES_HEADER, *rows]) + "\n")
+    return path
+
 
 def generator(data_dir: Path, *args: str) -> str:
     env = {**os.environ, "METRICS_DATA_DIR": str(data_dir)}
@@ -117,11 +130,20 @@ def test_rows_in_the_wrong_day_folder_are_rejected(tmp_path, loader):
 
 def test_fixture_copies_the_revenue_files_into_an_empty_landing_folder(tmp_path):
     out = generator(tmp_path, "fixture")
-    assert "17 files" in out
+    assert "17 files" in out and "plus 6 header-only app files" in out
     landed = sorted(
         str(p.relative_to(tmp_path / "landing")) for p in (tmp_path / "landing").glob("*/*/*")
     )
-    assert len(landed) == 17
+    # 17 fixture files + a header-only exposures and conversions file on each of its 3 days:
+    # 17 + 2 x 3 = 23
+    assert len(landed) == 23
+    for day in ("2026-11-01", "2026-11-02", "2026-11-03"):
+        assert (tmp_path / f"landing/exposures/event_date={day}/batch-0001.csv").read_text() == (
+            f"{EXPOSURES_HEADER}\n"
+        )
+        assert (
+            tmp_path / f"landing/conversions/event_date={day}/batch-0001.csv"
+        ).read_text() == f"{CONVERSIONS_HEADER}\n"
     assert (
         "chargebacks/event_date=2026-11-01/batch-0002.csv" in landed
     )  # filed under the payment date
@@ -135,3 +157,97 @@ def test_fixture_copies_the_revenue_files_into_an_empty_landing_folder(tmp_path)
         check=False,
     )
     assert again.returncode != 0 and "make lake-reset" in again.stderr
+
+
+# --- the generator owns only its own tables; the app's exposures and conversions are not its own ---
+
+
+def test_generate_writes_header_only_app_files_on_every_day(tmp_path):
+    generator(tmp_path, *GENERATE)
+    for table, header in (("exposures", EXPOSURES_HEADER), ("conversions", CONVERSIONS_HEADER)):
+        landed = files(tmp_path)
+        mine = {k: v for k, v in landed.items() if k.startswith(f"{table}/")}
+        # --days 14 ending 2026-11-14: 2026-11-01 .. 2026-11-14, one batch-0001 each
+        assert sorted(mine) == [
+            f"{table}/event_date=2026-11-{d:02d}/batch-0001.csv" for d in range(1, 15)
+        ]
+        assert set(mine.values()) == {f"{header}\n"}, table
+    # drop doesn't write them: the new day 2026-11-15 has none
+    generator(tmp_path, "drop")
+    assert not (tmp_path / "landing/exposures/event_date=2026-11-15").exists()
+    assert not (tmp_path / "landing/conversions/event_date=2026-11-15").exists()
+
+
+def test_undrop_deletes_the_last_generator_batch_and_keeps_the_app_file(tmp_path):
+    generator(tmp_path, *GENERATE)
+    generator(tmp_path, "drop")  # batch 0002, for 2026-11-15
+    app = app_file(tmp_path, "2026-11-15", 7)  # the app's batch 7 on the last day
+    content = app.read_text()
+
+    status = generator(tmp_path, "status")
+    assert "last batch 0002" in status and "exposures" not in status  # the app's 7 isn't counted
+
+    out = generator(tmp_path, "undrop")
+    assert "Removed batch 0002" in out  # the generator's highest batch, not the app's 0007
+    assert app.read_text() == content
+    assert not (tmp_path / "landing/invoice_lines/event_date=2026-11-15").exists()
+    assert "Dropped batch 0002" in generator(tmp_path, "drop")  # numbering ignores the app's 7
+    assert app.read_text() == content
+
+
+def test_generate_runs_beside_app_files_and_never_writes_over_them(tmp_path):
+    # The app already landed exposures on 2026-11-10 (its batch 1) and 2026-11-14 (its batch 7).
+    first = app_file(tmp_path, "2026-11-10", 1)
+    seventh = app_file(tmp_path, "2026-11-14", 7, [APP_ROW, APP_ROW.replace("e1", "e2")])
+    before = {first: first.read_text(), seventh: seventh.read_text()}
+
+    out = generator(tmp_path, *GENERATE)  # doesn't refuse: app files aren't the generator's
+    assert "Generated 20 accounts" in out
+    assert {p: p.read_text() for p in before} == before  # not overwritten
+    for day, name in (("2026-11-10", "batch-0001.csv"), ("2026-11-14", "batch-0007.csv")):
+        folder = tmp_path / "landing" / "exposures" / f"event_date={day}"
+        assert sorted(p.name for p in folder.iterdir()) == [name]  # nothing added
+    # The other 12 days get a header-only exposures file; conversions get all 14.
+    assert len(list((tmp_path / "landing/exposures").glob("*/batch-0001.csv"))) == 1 + 12
+    assert len(list((tmp_path / "landing/conversions").glob("*/batch-0001.csv"))) == 14
+
+    # A second generate refuses: the generator's own history is there now.
+    again = subprocess.run(
+        [sys.executable, str(GENERATOR), *GENERATE],
+        env={**os.environ, "METRICS_DATA_DIR": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert again.returncode != 0 and "make lake-reset" in again.stderr
+    # ... unless asked to skip, as make lake does
+    assert "not generating" in generator(tmp_path, *GENERATE, "--if-empty")
+
+
+def test_make_lake_generates_when_landing_has_only_app_files(tmp_path):
+    """`make lake` with only the app's files in landing still generates the history."""
+    data = tmp_path / "data"
+    app = app_file(data, "2026-12-01", 3)
+    content = app.read_text()
+    env = {
+        **os.environ,
+        "DBT_TARGET_PATH": str(data / "dbt_target"),  # never dbt/target (tests run in parallel)
+        "DBT_LOG_PATH": str(data / "dbt_logs"),
+    }
+    done = subprocess.run(
+        ["make", "--no-print-directory", "lake-build", f"DATA={data}", "ACCOUNTS=3"]
+        + ["DAYS=2", "AS_OF=2026-12-02", "DAGSTER_PORT=1", "API_PORT=1"],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-3000:]
+    assert "Generated 3 accounts over 2026-12-01 .. 2026-12-02" in done.stdout
+    assert (data / "landing/accounts/event_date=2026-12-02/batch-0001.csv").exists()
+    assert app.read_text() == content  # the app's day keeps its one file
+    assert sorted(p.name for p in app.parent.iterdir()) == ["batch-0003.csv"]
+    # raw holds the app's row (2026-12-01) and nothing on the header-only day (2026-12-02).
+    assert raw_rows(data, "exposures") == {"2026-12-01": 1}
+    assert raw_rows(data, "conversions") == {}

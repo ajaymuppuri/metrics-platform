@@ -43,6 +43,9 @@ RAW_TABLES: dict[str, str] = {
     "refunds": "daily",
     "credits": "daily",
     "chargebacks": "daily",
+    # Landed by the exp-assignments app, not the generator (ADR-0009).
+    "exposures": "daily",
+    "conversions": "daily",
 }
 # Columns the loader adds itself; a landed file may carry them too.
 ADDED = ("event_date", "_batch", "_file")

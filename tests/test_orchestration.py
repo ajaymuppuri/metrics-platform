@@ -31,6 +31,8 @@ EXPECTED_RAW_TABLES = {  # raw_loader.RAW_TABLES, written out so a change to it 
     "refunds": "daily",
     "credits": "daily",
     "chargebacks": "daily",
+    "exposures": "daily",  # landed by the exp-assignments app (ADR-0009)
+    "conversions": "daily",
 }
 DAILY_TABLES = [
     *(
@@ -92,6 +94,8 @@ def test_assets_mirror_the_lake_layers(defs_module):
     graph = defs_module.defs.get_repository_def().asset_graph
     expected = {
         # asset: (group, partitioned, upstream)
+        # Every raw table, including raw/exposures and raw/conversions (no dbt model reads
+        # them yet: base_exposures and base_conversions come with issue #64).
         **{f"raw/{t}": ("raw", k == "daily", set()) for t, k in EXPECTED_RAW_TABLES.items()},
         **{f"base/{t}": ("base", False, {f"raw/{t}"}) for t in BASE_WHOLE_TABLES},
         **{f"base/{t}": ("base", True, {f"raw/{t}"}) for t in BASE_DAILY_TABLES},
