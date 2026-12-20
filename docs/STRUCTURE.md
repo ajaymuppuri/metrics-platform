@@ -75,7 +75,8 @@ metrics-platform/
 │
 └── .github/workflows/
     ├── ci.yml                make install CLICKHOUSE=0 && make test on every PR, with a ClickHouse service container
-    └── readme-packages.yml   Regenerates the README package table when dependencies change
+    ├── readme-packages.yml   Regenerates the README package table when dependencies change
+    └── harness-review.yml    Sets the harness/review status from the harness reviewer's verdict (copied from agents-harness)
 ```
 
 ## Generated and local-only (git-ignored, never edit or commit)
