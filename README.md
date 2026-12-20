@@ -138,18 +138,28 @@ curl localhost:8000/query/run -H 'content-type: application/json' \
   -d '{"metrics": ["net_revenue"], "group_by": ["revenue__country_code"], "where": ["{{ Dimension('revenue__org_id') }} = 'org_a'"], "start": "2026-11-01", "end": "2026-11-03"}'
 ```
 
+Experiment results (A/B tests from the exp-assignments app, [ADR-0009](docs/adr/0009-experiment-results.md)):
+
+```bash
+curl localhost:8000/experiments                                       # experiments, variants, visitors
+curl localhost:8000/experiments/pricing_button_text/results           # every variant against control
+curl 'localhost:8000/experiments/pricing_button_text/results?start=2026-11-02&end=2026-11-03'
+```
+
+The results give, per variant, `visitors`, `conversions` and `conversion_rate`; for each non-control variant a `comparisons` entry against `control` with `absolute_lift`, `relative_lift`, `p_value` (two-sided two-proportion z-test) and a 95% interval (`interval_lower`, `interval_upper`); and `excluded_visitors` (saw more than one variant). Rates, lifts and bounds are unrounded fractions (`0.0271` is 2.71 points). `start` and `end` are inclusive days on the first exposure date. Statistics that can't be computed are `null` with a `reason`; a known experiment with nobody in range has `reason: "no_visitors"`; an unknown one is 404 `unknown_experiment`. Visitors first exposed in the last 7 days haven't had their full conversion window, so recent rates read low.
+
 `/query/compile` takes the same body and returns the SQL without running it. In Swagger UI, the request body of both query endpoints has an **Examples** dropdown (total, daily series, by plan tier with a date range, filtered); the OpenAPI spec is at `/openapi.json` and ReDoc at `/redoc`. All SQL comes from MetricFlow; there's no free-form SQL endpoint. Results are capped at 1,000 rows (`METRICS_MAX_ROWS`) and 30 seconds (`METRICS_QUERY_TIMEOUT`); errors come back as `{"error": {"code": …, "message": …}}`.
 
 ## Ask Claude
 
-The MCP server gives Claude four read-only tools over the same definitions and queries as the API: `list_metrics`, `describe_metric`, `compile_metric_query` and `run_metric_query`. Claude starts it on demand; nothing needs to be running except a built lake (`make lake`).
+The MCP server gives Claude five read-only tools over the same definitions and queries as the API: `list_metrics`, `describe_metric`, `compile_metric_query`, `run_metric_query` and `get_experiment_results` (the same JSON as `/experiments/{key}/results`). Claude starts it on demand; nothing needs to be running except a built lake (`make lake`).
 
 ```bash
 make mcp-register    # Claude Code: registers it for this repo
 make mcp-config      # Claude desktop app: prints the entry for claude_desktop_config.json
 ```
 
-Then ask, for example, "What was NR for Org A in Germany in November?" (Claude picks `net_revenue` and the filters, and shows the SQL). Details and troubleshooting: [docs/claude-setup.md](docs/claude-setup.md).
+Then ask, for example, "What was NR for Org A in Germany in November?" (Claude picks `net_revenue` and the filters, and shows the SQL), or "Is try_it_free beating control?". Details and troubleshooting: [docs/claude-setup.md](docs/claude-setup.md).
 
 ## Query the data in ClickHouse
 

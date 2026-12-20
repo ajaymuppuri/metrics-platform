@@ -342,6 +342,8 @@ def test_every_endpoint_is_tagged_and_summarised(docs_client: TestClient):
         "/dimensions",
         "/query/compile",
         "/query/run",
+        "/experiments",
+        "/experiments/{key}/results",
     }
     for path, operations in paths.items():
         for method, operation in operations.items():
@@ -368,6 +370,8 @@ def test_query_endpoints_offer_ready_made_examples(docs_client: TestClient, path
         ("get", "/dimensions", {"200", "503"}),
         ("post", "/query/compile", {"200", "400", "404", "503"}),
         ("post", "/query/run", {"200", "400", "404", "503", "504"}),
+        ("get", "/experiments", {"200", "503"}),
+        ("get", "/experiments/{key}/results", {"200", "404", "422", "503", "504"}),
     ],
 )
 def test_documented_error_codes_use_the_error_shape(
@@ -383,7 +387,14 @@ def test_documented_error_codes_use_the_error_shape(
 def test_success_responses_have_typed_schemas(docs_client: TestClient):
     spec = docs_client.get("/openapi.json").json()
     schemas = spec["components"]["schemas"]
-    assert {"HealthResponse", "MetricSummary", "MetricDetail", "RunResponse"} <= set(schemas)
+    assert {
+        "HealthResponse",
+        "MetricSummary",
+        "MetricDetail",
+        "RunResponse",
+        "ExperimentSummary",
+        "ExperimentResults",
+    } <= set(schemas)
     run_ok = spec["paths"]["/query/run"]["post"]["responses"]["200"]["content"]
     assert run_ok["application/json"]["schema"] == {"$ref": "#/components/schemas/RunResponse"}
 

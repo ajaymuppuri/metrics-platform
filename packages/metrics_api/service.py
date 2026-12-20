@@ -21,6 +21,7 @@ from __future__ import annotations
 import dataclasses
 import datetime as dt
 import json
+import math
 import os
 import sqlite3
 import threading
@@ -77,6 +78,12 @@ class NotReady(MetricsError):
 
 class QueryTimeout(MetricsError):
     status = 504
+
+
+class InvalidRange(MetricsError):
+    """`start` is after `end`."""
+
+    status = 422
 
 
 # ---------------------------------------------------------------------------
@@ -366,6 +373,109 @@ class MetricsService:
             row_limit=row_limit,
         )
 
+    # -- experiments (ADR-0009) ---------------------------------------------
+
+    def list_experiments(self) -> list[dict[str, Any]]:
+        """Every experiment with its variants and visitor counts, over all dates.
+
+        Excluded visitors (who saw more than one variant) are left out of `visitors` and
+        counted in `excluded_visitors`. One MetricFlow query.
+        """
+        experiments = self._experiment_counts()
+        return [
+            {
+                "experiment": key,
+                "variants": [
+                    {"variant": name, "visitors": n}
+                    for name, (n, _) in _ordered_variants(counts["variants"])
+                ],
+                "visitors": sum(n for n, _ in counts["variants"].values()),
+                "excluded_visitors": counts["excluded"],
+            }
+            for key, counts in sorted(experiments.items())
+        ]
+
+    def experiment_results(
+        self, key: str, start: dt.date | None = None, end: dt.date | None = None
+    ) -> dict[str, Any]:
+        """Results of one experiment: each variant, and each non-control variant against `control`.
+
+        One MetricFlow query grouped by experiment and variant, with `start` and `end`
+        inclusive on the first exposure date (as `run` treats them); the key is picked here
+        in Python and never reaches a query string. If the key isn't in that range, a second
+        query without dates decides whether it is known at all (any exposure, excluded
+        visitors included): unknown is 404 `unknown_experiment`, known is a 200 with
+        `reason: "no_visitors"`. Rates, lifts and bounds are unrounded fractions.
+        """
+        if start is not None and end is not None and start > end:
+            raise InvalidRange(
+                "invalid_date_range",
+                f"start ({start.isoformat()}) is after end ({end.isoformat()}).",
+            )
+        in_range = self._experiment_counts(start, end)
+        counts = in_range.get(key)
+        if counts is None:
+            everything = in_range if start is None and end is None else self._experiment_counts()
+            if key not in everything:
+                raise NotFound(
+                    "unknown_experiment",
+                    f"No experiment named {key!r}.",
+                    available=sorted(everything),
+                )
+            counts = {"variants": {}, "excluded": 0}
+        result: dict[str, Any] = {
+            "experiment": key,
+            "start": start.isoformat() if start else None,
+            "end": end.isoformat() if end else None,
+            "baseline": CONTROL,
+            "confidence_level": CONFIDENCE_LEVEL,
+            "excluded_visitors": counts["excluded"],
+        }
+        if not counts["variants"]:
+            return {**result, "variants": [], "comparisons": [], "reason": "no_visitors"}
+        comparisons, reason = experiment_statistics(counts["variants"])
+        variants = [
+            {"variant": name, "visitors": n, "conversions": x, "conversion_rate": x / n}
+            for name, (n, x) in _ordered_variants(counts["variants"])
+        ]
+        return {**result, "variants": variants, "comparisons": comparisons, "reason": reason}
+
+    def _experiment_counts(
+        self, start: dt.date | None = None, end: dt.date | None = None
+    ) -> dict[str, dict[str, Any]]:
+        """{experiment: {"variants": {variant: (visitors, conversions)}, "excluded": n}}.
+
+        One MetricFlow query. Variants with no (non-excluded) visitor in the range are left
+        out; excluded visitors sit on the row whose variant is NULL. An experiment appears
+        if it has any row in the range, excluded visitors included.
+        """
+        result = self.run(
+            MetricQuery(
+                metrics=EXPERIMENT_METRICS,
+                group_by=(EXPERIMENT_DIM, VARIANT_DIM),
+                start=start,
+                end=end,
+            )
+        )
+        if result.truncated:
+            raise MetricsError(
+                "too_many_variants",
+                f"More than {result.row_limit} experiment and variant rows; raise METRICS_MAX_ROWS.",
+            )
+        col = {name: i for i, name in enumerate(result.columns)}
+        experiments: dict[str, dict[str, Any]] = {}
+        for row in result.rows:
+            key = row[col[EXPERIMENT_DIM]]
+            entry = experiments.setdefault(key, {"variants": {}, "excluded": 0})
+            visitors = int(row[col["experiment_visitors"]] or 0)
+            conversions = int(row[col["experiment_conversions"]] or 0)
+            entry["excluded"] += int(row[col["experiment_excluded_visitors"]] or 0)
+            variant = row[col[VARIANT_DIM]]
+            if variant is not None and visitors > 0:
+                n, x = entry["variants"].get(variant, (0, 0))
+                entry["variants"][variant] = (n + visitors, x + conversions)
+        return experiments
+
     def _connect(self) -> duckdb.DuckDBPyConnection:
         """A fresh in-memory DuckDB with the lake attached READ_ONLY and the sandbox locked.
 
@@ -387,6 +497,85 @@ class MetricsService:
             con.close()
             raise NotReady("lake_unavailable", f"Couldn't open the lake: {e}") from None
         return con
+
+
+# ---------------------------------------------------------------------------
+# Experiment statistics (ADR-0009 §10): standard library only
+# ---------------------------------------------------------------------------
+
+CONTROL = "control"
+CONFIDENCE_LEVEL = 0.95
+Z_95 = 1.959964  # two-sided 95%
+EXPERIMENT_METRICS = (
+    "experiment_visitors",
+    "experiment_conversions",
+    "experiment_excluded_visitors",
+)
+EXPERIMENT_DIM = "experiment_visitor__experiment"
+VARIANT_DIM = "experiment_visitor__variant"
+
+
+def _ordered_variants(variants: dict[str, tuple[int, int]]) -> list[tuple[str, tuple[int, int]]]:
+    """`control` first, then the others by name."""
+    return sorted(variants.items(), key=lambda kv: (kv[0] != CONTROL, kv[0]))
+
+
+def experiment_statistics(
+    variants: dict[str, tuple[int, int]],
+) -> tuple[list[dict[str, Any]], str | None]:
+    """Each non-control variant against `control`: a two-sided two-proportion z-test at 95%.
+
+    `variants` maps a variant to (visitors, conversions), visitors > 0. Returns the
+    comparisons and a top-level reason: `no_control` or `control_only` (no comparisons),
+    else None. Within a comparison, `reason` says why some statistics are null:
+    `zero_variance` (pooled SE 0: z, p-value and interval null; it wins when the control
+    rate is 0 too, as in 0/5 vs 0/4) or `control_rate_zero` (relative lift null only).
+    """
+    if CONTROL not in variants:
+        return [], "no_control"
+    if len(variants) == 1:
+        return [], "control_only"
+    n_c, x_c = variants[CONTROL]
+    r_c = x_c / n_c
+    comparisons = []
+    for name, (n_t, x_t) in _ordered_variants(variants):
+        if name == CONTROL:
+            continue
+        r_t = x_t / n_t
+        diff = r_t - r_c
+        pooled = (x_c + x_t) / (n_c + n_t)
+        se = math.sqrt(pooled * (1 - pooled) * (1 / n_c + 1 / n_t))
+        se_u = math.sqrt(r_c * (1 - r_c) / n_c + r_t * (1 - r_t) / n_t)
+        z = p_value = lower = upper = None
+        reason = None
+        if se == 0:
+            reason = "zero_variance"
+        else:
+            z = diff / se
+            p_value = math.erfc(abs(z) / math.sqrt(2))
+            lower, upper = diff - Z_95 * se_u, diff + Z_95 * se_u
+        relative = None
+        if r_c == 0:
+            reason = reason or "control_rate_zero"
+        else:
+            relative = diff / r_c
+        comparisons.append(
+            {
+                "variant": name,
+                "baseline": CONTROL,
+                "absolute_lift": diff,
+                "relative_lift": relative,
+                "pooled_rate": pooled,
+                "standard_error": se,
+                "z": z,
+                "p_value": p_value,
+                "unpooled_standard_error": se_u,
+                "interval_lower": lower,
+                "interval_upper": upper,
+                "reason": reason,
+            }
+        )
+    return comparisons, None
 
 
 # ---------------------------------------------------------------------------

@@ -57,7 +57,7 @@ A visitor converted if they have a `trial_started` with
 
 `first_exposure_time <= trial_time < first_exposure_time + 168 hours`
 
-counted once, however many trials fall in the window. A trial in the same second as the exposure counts. A trial before the exposure doesn't, but a later one inside the window does. `converted_time` is the earliest trial in the window. Visitors whose window hasn't closed yet count as not converted so far; this is documented, not filtered. Trials from visitors who were never exposed are ignored.
+counted once, however many trials fall in the window. A trial in the same second as the exposure counts. A trial before the exposure doesn't, but a later one inside the window does. `converted_time` is the earliest trial in the window. Visitors whose window hasn't closed yet count as not converted so far; this is documented, not filtered. Trials from visitors who were never exposed are ignored. Conversions carry no experiment, so one trial converts the visitor in every experiment whose window it falls in.
 
 ### 8. Visitors exposed to two variants
 They stay in the table with `variant` NULL and `excluded = true`. The visitor and conversion metrics leave them out, and a fourth metric counts them.

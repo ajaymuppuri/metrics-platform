@@ -41,6 +41,8 @@ To answer a metric question:
    compile_metric_query to show SQL without running it.
 In the answer, give the result, say which metric definition was used, and show the SQL
 when it helps. Amounts are in the metric's `currency`.
+
+For an A/B test ("is try_it_free beating control?"), use get_experiment_results.
 """
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
@@ -159,6 +161,33 @@ def create_server(service: MetricsService | None = None) -> MCPServer:
             "row_limit": result.row_limit,
             "sql": result.sql,
         }
+
+    @server.tool(annotations=READ_ONLY)
+    def get_experiment_results(
+        experiment: str, start: str | None = None, end: str | None = None
+    ) -> dict[str, Any]:
+        """Results of an A/B test: each variant, and each non-control variant against `control`.
+
+        The variant named `control` is the baseline. Per variant: visitors, conversions (a
+        trial started within 168 hours of the visitor's first exposure) and conversion_rate.
+        Per non-control variant: absolute_lift, relative_lift, a 95% interval for the absolute
+        lift (interval_lower, interval_upper) and the two-sided p_value of a two-proportion
+        z-test. Every rate, lift and bound is an unrounded FRACTION: 0.0271 is +2.71
+        percentage points, a relative_lift of 0.298 is +29.8%; convert when you write prose.
+        Visitors who saw more than one variant are left out and counted in excluded_visitors.
+        Statistics that can't be computed are null with a `reason` (zero_variance,
+        control_rate_zero; top-level no_control, control_only, or no_visitors when nobody was
+        first exposed in the range). Visitors first exposed in the last 7 days haven't had
+        their full window, so open windows read low: for a settled read, end at least 7 days
+        before the latest data. The test is fixed-horizon: peeking daily inflates false
+        positives. An unknown experiment is an `unknown_experiment` error listing `available`.
+
+        Args:
+            experiment: Experiment key, e.g. "pricing_button_text".
+            start: First day of first exposure, YYYY-MM-DD (inclusive). Omit for all.
+            end: Last day of first exposure, YYYY-MM-DD (inclusive). Omit for all.
+        """
+        return call(svc.experiment_results, experiment, _date(start), _date(end))
 
     return server
 

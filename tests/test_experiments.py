@@ -101,7 +101,7 @@ def test_one_row_per_exposed_visitor_with_variant_exclusion_and_conversion(lake:
     assert {r[1]: r[2:] for r in got} == EXPECTED_ROWS
 
 
-def test_the_table_is_whole_not_partitioned(lake: Path):
+def test_the_table_has_the_expected_columns(lake: Path):
     # plain table: no event_date column and no daily partition folders
     columns = [
         r[0]
