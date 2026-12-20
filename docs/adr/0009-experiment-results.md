@@ -50,7 +50,7 @@ Experiments and variants come from the exposures. The variant named `control` is
 `base_exposures` and `base_conversions` are microbatch on `event_date`, with the layer's standard config, and deduplicated on `event_id`. `event_time` is parsed with `strptime(event_time, '%Y-%m-%dT%H:%M:%SZ')` into a plain UTC `timestamp` (no time zone). A test checks `event_time::date = event_date`. No joins or rules, as for every `base` model.
 
 ### 6. core_metrics: one whole table, `experiment_visitors`
-One row per experiment and visitor. First exposure and the 7-day window cross days, so a daily table can't compute them. Dagster already rebuilds whole tables when any upstream day changes, and each rebuild starts from scratch, so reruns give the same numbers. It isn't daily, so it gets no ClickHouse copy (ADR-0007 copies daily `core_metrics` tables only).
+One row per experiment and visitor. First exposure and the 7-day window cross days, so a daily table can't compute them. Dagster already rebuilds whole tables when any upstream day changes, and each rebuild starts from scratch, so reruns give the same numbers. It isn't daily, so it gets no ClickHouse copy (the ClickHouse sink copies only daily `core_metrics` tables: `packages/orchestration/clickhouse_sink.py`).
 
 ### 7. Attribution
 A visitor converted if they have a `trial_started` with
