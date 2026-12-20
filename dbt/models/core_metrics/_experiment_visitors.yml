@@ -1,0 +1,153 @@
+version: 2
+
+# core_metrics.experiment_visitors, its semantic model and the experiment metrics (ADR-0009).
+
+models:
+  - name: core_metrics_experiment_visitors
+    description: >
+      One row per experiment and visitor exposed to it, with the first exposure, whether the
+      visitor saw more than one variant (excluded), and whether they started a trial within 168
+      hours of the first exposure. A whole table, rebuilt from scratch. Table
+      core_metrics.experiment_visitors.
+    data_tests:
+      - unique:
+          column_name: "experiment || ':' || visitor_id"
+      # variant is NULL exactly when the visitor is excluded (saw two or more variants)
+      - accepted_values:
+          column_name: "(variant is null) = excluded"
+          arguments:
+            values: [true]
+            quote: false
+      # converted_time is set exactly when the visitor converted
+      - accepted_values:
+          column_name: "(converted_time is not null) = converted"
+          arguments:
+            values: [true]
+            quote: false
+    columns:
+      - name: experiment
+        description: Experiment key, as the app writes it (for example pricing_button_text).
+        data_tests:
+          - not_null
+      - name: visitor_id
+        data_tests:
+          - not_null
+      - name: variant
+        description: The only variant the visitor saw; NULL if they saw more than one (then excluded is true).
+      - name: excluded
+        description: True if the visitor saw more than one variant of the experiment.
+        data_tests:
+          - not_null
+      - name: first_exposure_time
+        description: The visitor's earliest exposure, UTC.
+        data_tests:
+          - not_null
+      - name: first_exposure_date
+        description: The UTC day of first_exposure_time; metric_time for the experiment metrics.
+        data_tests:
+          - not_null
+      - name: converted
+        description: >
+          True if the visitor has a trial_started with first_exposure_time <= event_time <
+          first_exposure_time + 168 hours. A visitor whose window is still open counts as not
+          converted so far.
+        data_tests:
+          - not_null
+      - name: converted_time
+        description: The earliest trial inside the window, UTC; NULL if not converted.
+
+semantic_models:
+  - name: core_metrics_experiment_visitors
+    description: Experiment visitors, one row per experiment and visitor. Table core_metrics.experiment_visitors.
+    model: ref('core_metrics_experiment_visitors')
+    defaults:
+      agg_time_dimension: first_exposure_date
+    entities:
+      - name: experiment_visitor
+        type: primary
+        expr: "experiment || ':' || visitor_id"
+    dimensions:
+      - name: first_exposure_date
+        type: time
+        description: UTC day of the visitor's first exposure to the experiment.
+        type_params:
+          time_granularity: day
+      - name: experiment
+        type: categorical
+        description: Experiment key (for example pricing_button_text).
+      - name: variant
+        type: categorical
+        description: "Variant the visitor saw (control is the baseline); NULL for excluded visitors, who saw more than one."
+    measures:
+      - name: visitors
+        description: Visitors exposed to the experiment, excluded visitors left out.
+        agg: sum
+        expr: case when not excluded then 1 else 0 end
+      - name: conversions
+        description: Visitors who started a trial within 168 hours of their first exposure, excluded visitors left out.
+        agg: sum
+        expr: case when not excluded and converted then 1 else 0 end
+      - name: excluded_visitors
+        description: Visitors who saw more than one variant.
+        agg: sum
+        expr: case when excluded then 1 else 0 end
+
+metrics:
+  - name: experiment_visitors
+    label: Experiment visitors
+    description: >
+      Visitors exposed to an experiment, counted on the day of their first exposure. Visitors who
+      saw more than one variant are left out (see experiment_excluded_visitors).
+    type: simple
+    type_params:
+      measure: visitors
+    config:
+      meta:
+        owner: ajay
+        certified: true
+        synonyms: ["A/B test visitors", "exposed visitors", "experiment sample size"]
+
+  - name: experiment_conversions
+    label: Experiment conversions
+    description: >
+      Visitors who started a trial within 168 hours (7 days) of their first exposure, counted once
+      and on the day of the first exposure. Visitors who saw more than one variant are left out.
+      Visitors whose 7 days haven't passed yet count as not converted so far.
+    type: simple
+    type_params:
+      measure: conversions
+    config:
+      meta:
+        owner: ajay
+        certified: true
+        synonyms: ["A/B test conversions", "experiment trials", "trial starts"]
+
+  - name: experiment_conversion_rate
+    label: Experiment conversion rate
+    description: >
+      Experiment conversions / experiment visitors: the share of visitors who started a trial
+      within 168 hours of their first exposure. Group by experiment_visitor__variant to compare
+      variants; control is the baseline.
+    type: ratio
+    type_params:
+      numerator: experiment_conversions
+      denominator: experiment_visitors
+    config:
+      meta:
+        owner: ajay
+        certified: true
+        synonyms: ["conversion rate", "trial rate", "A/B test", "A/B test conversion rate"]
+
+  - name: experiment_excluded_visitors
+    label: Experiment excluded visitors
+    description: >
+      Visitors who saw more than one variant of an experiment; left out of the other experiment
+      metrics.
+    type: simple
+    type_params:
+      measure: excluded_visitors
+    config:
+      meta:
+        owner: ajay
+        certified: true
+        synonyms: ["A/B test excluded visitors", "visitors in two variants"]

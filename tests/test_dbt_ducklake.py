@@ -181,6 +181,7 @@ def test_each_layer_builds_its_table(lake: Path):
         "core_metrics.revenue_events",
         "core_metrics.daily_revenue",
         "core_metrics.metricflow_time_spine",
+        "core_metrics.experiment_visitors",  # from the empty base tables: empty too
         "presentation.daily_revenue",
         *(f"raw.{t}" for t in revenue_tables),
         *(f"base.{t}" for t in revenue_tables),

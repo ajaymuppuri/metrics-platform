@@ -1,15 +1,15 @@
 # core_metrics
 
-The metrics layer: daily rollups that metric definitions sit on. Reads `base` only, with one exception: `daily_revenue` reads `revenue_events` (below).
+The metrics layer: daily rollups (and one whole table, `experiment_visitors`) that metric definitions sit on. Reads `base` only, with one exception: `daily_revenue` reads `revenue_events` (below).
 
 What happens between `base` and `core_metrics`:
 - **Business logic**: joins between base tables and rules such as net revenue = gross + purchases − discounts − credits − refunds − lost chargebacks are defined here, once.
 - **Aggregation**: one row per day and per dimension the metrics can be sliced by.
-- **Metric definitions**: MetricFlow semantic models and metrics live next to these tables (`_daily_revenue.yml`).
+- **Metric definitions**: MetricFlow semantic models and metrics live next to these tables (`_daily_revenue.yml`, `_experiment_visitors.yml`).
 
 This layer is the source of truth for numbers: the Metrics API, Claude and ClickHouse read it.
 
-Today: `core_metrics.revenue_events` and `core_metrics.daily_revenue` (ADR-0008), and `core_metrics.metricflow_time_spine`.
+Today: `core_metrics.revenue_events` and `core_metrics.daily_revenue` (ADR-0008), `core_metrics.experiment_visitors` (ADR-0009), and `core_metrics.metricflow_time_spine`.
 
 ## Revenue tables
 
@@ -48,6 +48,23 @@ Dimensions come from the whole `base` tables (accounts, organizations, countries
 Grain: `event_date × parent_org_id × org_id × country_code × region × plan_tier × billing_interval × payment_method × currency`. `org_name` is carried along (one name per `org_id`, so it does not change the grain). All amounts are positive (the metric subtracts): `gross_billed`, `purchases`, `discounts`, `credits`, `refunds`, `lost_chargebacks`, `chargeback_fees`, each as `*_eur` and `*_local` (the grain has one currency per row), plus the counts `invoice_lines, purchases, card_payments, chargebacks_opened, chargebacks_lost, chargebacks_won`.
 
 **The one exception to "reads `base` only":** `daily_revenue` does `ref('core_metrics_revenue_events')`. It is a rollup of the event table, so the two cannot disagree: `tests/test_core_metrics.py` pins that they reconcile per day and currency, and with `base`.
+
+## Experiment table
+
+### `experiment_visitors`: one row per experiment and visitor (ADR-0009)
+
+Built from `base.exposures` and `base.conversions` (the exp-assignments app's events). A **whole table** (`materialized='table'`, not microbatch): a visitor's first exposure and their 7-day window cross days, so one day's rows depend on other days. Every build reads both base tables in full and starts from scratch, so a rerun gives the same rows. Dagster gives it `REFRESH_WHOLE_TABLE`: it is rebuilt whole when any day of either base table changes, with no missing-day check. It isn't daily, so the ClickHouse sink doesn't copy it.
+
+| Column | Rule |
+|---|---|
+| `experiment`, `visitor_id` | The grain: one row per pair with at least one exposure. Trials of visitors never exposed are ignored. |
+| `variant` | The only variant the visitor saw; NULL if they saw more than one. |
+| `excluded` | True if they saw more than one variant. |
+| `first_exposure_time`, `first_exposure_date` | Their earliest exposure (UTC) and its day; the day is `metric_time`. |
+| `converted` | A `trial_started` with `first_exposure_time <= event_time < first_exposure_time + interval 168 hours`, counted once. A trial in the same second counts; one before the exposure doesn't, but a later one inside the window does; one at exactly 168 hours doesn't. A visitor whose window hasn't closed yet counts as not converted so far (documented, not filtered). |
+| `converted_time` | The earliest trial inside the window; NULL if not converted. |
+
+Tests (`_experiment_visitors.yml`): `experiment || ':' || visitor_id` unique; `experiment`, `visitor_id`, `excluded`, `first_exposure_time`, `first_exposure_date`, `converted` not null; `(variant is null) = excluded` and `(converted_time is not null) = converted` always true (`accepted_values` on the expression).
 
 ## Configuration
 
@@ -123,6 +140,27 @@ One semantic model on `core_metrics_daily_revenue`, primary entity `revenue` (di
 | `chargeback_rate` | ratio | `chargebacks_opened / card_payments`, per payment day (ADR-0008) |
 
 Golden values on the revenue fixture (`tests/test_core_metrics.py`): NR for `org_a` in `DE` over 2026-11-01..03 is 4,550.20; all units and countries together 4,633.89; `chargeback_rate` 2/6.
+
+### Experiment semantic model and metrics (`_experiment_visitors.yml`)
+
+One semantic model on `core_metrics_experiment_visitors`. Its primary entity `experiment_visitor` is declared under `entities` with `expr: experiment || ':' || visitor_id` (the table has no single key column), so dimensions read `experiment_visitor__experiment` and `experiment_visitor__variant`. `defaults.agg_time_dimension` is `first_exposure_date` (→ `metric_time`). `excluded` is deliberately not a dimension: the measures leave excluded visitors out with `case` expressions, all `agg: sum`, so a variant with no conversions gets 0, not NULL.
+
+| Measure | `expr` |
+|---|---|
+| `visitors` | `case when not excluded then 1 else 0 end` |
+| `conversions` | `case when not excluded and converted then 1 else 0 end` |
+| `excluded_visitors` | `case when excluded then 1 else 0 end` |
+
+| Metric | Type | Definition |
+|---|---|---|
+| `experiment_visitors` | simple | `visitors` |
+| `experiment_conversions` | simple | `conversions` |
+| `experiment_conversion_rate` (synonyms conversion rate, trial rate, A/B test) | ratio | `experiment_conversions / experiment_visitors` |
+| `experiment_excluded_visitors` | simple | `excluded_visitors` |
+
+Meta: owner, `certified: true`, synonyms; no `currency` (counts and a rate) and no `revenue_timing`. Grouped by variant, the excluded visitors' NULL-variant row has 0 visitors and 0 conversions and an empty rate (0 / 0).
+
+Golden values on the experiment fixture (`tests/test_experiments.py`): `control` 5 visitors, 3 conversions, rate 0.6; `try_it_free` 4, 3, 0.75; 1 excluded visitor.
 
 ### How a semantic model is written (`_daily_revenue.yml`)
 

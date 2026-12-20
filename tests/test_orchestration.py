@@ -97,7 +97,7 @@ def test_assets_mirror_the_lake_layers(defs_module):
         **{f"raw/{t}": ("raw", k == "daily", set()) for t, k in EXPECTED_RAW_TABLES.items()},
         **{f"base/{t}": ("base", False, {f"raw/{t}"}) for t in BASE_WHOLE_TABLES},
         **{f"base/{t}": ("base", True, {f"raw/{t}"}) for t in BASE_DAILY_TABLES},
-        # the exp-assignments app's events (ADR-0009): daily, read by no model yet
+        # the exp-assignments app's events (ADR-0009): daily, read by experiment_visitors
         "base/exposures": ("base", True, {"raw/exposures"}),
         "base/conversions": ("base", True, {"raw/conversions"}),
         "core_metrics/metricflow_time_spine": ("core_metrics", False, set()),
@@ -107,6 +107,12 @@ def test_assets_mirror_the_lake_layers(defs_module):
             {f"base/{t}" for t in REVENUE_EVENT_INPUTS},
         ),
         "core_metrics/daily_revenue": ("core_metrics", True, {"core_metrics/revenue_events"}),
+        # a whole table: first exposure and the 7-day window cross days (ADR-0009)
+        "core_metrics/experiment_visitors": (
+            "core_metrics",
+            False,
+            {"base/exposures", "base/conversions"},
+        ),
         "presentation/daily_revenue": ("presentation", True, {"core_metrics/daily_revenue"}),
     }
     assert {"/".join(k.path) for k in graph.get_all_asset_keys()} == set(expected)
@@ -116,6 +122,19 @@ def test_assets_mirror_the_lake_layers(defs_module):
         assert (node.partitions_def is not None) == partitioned, path
         assert {"/".join(p.path) for p in node.parent_keys} == upstream, path
         assert node.pools == {"lake_writer"}, path
+
+
+def test_experiment_visitors_is_a_whole_table_refreshed_when_any_upstream_day_changes(
+    defs_module,
+):
+    """ADR-0009: unpartitioned, so a changed day of base.exposures or base.conversions rebuilds
+    it whole (REFRESH_WHOLE_TABLE, no missing-day check), not one day."""
+    node = defs_module.defs.get_repository_def().asset_graph.get(
+        key("core_metrics/experiment_visitors")
+    )
+    assert node.partitions_def is None
+    assert node.automation_condition is defs_module.REFRESH_WHOLE_TABLE
+    assert node.automation_condition.get_label() == "any_dep_updated"
 
 
 def test_one_raw_asset_per_registry_entry(defs_module):
@@ -166,11 +185,16 @@ def test_dbt_tests_are_asset_checks(defs_module):
             # (account, parent, org, org name, country, region, payment method, amount, flag);
             # tier, interval, currency 2 each; eur_per_unit, amount_eur
             "core_metrics/daily_revenue": 17,  # event_date + 9 dimensions + 7 EUR measures not_null
+            # Counted from dbt/models/core_metrics/_experiment_visitors.yml: unique (experiment,
+            # visitor); variant NULL iff excluded; converted_time set iff converted; not_null
+            # experiment, visitor_id, excluded, first_exposure_time and _date, converted
+            "core_metrics/experiment_visitors": 9,
             "presentation/daily_revenue": 5,  # unique (day, org); not_null event_date, org_id, org_name, NR
         }
     )
 
 
+EXPERIMENT_VISITORS = AssetKey(["core_metrics", "experiment_visitors"])
 CLICKHOUSE_COPY = AssetKey(["clickhouse", "core_metrics", "daily_revenue"])
 REVENUE_COPIES = {
     AssetKey(["clickhouse", "core_metrics", "revenue_events"]),
@@ -186,7 +210,8 @@ def test_clickhouse_assets_load_only_when_enabled(defs_module):
 def test_each_daily_core_metrics_table_gets_a_clickhouse_copy(clickhouse_defs):
     graph = clickhouse_defs.defs.get_repository_def().asset_graph
     copies = {k for k in graph.get_all_asset_keys() if k.path[0] == "clickhouse"}
-    assert copies == REVENUE_COPIES  # not the time spine: it isn't a daily table
+    # not the time spine or experiment_visitors: they aren't daily tables
+    assert copies == REVENUE_COPIES
 
     node = graph.get(CLICKHOUSE_COPY)
     assert node.group_name == "clickhouse"
@@ -204,7 +229,7 @@ def test_every_copied_table_has_clickhouse_ddl(clickhouse_defs):
 
     manifest = json.loads(Path(clickhouse_defs.dbt_project.manifest_path).read_text())
     tables = clickhouse_sink.tables_from_manifest(manifest)
-    assert tables == ["daily_revenue", "revenue_events"]
+    assert tables == ["daily_revenue", "revenue_events"]  # not experiment_visitors: not daily
     for table in tables:
         assert clickhouse_sink.ddl_path(table).exists(), table
 
@@ -225,7 +250,14 @@ def test_materialize_one_day_then_a_range(defs_module, tmp_path, monkeypatch):
     assets = [*d.raw_assets, d.dbt_daily_tables, d.dbt_whole_tables]
     with DagsterInstance.ephemeral() as instance:
         write_landing_and_load_raw(tmp_path)  # landing files for the revenue fixture
-        whole = materialize([d.dbt_whole_tables], resources=d.defs.resources, instance=instance)
+        # The whole tables that read only whole tables or raw: experiment_visitors reads the
+        # daily base.exposures and base.conversions, which this test never builds.
+        whole = materialize(
+            [d.dbt_whole_tables],
+            selection=[k for k in d.dbt_whole_tables.keys if k != EXPERIMENT_VISITORS],
+            resources=d.defs.resources,
+            instance=instance,
+        )
         assert whole.success
 
         one_day = materialize(
