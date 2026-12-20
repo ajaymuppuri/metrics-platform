@@ -28,13 +28,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from test_dbt_ducklake import (
-    EXPERIMENT_WINDOW,
-    ROOT,
-    connect,
-    run,
-    write_experiment_landing_and_load_raw,
-)
+from lakes import ROOT, build_experiment_lake, connect, run
 
 EXPERIMENT = "pricing_button_text"
 VARIANT = "experiment_visitor__variant"
@@ -73,9 +67,7 @@ TABLE_SQL = (
 @pytest.fixture(scope="module")
 def lake(tmp_path_factory) -> Path:
     data_dir = tmp_path_factory.mktemp("experiment_visitors")
-    write_experiment_landing_and_load_raw(data_dir)
-    run("dbt", "build", "--full-refresh", *EXPERIMENT_WINDOW, data_dir=data_dir)
-    return data_dir
+    return build_experiment_lake(data_dir)
 
 
 def rows(lake: Path, sql: str) -> list[tuple]:

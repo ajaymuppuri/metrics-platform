@@ -1,7 +1,7 @@
 """Metrics API: contract tests for every endpoint on the revenue lake.
 
 The lake is the revenue fixture (tests/fixtures/revenue/) built through every layer, the
-same as test_dbt_ducklake.py. Expected numbers are the hand-worked values from there and from
+same as test_dbt_ducklake.py. Expected numbers are the hand-worked values from tests/lakes.py and
 test_core_metrics.py.
 """
 
@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from test_dbt_ducklake import EXPECTED_DAILY_NR, dbt_target
+from lakes import EXPECTED_DAILY_NR, dbt_target
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "packages"))

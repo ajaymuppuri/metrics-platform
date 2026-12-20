@@ -55,6 +55,15 @@ default-groups = ["dev"]
 # One worker per CPU; a test file stays in one worker, so its module-scoped fixtures (a built
 # lake) are built once. `pytest -n0` runs in one process, e.g. to use a debugger.
 addopts = "-n auto --dist loadfile"
+# Notices Dagster and dagster-dbt raise from inside their own code, hundreds per run: beta
+# parameters (backfill_policy, include_sources), their own deprecated calls, and a note about
+# get_sensor_def in dagster 1.11. Filtered by where they're raised, so warnings from this
+# repo's code still show.
+filterwarnings = [
+    "ignore::dagster.BetaWarning",
+    "ignore::DeprecationWarning:dagster.*",
+    "ignore:Starting in dagster 1.11, get_sensor_def:UserWarning:dagster.*",
+]
 
 [tool.ruff]
 line-length = 100

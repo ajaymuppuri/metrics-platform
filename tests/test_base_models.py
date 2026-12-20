@@ -12,7 +12,7 @@ import sys
 from datetime import date
 from decimal import Decimal
 
-from test_dbt_ducklake import ROOT, connect, dbt_target, run
+from lakes import ROOT, connect, dbt_target, run
 
 # Rows per base table. raw has the same, except invoice_lines (7: a4's line was sent twice).
 BASE_ROWS = {

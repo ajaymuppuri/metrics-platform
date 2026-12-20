@@ -47,13 +47,17 @@ metrics-platform/
 │   └── update_readme_packages.py   Regenerates the README package table from uv.lock
 │
 ├── tests/                    pytest suite (make test)
-│   ├── test_dbt_ducklake.py  dbt + DuckLake + MetricFlow: layers, values, rebuilds, concurrency
+│   ├── lakes.py              Helpers the test files share: land the revenue and experiment fixtures, run dbt and mf on a lake, connect, the hand-worked daily NR
+│   ├── test_dbt_ducklake.py  dbt + DuckLake + MetricFlow on the starting-history lake: partitions, every layer's tables, values, MetricFlow, make tables / sql
+│   ├── test_dbt_rebuilds.py  dbt writing to a built lake: rebuilding one day leaves the others alone; another process reads while dbt writes
+│   ├── test_small_lake.py    make lake ACCOUNTS=1 over 8 days: a small generated history with no chargebacks builds every layer
 │   ├── test_orchestration.py Dagster: asset graph mirrors the layers; one day vs a range
 │   ├── test_landing.py       Raw loader and the revenue fixture command
 │   ├── test_raw_loading.py   Raw loading of every table on the revenue fixture: rows per day, whole tables, a second batch
 │   ├── test_base_models.py   base models on the revenue fixture: rows after dedupe, normalised values, types, chargeback keys
 │   ├── test_base_experiments.py  base.exposures and base.conversions on the experiment fixture: dedupe on event_id, UTC timestamps, a one-day rerun, an event in the wrong day's folder
-│   ├── test_core_metrics.py  core_metrics revenue tables on the revenue fixture: event rows, NR by unit and country, rollup, reconciliation, missing FX rate, late refund and late lost chargeback
+│   ├── test_core_metrics.py  core_metrics revenue tables on the revenue fixture: event rows, NR by unit and country, rollup, reconciliation, missing FX rate
+│   ├── test_core_metrics_late.py  core_metrics on changed revenue data, each test on its own lake: late refund and late lost chargeback, a payment refunded and lost in a chargeback
 │   ├── test_experiments.py   core_metrics.experiment_visitors and the four experiment metrics on the experiment fixture: variant, exclusion, the 168-hour window, MetricFlow by variant and day, a rerun
 │   ├── test_experiment_results.py  GET /experiments, /experiments/{key}/results and the MCP tool get_experiment_results on the experiment fixture: whole range, a date range, no_visitors, 404, 422, a key with SQL in it; the statistics' null cases
 │   ├── test_presentation_revenue.py  presentation.daily_revenue on the revenue fixture: NR per org, one row per day and org, components match core_metrics

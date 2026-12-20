@@ -14,7 +14,7 @@ from pathlib import Path
 import duckdb
 import pytest
 from dagster import AssetKey, DagsterInstance, materialize
-from test_dbt_ducklake import EXPECTED_DAILY_NR, write_landing_and_load_raw
+from lakes import EXPECTED_DAILY_NR, write_landing_and_load_raw
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW = AssetKey(["raw", "invoice_lines"])

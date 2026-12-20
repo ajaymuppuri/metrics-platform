@@ -225,30 +225,52 @@ def test_generate_runs_beside_app_files_and_never_writes_over_them(tmp_path):
 
 
 def test_make_lake_generates_when_landing_has_only_app_files(tmp_path):
-    """`make lake` with only the app's files in landing still generates the history."""
+    """`make lake` with only the app's files in landing still generates the history.
+
+    `make lake-build` is generate IF_EMPTY=1, the raw loader, then a full dbt build. The dbt
+    step is checked from make's dry run (`-n`) rather than run: a full refresh builds every day
+    from lake_start_date to today, which takes minutes and grows each day. The generate and
+    raw-load steps run for real, as make runs them.
+    """
     data = tmp_path / "data"
     # its row is on its own folder's day: base checks event_time::date = event_date
     app = app_file(data, "2026-12-01", 3, [APP_ROW.replace("2026-11-14", "2026-12-01")])
     content = app.read_text()
-    env = {
-        **os.environ,
-        "DBT_TARGET_PATH": str(data / "dbt_target"),  # never dbt/target (tests run in parallel)
-        "DBT_LOG_PATH": str(data / "dbt_logs"),
-    }
-    done = subprocess.run(
-        ["make", "--no-print-directory", "lake-build", f"DATA={data}", "ACCOUNTS=3"]
-        + ["DAYS=2", "AS_OF=2026-12-02", "DAGSTER_PORT=1", "API_PORT=1"],
-        cwd=ROOT,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
+    settings = [f"DATA={data}", "ACCOUNTS=3", "DAYS=2", "AS_OF=2026-12-02"]
+
+    def make(*args: str) -> subprocess.CompletedProcess:
+        done = subprocess.run(
+            ["make", "--no-print-directory", *args, *settings, "DAGSTER_PORT=1", "API_PORT=1"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-3000:]
+        return done
+
+    # lake-build: generate with --if-empty, then load every day into raw, then build with dbt
+    steps = make("-n", "lake-build").stdout.splitlines()
+    generate = next(i for i, s in enumerate(steps) if f"{GENERATOR.name} generate" in s)
+    assert steps[generate].split()[-8:] == (
+        ["generate", "--accounts", "3", "--days", "2", "--as-of", "2026-12-02", "--if-empty"]
     )
-    assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-3000:]
+    load = next(i for i, s in enumerate(steps) if f"{LOADER.name} load-all" in s)
+    build = next(i for i, s in enumerate(steps) if "dbt build --full-refresh" in s)
+    assert generate < load < build
+    assert not (data / "landing" / "accounts").exists()  # a dry run writes nothing
+
+    done = make("generate", "IF_EMPTY=1")  # what lake-build runs
     assert "Generated 3 accounts over 2026-12-01 .. 2026-12-02" in done.stdout
     assert (data / "landing/accounts/event_date=2026-12-02/batch-0001.csv").exists()
     assert app.read_text() == content  # the app's day keeps its one file
     assert sorted(p.name for p in app.parent.iterdir()) == ["batch-0003.csv"]
+    subprocess.run(
+        [sys.executable, str(LOADER), "load-all"],
+        env={**os.environ, "METRICS_DATA_DIR": str(data)},
+        check=True,
+        capture_output=True,
+    )
     # raw holds the app's row (2026-12-01) and nothing on the header-only day (2026-12-02).
     assert raw_rows(data, "exposures") == {"2026-12-01": 1}
     assert raw_rows(data, "conversions") == {}

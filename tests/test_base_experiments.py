@@ -9,13 +9,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 import pytest
-from test_dbt_ducklake import (
-    EXPERIMENT_WINDOW,
-    ROOT,
-    connect,
-    run,
-    write_experiment_landing_and_load_raw,
-)
+from lakes import ROOT, build_experiment_lake, connect, run
 
 # raw: v1 2, v5 2, v7 2 (same event_id in batch-0001 and batch-0002 of 11-02), v2, v3, v4, v6,
 # v8, v9, v10 1 each: 6 + 7 = 13. base: 13 - v7's re-send = 12.
@@ -28,9 +22,7 @@ RAW_CONVERSIONS, BASE_CONVERSIONS = 10, 9
 @pytest.fixture(scope="module")
 def lake(tmp_path_factory) -> Path:
     data_dir = tmp_path_factory.mktemp("experiments")
-    write_experiment_landing_and_load_raw(data_dir)
-    run("dbt", "build", "--full-refresh", *EXPERIMENT_WINDOW, data_dir=data_dir)
-    return data_dir
+    return build_experiment_lake(data_dir)
 
 
 def rows(lake: Path, sql: str) -> list[tuple]:
