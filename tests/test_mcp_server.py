@@ -26,7 +26,13 @@ sys.path.insert(0, str(ROOT / "packages"))
 from metrics_api.service import MetricsService, Settings
 from server import create_server
 
-TOOLS = {"list_metrics", "describe_metric", "compile_metric_query", "run_metric_query"}
+TOOLS = {
+    "list_metrics",
+    "describe_metric",
+    "compile_metric_query",
+    "run_metric_query",
+    "get_experiment_results",
+}
 
 
 @pytest.fixture(scope="module")
@@ -54,7 +60,7 @@ def error_of(result) -> dict[str, Any]:
     return json.loads(text[text.index("{") :])["error"]
 
 
-def test_server_offers_the_four_read_only_tools(server):
+def test_server_offers_the_five_read_only_tools(server):
     async def go():
         async with Client(server) as client:
             return (await client.list_tools()).tools

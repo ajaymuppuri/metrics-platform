@@ -35,6 +35,7 @@ prints an entry with absolute paths. Add it under `mcpServers` in `~/Library/App
 | `describe_metric(name)` | Definition, governance fields (owner, certified, synonyms, currency, …), dimensions, the SQL by day, lineage down to `raw` |
 | `compile_metric_query(...)` | The MetricFlow SQL for a query, not run |
 | `run_metric_query(...)` | Runs it read-only: rows, whether they were truncated, and the SQL |
+| `get_experiment_results(experiment, start?, end?)` | A/B test results, the same JSON as `GET /experiments/{key}/results`: each variant's visitors, conversions and rate, and each non-control variant against `control` (lifts, 95% interval, p-value), all as unrounded fractions ([ADR-0009](adr/0009-experiment-results.md)) |
 
 Query arguments: `metrics`, `group_by` (e.g. `metric_time__day`, `__week`, `__month`, or a dimension from `describe_metric`), `where` (MetricFlow filters such as `{{ Dimension('revenue__country_code') }} = 'DE'`), `order_by` (`-` prefix for descending), `start` / `end` (inclusive `YYYY-MM-DD`), `limit`. Rows are capped at 1,000 and queries at 30 s (`METRICS_MAX_ROWS`, `METRICS_QUERY_TIMEOUT` in the server's environment).
 
@@ -47,6 +48,7 @@ There's no free-form SQL tool (ADR-0006).
 - "Show net revenue by plan tier on 2026-11-03, and the SQL you used."
 - "What was NR for Org A in Germany in November?" — Claude should use `net_revenue` filtered on `revenue__org_id` = `org_a` and `revenue__country_code` = `DE`, and show the SQL (4,550.20 on the test fixture 2026-11-01..03).
 - "What's the chargeback rate?"
+- "Is try_it_free beating control in pricing_button_text?" — Claude should call `get_experiment_results` and give the lift in points and the p-value (on the experiment test fixture: 60% vs 75%, +15 points, p = 0.64, not significant).
 - "What's our churn rate?" — no metric covers it, so Claude should say so rather than guess.
 
 ## Troubleshooting
