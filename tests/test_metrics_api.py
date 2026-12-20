@@ -56,7 +56,7 @@ def test_health_is_small_and_ok_when_everything_is_built(client: TestClient):
     }
     assert (body["status"], body["metrics"], body["problems"]) == (
         "ok",
-        11,
+        15,  # 11 revenue metrics + 4 experiment metrics (ADR-0009)
         [],
     )
     assert isinstance(body["snapshot_id"], int)
@@ -67,7 +67,7 @@ def test_health_is_small_and_ok_when_everything_is_built(client: TestClient):
 
 def test_metrics_lists_one_flat_object_per_metric(client: TestClient):
     metrics = {m["name"]: m for m in client.get("/metrics").json()}
-    assert len(metrics) == 11
+    assert len(metrics) == 15  # 11 revenue + 4 experiment metrics
     assert metrics["net_revenue"] == {
         "name": "net_revenue",
         "label": "Net revenue",
@@ -171,6 +171,19 @@ def test_dimensions_list_the_metrics_they_apply_to(client: TestClient):
     assert dims[TIER]["type"] == "categorical"
     assert "net_revenue" in dims[TIER]["metrics"]
     assert dims["metric_time__day"]["granularity"] == "day"
+    # the experiment metrics' dimensions (ADR-0009); excluded is not one
+    experiment_metrics = {
+        "experiment_visitors",
+        "experiment_conversions",
+        "experiment_conversion_rate",
+        "experiment_excluded_visitors",
+    }
+    for name in ["experiment_visitor__experiment", "experiment_visitor__variant"]:
+        assert dims[name]["type"] == "categorical", name
+        assert set(dims[name]["metrics"]) == experiment_metrics, name
+    assert "net_revenue" not in dims["experiment_visitor__variant"]["metrics"]
+    assert "experiment_visitor__excluded" not in dims
+    assert "experiment_visitor__first_exposure_date" not in dims  # the copy of metric_time
 
 
 def test_the_copy_of_metric_time_is_not_listed_but_still_works(client: TestClient):

@@ -54,6 +54,7 @@ metrics-platform/
 │   ├── test_base_models.py   base models on the revenue fixture: rows after dedupe, normalised values, types, chargeback keys
 │   ├── test_base_experiments.py  base.exposures and base.conversions on the experiment fixture: dedupe on event_id, UTC timestamps, a one-day rerun, an event in the wrong day's folder
 │   ├── test_core_metrics.py  core_metrics revenue tables on the revenue fixture: event rows, NR by unit and country, rollup, reconciliation, missing FX rate, late refund and late lost chargeback
+│   ├── test_experiments.py   core_metrics.experiment_visitors and the four experiment metrics on the experiment fixture: variant, exclusion, the 168-hour window, MetricFlow by variant and day, a rerun
 │   ├── test_presentation_revenue.py  presentation.daily_revenue on the revenue fixture: NR per org, one row per day and org, components match core_metrics
 │   ├── test_generator.py     SaaS generator: determinism, integrity, FX, cross-border share, money consistency, late refunds and credits, chargeback lifecycle, drop equals a full generation
 │   ├── test_fresh.py         The wipe step of make run (exact paths, dagster.yaml stays); record-build (a late day reaches core_metrics only with it); the Data line without data; the generator's default start; a dropped day with no sparse-table rows still reaches core_metrics
@@ -125,5 +126,4 @@ Don't create these early or somewhere else; they belong to the roadmap PR shown.
 | Raw assets and landing sensor for every declared source table (in `packages/orchestration/`) | Epic #25 (#30): generic raw tables |
 | `core_metrics.revenue_events`, `core_metrics.daily_revenue`, `presentation.daily_revenue` | Epic #25 (#32–#33): core metrics and presentation |
 | `exposures` and `conversions` in `RAW_TABLES` and `dbt/models/raw/_raw_sources.yml` | Epic #61 (#63): landing and raw |
-| `dbt/models/core_metrics/core_metrics_experiment_visitors.sql`, `_experiment_visitors.yml`; `tests/test_experiments.py` | Epic #61 (#65): experiment_visitors and metrics |
 | `GET /experiments`, `GET /experiments/{key}/results` (`packages/metrics_api/`), MCP tool `get_experiment_results` | Epic #61 (#66): API and MCP |
