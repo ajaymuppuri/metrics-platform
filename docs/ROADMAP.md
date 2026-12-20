@@ -41,6 +41,25 @@ Replaces PRs 2, 3 and 4 of the original plan. The data model is in [ADR-0008](ad
 
 ---
 
+## Experiment results (epic #61)
+
+Imports the exposures and trial starts that the [exp-assignments](https://github.com/ajaymuppuri/exp-assignments) app writes (its epic #6) and answers "is `try_it_free` beating `control`?" with the same numbers in MetricFlow, the Metrics API and Claude. The decisions are in [ADR-0009](adr/0009-experiment-results.md). Each sub-issue is one PR, in this order:
+
+1. #62 Decision record and docs (ADR-0009; docs only) ✅
+2. #63 Landing and raw: `exposures` and `conversions` in `RAW_TABLES` and the raw sources; the generator owns only its revenue tables (batch numbering, `undrop`, status, "is landing empty" checks); `generate` and `fixture` write header-only experiment files into generated days without one.
+3. #64 `base_exposures` and `base_conversions` (microbatch, deduplicated on `event_id`, `event_time` as a UTC timestamp) and the experiments fixture (`tests/fixtures/experiments/`). Needs #63.
+4. #65 `core_metrics.experiment_visitors` (whole table: first exposure, exclusion, 168-hour attribution) and four metrics: `experiment_visitors`, `experiment_conversions`, `experiment_conversion_rate`, `experiment_excluded_visitors`. Needs #64.
+5. #66 `GET /experiments`, `GET /experiments/{key}/results` (two-proportion z-test, unrounded fractions) and the MCP tool `get_experiment_results`. Needs #65.
+
+**Acceptance (epic)**
+- `make run` here; then exp-assignments' service and app with `EVENTS_DIR` set to the absolute path of this repo's `data/landing`; then `make simulate VISITORS=1000`. After the next Dagster refresh, `/experiments/pricing_button_text/results` shows control 517 visitors and 47 trials, `try_it_free` 483 and 57 (+2.71 points, p = 0.16). Running `simulate` again with the same seed adds no new visitors.
+- Claude's `get_experiment_results` returns the same numbers.
+- A fresh `make run` with the app stopped still builds, with empty experiment tables.
+
+**Out of scope:** sequential testing, sample-ratio checks, more than one conversion event, revenue per visitor, linking visitors to accounts, a presentation table, ClickHouse copies, filtering out visitors whose window is still open, and changes to exp-assignments.
+
+---
+
 ## PR 5 — Dagster orchestration
 
 Folded into the revenue data epic (#25).

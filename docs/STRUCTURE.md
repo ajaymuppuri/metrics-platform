@@ -84,14 +84,14 @@ metrics-platform/
 | Path | What it is | Created by |
 |---|---|---|
 | `.venv/` | Python environment | `make install` |
-| `data/landing/` | Synthetic source files: `<table>/event_date=<day>/batch-NNNN.csv` | `make lake`, `make generate`, `make drop`, `make undrop` |
+| `data/landing/` | Source files: `<table>/event_date=<day>/batch-NNNN.csv`. The generator owns the revenue tables; the exp-assignments app owns `exposures` and `conversions` (ADR-0009) | `make lake`, `make generate`, `make drop`, `make undrop`; the exp-assignments app |
 | `data/lake/`, `data/catalog.sqlite` | The DuckLake lake: Parquet files and catalog | `make dbt`, Dagster |
 | `data/dagster_home/` | Dagster run history, schedules, sensor state (wiped by `make run` unless `FRESH=0`; `dagster.yaml` stays) | `make run` |
 | `data/clickhouse/` | Local ClickHouse server config and data | `make install`, `make run` |
 | `data/logs/` | Service logs | `make run` |
 | `dbt/target/`, `dbt/logs/` | dbt build output and logs | dbt |
 
-`make run` (unless `FRESH=0`) and `make lake-reset` delete the lake; `make reset` also clears Dagster history, logs and dbt output.
+`make run` (unless `FRESH=0`) and `make lake-reset` delete the lake and every landing folder, including the app's `exposures` and `conversions`; `make reset` also clears Dagster history, logs and dbt output.
 
 ## Where does a new … go?
 
@@ -122,3 +122,7 @@ Don't create these early or somewhere else; they belong to the roadmap PR shown.
 |---|---|
 | Raw assets and landing sensor for every declared source table (in `packages/orchestration/`) | Epic #25 (#30): generic raw tables |
 | `core_metrics.revenue_events`, `core_metrics.daily_revenue`, `presentation.daily_revenue` | Epic #25 (#32–#33): core metrics and presentation |
+| `exposures` and `conversions` in `RAW_TABLES` and `dbt/models/raw/_raw_sources.yml` | Epic #61 (#63): landing and raw |
+| `dbt/models/base/base_exposures.sql`, `base_conversions.sql`, `_base_experiments.yml`; `tests/fixtures/experiments/` | Epic #61 (#64): base models and fixture |
+| `dbt/models/core_metrics/core_metrics_experiment_visitors.sql`, `_experiment_visitors.yml`; `tests/test_experiments.py` | Epic #61 (#65): experiment_visitors and metrics |
+| `GET /experiments`, `GET /experiments/{key}/results` (`packages/metrics_api/`), MCP tool `get_experiment_results` | Epic #61 (#66): API and MCP |
