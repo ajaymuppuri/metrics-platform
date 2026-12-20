@@ -88,8 +88,8 @@ The standard library is enough: no new dependency. No sequential testing, no sam
 |---|---|---|
 | `zero_variance` | the pooled SE is 0 | z, p-value, interval |
 | `control_rate_zero` | the control rate is 0 | relative lift only |
-| `no_control` | no variant is named `control` | every comparison |
-| `control_only` | `control` is the only variant | every comparison |
+| `no_control` | no variant is named `control` | every comparison: `comparisons` is empty and the response's top-level `reason` says why |
+| `control_only` | `control` is the only variant | every comparison: `comparisons` is empty and the response's top-level `reason` says why |
 
 ### 11. Metrics API
 - `GET /experiments` lists experiments with their variants and visitor counts (excluded visitors left out, and counted separately).
@@ -123,6 +123,7 @@ This ADR records the decisions above, including the contract shared with exp-ass
 - **Several variants against control, no correction.** Each non-control variant is tested against `control` at 95% with no multiple-comparison correction, so with more variants the chance that one of them looks significant by luck grows.
 - **Open windows.** Visitors first exposed in the last 7 days haven't had their full window yet and count as not converted so far, so recent rates read low. Use `end` at least 7 days before the latest data for a settled read.
 - **Late events restate earlier results.** A late batch for an old day rebuilds the whole table, so earlier answers can change.
+- **Small samples.** The interval uses the unpooled SE and the p-value the pooled SE, so on a handful of visitors they can disagree (an interval clear of 0, or past ±1, with p above 0.05, or a zero-width interval when one rate is 0 and the other 1). Read the p-value, and treat tiny samples as anecdotes.
 - **No sample-ratio check** and no sequential testing.
 - **One conversion event** (`trial_started`); no revenue per visitor and no link from visitors to accounts.
 
