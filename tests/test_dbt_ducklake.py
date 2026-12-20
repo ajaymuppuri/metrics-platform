@@ -68,6 +68,27 @@ def write_landing_and_load_raw(data_dir: Path) -> None:
 # lake_start_date) keeps the build short.
 HISTORY_WINDOW = ("--event-time-start", "2026-11-01", "--event-time-end", "2026-11-06")
 
+# The experiment fixture (tests/fixtures/experiments/, see its README) covers 11-01..11-09.
+EXPERIMENT_FIXTURE = ROOT / "tests" / "fixtures" / "experiments"
+EXPERIMENT_WINDOW = ("--event-time-start", "2026-11-01", "--event-time-end", "2026-11-10")
+
+
+def write_experiment_landing_and_load_raw(data_dir: Path) -> None:
+    """The experiment fixture's exposures and conversions into landing, as the app would write
+    them, then the revenue fixture on top (`landing.py fixture`), then every day into raw.
+
+    The app's files go first: `fixture` writes its header-only exposures and conversions batch
+    only into days that have no file of that table yet, so on 11-01..11-03 it writes none and
+    each day's rows come from the experiment fixture alone. Revenue tables have files on
+    11-01..11-03 only; their later days load as nothing and build empty."""
+    for path in sorted(EXPERIMENT_FIXTURE.glob("*/event_date=*/batch-*.csv")):
+        target = data_dir / "landing" / path.relative_to(EXPERIMENT_FIXTURE)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(f".{target.name}.tmp")  # atomic, like every landing write
+        tmp.write_bytes(path.read_bytes())
+        os.replace(tmp, target)
+    write_landing_and_load_raw(data_dir)
+
 
 def dbt_target(data_dir: Path) -> Path:
     """Where `run` makes dbt write its artifacts for this lake (manifest, semantic manifest)."""
@@ -163,6 +184,8 @@ def test_each_layer_builds_its_table(lake: Path):
         "presentation.daily_revenue",
         *(f"raw.{t}" for t in revenue_tables),
         *(f"base.{t}" for t in revenue_tables),
+        "base.exposures",  # built from the empty raw tables: empty too
+        "base.conversions",
     }
 
 

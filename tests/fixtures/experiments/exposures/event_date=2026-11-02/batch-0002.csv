@@ -1,0 +1,2 @@
+event_id,event_time,experiment,variant,visitor_id
+exp_v7_1,2026-11-02T13:00:00Z,pricing_button_text,control,v7

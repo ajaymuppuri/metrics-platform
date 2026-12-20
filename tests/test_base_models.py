@@ -28,6 +28,9 @@ BASE_ROWS = {
     "refunds": 1,
     "credits": 1,
     "chargebacks": 4,  # a3 opened, a3 lost, a1 opened, a1 won
+    # header-only on every fixture day: built, empty (rows: tests/test_base_experiments.py)
+    "exposures": 0,
+    "conversions": 0,
 }
 
 

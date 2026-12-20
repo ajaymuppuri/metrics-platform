@@ -227,7 +227,8 @@ def test_generate_runs_beside_app_files_and_never_writes_over_them(tmp_path):
 def test_make_lake_generates_when_landing_has_only_app_files(tmp_path):
     """`make lake` with only the app's files in landing still generates the history."""
     data = tmp_path / "data"
-    app = app_file(data, "2026-12-01", 3)
+    # its row is on its own folder's day: base checks event_time::date = event_date
+    app = app_file(data, "2026-12-01", 3, [APP_ROW.replace("2026-11-14", "2026-12-01")])
     content = app.read_text()
     env = {
         **os.environ,
