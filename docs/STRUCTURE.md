@@ -50,7 +50,7 @@ metrics-platform/
 │   ├── lakes.py              Helpers the test files share: land the revenue and experiment fixtures, run dbt and mf on a lake, connect, the hand-worked daily NR
 │   ├── test_dbt_ducklake.py  dbt + DuckLake + MetricFlow on the starting-history lake: partitions, every layer's tables, values, MetricFlow, make tables / sql
 │   ├── test_dbt_rebuilds.py  dbt writing to a built lake: rebuilding one day leaves the others alone; another process reads while dbt writes
-│   ├── test_small_lake.py    make lake ACCOUNTS=1 and 10: a small generated history with no chargebacks builds every layer
+│   ├── test_small_lake.py    make lake ACCOUNTS=1 over 8 days: a small generated history with no chargebacks builds every layer
 │   ├── test_orchestration.py Dagster: asset graph mirrors the layers; one day vs a range
 │   ├── test_landing.py       Raw loader and the revenue fixture command
 │   ├── test_raw_loading.py   Raw loading of every table on the revenue fixture: rows per day, whole tables, a second batch
