@@ -80,7 +80,9 @@ def record_build(defs, instance, clickhouse: bool = False) -> int:
         table: {d.isoformat() for d in raw_loader.landed_days(table)}
         for table in raw_loader.RAW_TABLES
     }
-    every_day = set().union(*landed.values())
+    # dbt's daily assets: the generator's days (the build covers them), not days that only
+    # another writer, such as the exp-assignments app, has landed.
+    every_day = set().union(*(landed[t] for t in generator_tables() if t in landed))
     graph = defs.resolve_asset_graph()
     count = 0
     for key in sorted(graph.get_all_asset_keys()):
@@ -100,6 +102,14 @@ def record_build(defs, instance, clickhouse: bool = False) -> int:
     return count
 
 
+def generator_tables() -> list[str]:
+    """The tables the generator owns in landing/ (landing.GENERATOR_TABLES)."""
+    sys.path.insert(0, str(ROOT / "packages" / "generator"))
+    import landing
+
+    return landing.GENERATOR_TABLES
+
+
 def load_definitions(clickhouse: bool):
     if clickhouse:
         os.environ["CLICKHOUSE_ENABLED"] = "1"
@@ -117,7 +127,9 @@ def summary_line(data: Path) -> str:
     """The Data line; raises FileNotFoundError when no history was generated."""
     config = json.loads((data / "landing" / "saas_config.json").read_text())
     start = date.fromisoformat(config["start"])
-    days = sorted((data / "landing").glob("*/event_date=*"))
+    days = sorted(  # the generator's days only, not the app's exposures and conversions
+        p for t in generator_tables() for p in (data / "landing" / t).glob("event_date=*")
+    )
     as_of = max(date.fromisoformat(p.name.split("=")[1]) for p in days)
     line = f"{config['accounts']} accounts, {(as_of - start).days + 1} days from {start}, latest day {as_of}"
     first, last = last_full_month(as_of)

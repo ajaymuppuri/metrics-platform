@@ -33,6 +33,10 @@ DAILY_ROWS = {
     "credits": {"2026-11-03": 1},
     # a3 opened + a3 lost + a1 opened + a1 won, all filed under the payment date
     "chargebacks": {"2026-11-01": 4},
+    # Not in the fixture: `landing.py fixture` adds a header-only file on each of the 3 fixture
+    # days, so 0 rows every day (no day appears in a GROUP BY of an empty table).
+    "exposures": {},
+    "conversions": {},
 }
 FULL_ROWS = {"organizations": 4, "countries": 4, "plans": 4}
 

@@ -25,6 +25,7 @@ WHOLE_TABLES = {"organizations", "countries", "plans"}
 EVERY_TABLE = {
     "organizations", "countries", "plans", "fx_rates", "accounts", "subscriptions",
     "invoice_lines", "purchases", "payments", "refunds", "credits", "chargebacks",
+    "exposures", "conversions",
 }  # fmt: skip
 
 
@@ -68,12 +69,21 @@ def tick(module, instance, cursor: str | None):
     return {t: sorted(r, key=str) for t, r in ranges.items()}, keys, result.cursor
 
 
-def load_raw(data_dir: Path) -> None:
+FIXTURE_DAYS = ("2026-11-01", "2026-11-02", "2026-11-03")
+
+
+def load_raw(data_dir: Path, instance) -> None:
+    """Load every landed file into raw, then record in Dagster that raw/exposures and
+    raw/conversions hold the fixture's days, as `make run`'s record-build does: `landing.py
+    fixture` writes a header-only file of both on each of the 3 days, and a header-only day
+    counts as loaded only once Dagster has it materialized."""
     env = {**os.environ, "METRICS_DATA_DIR": str(data_dir)}
     loader = ROOT / "packages" / "orchestration" / "raw_loader.py"
     subprocess.run(
         [sys.executable, str(loader), "load-all"], env=env, check=True, capture_output=True
     )
+    for table in ("exposures", "conversions"):
+        materialize_raw(instance, table, *FIXTURE_DAYS)
 
 
 def touch_batch(data: Path, table: str, day: str, batch: int, header: str, row: str = "") -> Path:
@@ -206,7 +216,7 @@ def test_interval_comes_from_sensor_interval(monkeypatch, tmp_path):
 def test_first_tick_on_a_fresh_instance_with_raw_loaded_requests_nothing(sensor_env):
     module, instance, data = sensor_env
     generator(data, "fixture")
-    load_raw(data)  # what `make run` does before Dagster starts
+    load_raw(data, instance)  # what `make run` does before Dagster starts
     ranges, _, cursor = tick(module, instance, None)
     assert ranges == {}
     assert json.loads(cursor)  # the cursor still records the landing files for later ticks
@@ -219,7 +229,7 @@ def test_first_tick_on_a_fresh_instance_with_raw_loaded_requests_nothing(sensor_
 def test_first_tick_requests_days_and_batches_raw_is_missing(sensor_env):
     module, instance, data = sensor_env
     generator(data, "fixture")
-    load_raw(data)
+    load_raw(data, instance)
     # A day raw never saw, a late batch for a loaded day, and a new batch of a whole table.
     # Each has a row: a header-only file has no `_file` in raw, so the first tick can't tell it
     # from a loaded empty day (see the test below).
@@ -248,7 +258,7 @@ def test_first_tick_without_a_lake_requests_everything(sensor_env):
 def test_first_tick_requests_a_day_raw_holds_whose_landing_files_are_gone(sensor_env):
     module, instance, data = sensor_env
     generator(data, "fixture")
-    load_raw(data)
+    load_raw(data, instance)
     # The fixture's refunds land on 2026-11-02 only; deleting them leaves raw holding that day.
     for path in (data / "landing" / "refunds" / "event_date=2026-11-02").glob("batch-*.csv"):
         path.unlink()
@@ -277,7 +287,7 @@ def test_first_tick_skips_header_only_days_dagster_has_materialized(sensor_env):
     touch_batch(data, "credits", "2026-11-02", 2, credits_header)  # a header-only second batch
     ranges, _, _ = tick(module, instance, None)
     assert ranges["refunds"] == [("2026-11-02", "2026-11-04")]  # no lake: everything is requested
-    load_raw(data)
+    load_raw(data, instance)
     # Raw holds the empty days, but this instance never materialized them: requested.
     ranges, _, _ = tick(module, instance, None)
     assert ranges == {
@@ -297,7 +307,7 @@ def test_first_tick_skips_header_only_days_dagster_has_materialized(sensor_env):
 def test_first_tick_requests_a_header_only_day_that_landed_after_the_build(sensor_env):
     module, instance, data = sensor_env
     generator(data, "fixture")
-    load_raw(data)
+    load_raw(data, instance)
     for table in ("refunds", "credits"):
         materialize_raw(instance, table, "2026-11-01", "2026-11-02", "2026-11-03")
     header = "refund_id,account_id,refund_date"

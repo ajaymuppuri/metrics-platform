@@ -200,6 +200,9 @@ define require_stopped
 endef
 
 # Synthetic source data: batches of files in data/landing/ (packages/generator/landing.py).
+# The generator decides what "landing is empty" means: only its own tables count, not the
+# exp-assignments app's exposures and conversions (ADR-0009). IF_EMPTY=1 (make lake) skips
+# generating instead of refusing when its history is already there.
 GENERATOR := packages/generator/landing.py
 
 lake: ## Build the lake: generate the history into data/landing (if empty), load raw, build every layer
@@ -214,14 +217,13 @@ lake-build:
 		exit 1; \
 	fi
 	@mkdir -p $(DATA)
-	@if [ -z "$$(ls -A $(DATA)/landing 2>/dev/null)" ]; then $(MAKE) --no-print-directory generate; fi
+	@$(MAKE) --no-print-directory generate IF_EMPTY=1
 	@$(UV) run --frozen python packages/orchestration/raw_loader.py load-all
 	cd $(DBT_PROJECT) && $(UV) run --frozen dbt build --full-refresh
 
 generate: ## Write a synthetic history into data/landing, from lake_start_date to today (ACCOUNTS=500, DAYS=, AS_OF=, SEED=42)
-	@if [ -n "$$(ls -A $(DATA)/landing 2>/dev/null)" ]; then echo "$(DATA)/landing isn't empty. To start over: make lake-reset"; exit 1; fi
 	@mkdir -p $(DATA)
-	@$(UV) run --frozen python $(GENERATOR) generate $(if $(ACCOUNTS),--accounts $(ACCOUNTS)) $(if $(DAYS),--days $(DAYS)) $(if $(AS_OF),--as-of $(AS_OF)) $(if $(SEED),--seed $(SEED))
+	@$(UV) run --frozen python $(GENERATOR) generate $(if $(ACCOUNTS),--accounts $(ACCOUNTS)) $(if $(DAYS),--days $(DAYS)) $(if $(AS_OF),--as-of $(AS_OF)) $(if $(SEED),--seed $(SEED)) $(if $(IF_EMPTY),--if-empty)
 
 drop: ## Drop the next batch into data/landing (DAYS=n)
 	@$(UV) run --frozen python $(GENERATOR) drop $(if $(DAYS),--days $(DAYS))
