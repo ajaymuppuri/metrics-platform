@@ -1,0 +1,4 @@
+event_id,event_time,visitor_id,event_name
+conv_v8_1,2026-11-04T10:00:00Z,v8,trial_started
+conv_v8_1,2026-11-04T10:00:00Z,v8,trial_started
+conv_ghost_1,2026-11-04T11:00:00Z,ghost,trial_started

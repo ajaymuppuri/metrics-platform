@@ -1,0 +1,3 @@
+event_id,event_time,visitor_id,event_name
+conv_v3_2,2026-11-03T09:00:00Z,v3,trial_started
+conv_v9_1,2026-11-03T14:00:00Z,v9,trial_started

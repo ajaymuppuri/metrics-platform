@@ -1,0 +1,67 @@
+version: 2
+
+# The exp-assignments app's events (ADR-0009): typed and deduplicated, no joins or rules.
+models:
+  - name: base_exposures
+    description: Experiment exposures, one row per event_id; event_date is the UTC day of event_time. Table base.exposures.
+    config:
+      event_time: event_date
+    data_tests:
+      # Every event sits in the folder of its own UTC day (ADR-0009 decision 5).
+      - accepted_values:
+          column_name: "event_time::date = event_date"
+          arguments:
+            values: [true]
+            quote: false
+    columns:
+      - name: event_id
+        data_tests:
+          - unique
+          - not_null
+      - name: event_time
+        description: UTC, a timestamp without time zone.
+        data_tests:
+          - not_null
+      - name: event_date
+        data_tests:
+          - not_null
+      - name: experiment
+        data_tests:
+          - not_null
+      - name: variant
+        data_tests:
+          - not_null
+      - name: visitor_id
+        data_tests:
+          - not_null
+  - name: base_conversions
+    description: Conversion events (trial starts), one row per event_id; event_date is the UTC day of event_time. Table base.conversions.
+    config:
+      event_time: event_date
+    data_tests:
+      - accepted_values:
+          column_name: "event_time::date = event_date"
+          arguments:
+            values: [true]
+            quote: false
+    columns:
+      - name: event_id
+        data_tests:
+          - unique
+          - not_null
+      - name: event_time
+        description: UTC, a timestamp without time zone.
+        data_tests:
+          - not_null
+      - name: event_date
+        data_tests:
+          - not_null
+      - name: visitor_id
+        data_tests:
+          - not_null
+      - name: event_name
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [trial_started]

@@ -94,11 +94,12 @@ def test_assets_mirror_the_lake_layers(defs_module):
     graph = defs_module.defs.get_repository_def().asset_graph
     expected = {
         # asset: (group, partitioned, upstream)
-        # Every raw table, including raw/exposures and raw/conversions (no dbt model reads
-        # them yet: base_exposures and base_conversions come with issue #64).
         **{f"raw/{t}": ("raw", k == "daily", set()) for t, k in EXPECTED_RAW_TABLES.items()},
         **{f"base/{t}": ("base", False, {f"raw/{t}"}) for t in BASE_WHOLE_TABLES},
         **{f"base/{t}": ("base", True, {f"raw/{t}"}) for t in BASE_DAILY_TABLES},
+        # the exp-assignments app's events (ADR-0009): daily, read by no model yet
+        "base/exposures": ("base", True, {"raw/exposures"}),
+        "base/conversions": ("base", True, {"raw/conversions"}),
         "core_metrics/metricflow_time_spine": ("core_metrics", False, set()),
         "core_metrics/revenue_events": (
             "core_metrics",
@@ -157,6 +158,9 @@ def test_dbt_tests_are_asset_checks(defs_module):
             "base/refunds": 13,  # as payments without method
             "base/credits": 9,  # id 2, account 2, date, currency 2, amount, reason
             "base/chargebacks": 14,  # id, payment 2, account 2, 2 dates, status 2, currency 2, 2 amounts, (id, status)
+            # Counted from dbt/models/base/_base_experiments.yml:
+            "base/exposures": 8,  # event_id 2, event_time, event_date, experiment, variant, visitor, time on its day
+            "base/conversions": 8,  # event_id 2, event_time, event_date, visitor, event_name 2, time on its day
             # Counted from dbt/models/core_metrics/_revenue.yml:
             "core_metrics/revenue_events": 22,  # event_id 2; event_date; event_type 2; 9 not_null
             # (account, parent, org, org name, country, region, payment method, amount, flag);

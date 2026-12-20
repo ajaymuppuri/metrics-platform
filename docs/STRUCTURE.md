@@ -52,6 +52,7 @@ metrics-platform/
 │   ├── test_landing.py       Raw loader and the revenue fixture command
 │   ├── test_raw_loading.py   Raw loading of every table on the revenue fixture: rows per day, whole tables, a second batch
 │   ├── test_base_models.py   base models on the revenue fixture: rows after dedupe, normalised values, types, chargeback keys
+│   ├── test_base_experiments.py  base.exposures and base.conversions on the experiment fixture: dedupe on event_id, UTC timestamps, a one-day rerun, an event in the wrong day's folder
 │   ├── test_core_metrics.py  core_metrics revenue tables on the revenue fixture: event rows, NR by unit and country, rollup, reconciliation, missing FX rate, late refund and late lost chargeback
 │   ├── test_presentation_revenue.py  presentation.daily_revenue on the revenue fixture: NR per org, one row per day and org, components match core_metrics
 │   ├── test_generator.py     SaaS generator: determinism, integrity, FX, cross-border share, money consistency, late refunds and credits, chargeback lifecycle, drop equals a full generation
@@ -63,6 +64,7 @@ metrics-platform/
 │   ├── test_clickhouse_replace_partition.py   The ClickHouse mechanics the sink relies on: Arrow insert, REPLACE PARTITION, DROP PARTITION on an empty day
 │   ├── test_clickhouse_sink.py   The sink against ClickHouse: copy, one day only, empty days, check, the Dagster asset, the revenue tables and every query in docs/clickhouse-analysis.md
 │   ├── fixtures/revenue/     Hand-written landing fixture for the revenue tables (3 days, 2 batches); `landing.py fixture` copies it; README has the layout
+│   ├── fixtures/experiments/ Hand-written landing fixture for the app's exposures and conversions (9 days, a re-sent exposure, a duplicate trial); tests land it with the revenue fixture; README has the counts
 │   └── conftest.py           Shared fixtures: ClickHouse client and a throwaway database per test; the read-only starting-history lake; one `dbt parse` before the workers start
 │
 ├── docs/
@@ -123,6 +125,5 @@ Don't create these early or somewhere else; they belong to the roadmap PR shown.
 | Raw assets and landing sensor for every declared source table (in `packages/orchestration/`) | Epic #25 (#30): generic raw tables |
 | `core_metrics.revenue_events`, `core_metrics.daily_revenue`, `presentation.daily_revenue` | Epic #25 (#32–#33): core metrics and presentation |
 | `exposures` and `conversions` in `RAW_TABLES` and `dbt/models/raw/_raw_sources.yml` | Epic #61 (#63): landing and raw |
-| `dbt/models/base/base_exposures.sql`, `base_conversions.sql`, `_base_experiments.yml`; `tests/fixtures/experiments/` | Epic #61 (#64): base models and fixture |
 | `dbt/models/core_metrics/core_metrics_experiment_visitors.sql`, `_experiment_visitors.yml`; `tests/test_experiments.py` | Epic #61 (#65): experiment_visitors and metrics |
 | `GET /experiments`, `GET /experiments/{key}/results` (`packages/metrics_api/`), MCP tool `get_experiment_results` | Epic #61 (#66): API and MCP |

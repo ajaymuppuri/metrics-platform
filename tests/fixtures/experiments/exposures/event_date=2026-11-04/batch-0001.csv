@@ -1,0 +1,2 @@
+event_id,event_time,experiment,variant,visitor_id
+exp_v8_1,2026-11-04T09:00:00Z,pricing_button_text,try_it_free,v8
