@@ -6,7 +6,7 @@ The files are as the app writes them: the app's headers (`event_id,event_time,ex
 
 ## How tests use it
 
-`write_experiment_landing_and_load_raw` in `tests/test_dbt_ducklake.py` copies this tree into an empty landing folder first, then runs `landing.py fixture` for the revenue fixture (11-01..03), then loads every day into raw. `fixture` writes its header-only app files only into days that have no file of that table yet, and every day here has one, so it adds none: each experiment day's rows come from this folder alone, with no second batch covering the same day. Revenue tables have no files after 11-03, so their days 11-04..09 build empty. Build with `EXPERIMENT_WINDOW` (`--event-time-start 2026-11-01 --event-time-end 2026-11-10`).
+`write_experiment_landing_and_load_raw` in `tests/lakes.py` copies this tree into an empty landing folder first, then runs `landing.py fixture` for the revenue fixture (11-01..03), then loads every day into raw. `fixture` writes its header-only app files only into days that have no file of that table yet, and every day here has one, so it adds none: each experiment day's rows come from this folder alone, with no second batch covering the same day. Revenue tables have no files after 11-03, so their days 11-04..09 build empty. Build with `EXPERIMENT_WINDOW` (`--event-time-start 2026-11-01 --event-time-end 2026-11-10`). `build_experiment_lake` (also in `tests/lakes.py`) does all of this and builds only `EXPERIMENT_MODELS`, the models the experiment tests read.
 
 ## Data (times UTC)
 

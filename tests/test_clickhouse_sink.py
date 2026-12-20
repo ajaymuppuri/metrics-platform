@@ -2,7 +2,7 @@
 
 Takes the revenue fixture built into the shared lake, then copies it into a throwaway
 ClickHouse database with packages/orchestration/clickhouse_sink.py and through the Dagster
-asset. Expected values are the hand-worked ones from test_dbt_ducklake.py.
+asset. Expected values are the hand-worked ones in tests/lakes.py.
 
 Needs a ClickHouse server (see conftest.py): skipped locally without one, required in CI.
 """
@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 from dagster import DagsterInstance, materialize
-from test_dbt_ducklake import (
+from lakes import (
     DATES,
     EXPECTED_DAILY_NR,
     NR_FROM_ROLLUP,

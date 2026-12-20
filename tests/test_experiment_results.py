@@ -23,13 +23,8 @@ from typing import Any
 import anyio
 import pytest
 from fastapi.testclient import TestClient
+from lakes import build_experiment_lake, dbt_target
 from mcp import Client
-from test_dbt_ducklake import (
-    EXPERIMENT_WINDOW,
-    dbt_target,
-    run,
-    write_experiment_landing_and_load_raw,
-)
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "packages" / "mcp_server"))
@@ -46,9 +41,7 @@ URL = f"/experiments/{EXPERIMENT}/results"
 @pytest.fixture(scope="module")
 def lake(tmp_path_factory) -> Path:
     data_dir = tmp_path_factory.mktemp("experiment_results")
-    write_experiment_landing_and_load_raw(data_dir)
-    run("dbt", "build", "--full-refresh", *EXPERIMENT_WINDOW, data_dir=data_dir)
-    return data_dir
+    return build_experiment_lake(data_dir)
 
 
 @pytest.fixture(scope="module")

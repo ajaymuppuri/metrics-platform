@@ -406,7 +406,7 @@ GitHub Actions on every PR, running the same Makefile targets:
 
 | Risk | Mitigation |
 |---|---|
-| MetricFlow + dbt-duckdb on a DuckLake attachment is unproven | **Resolved in PR 1:** build, partitioning, single-day rebuilds, MetricFlow queries and concurrent reads all proven in `tests/test_dbt_ducklake.py` |
+| MetricFlow + dbt-duckdb on a DuckLake attachment is unproven | **Resolved in PR 1:** build, partitioning, single-day rebuilds, MetricFlow queries and concurrent reads all proven in `tests/test_dbt_ducklake.py` (rebuilds and concurrent reads now in `tests/test_dbt_rebuilds.py`) |
 | DuckDB version conflicts between dbt-duckdb and MetricFlow | Pin one DuckDB version in PR 1; record it |
 | SQLite catalog allows only one writer (confirmed in PR 1) | dbt `threads: 1`; Dagster concurrency pool of 1 for lake writes; readers attach read-only. Postgres catalog is the escape hatch if this becomes a bottleneck |
 | MetricFlow's Python engine API is less documented than the CLI | Wrap it behind one adapter module; fall back to invoking `mf` if needed |

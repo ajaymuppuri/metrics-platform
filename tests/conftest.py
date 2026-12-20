@@ -21,7 +21,7 @@ in one worker, and fixtures and temporary folders are per worker or per test, ex
 `starting_history`, which the workers build once and share. They also share `dbt/target`,
 whose top-level artifacts are only read while they run: `pytest_configure` below
 makes sure `dbt parse` has written it before they start, and tests that run dbt send its
-artifacts and log to their own lake folder (`test_dbt_ducklake.run`).
+artifacts and log to their own lake folder (`lakes.run`).
 """
 
 from __future__ import annotations
@@ -123,7 +123,7 @@ def starting_history(tmp_path_factory, worker_id) -> Path:
     wait, then reuse it (a marker file says it is done). dbt's artifacts are in
     `dbt_target(lake)`.
     """
-    from test_dbt_ducklake import HISTORY_WINDOW, run, write_landing_and_load_raw
+    from lakes import HISTORY_WINDOW, run, write_landing_and_load_raw
 
     base = tmp_path_factory.getbasetemp()
     if worker_id != "master":  # under xdist, basetemp is per worker: use the shared parent

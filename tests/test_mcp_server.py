@@ -15,8 +15,8 @@ from typing import Any
 
 import anyio
 import pytest
+from lakes import EXPECTED_DAILY_NR, dbt_target
 from mcp import Client, StdioServerParameters
-from test_dbt_ducklake import EXPECTED_DAILY_NR, dbt_target
 
 ROOT = Path(__file__).resolve().parent.parent
 SERVER = ROOT / "packages" / "mcp_server" / "server.py"
@@ -184,7 +184,7 @@ def test_server_runs_over_stdio_like_claude_starts_it(lake: Path):
     assert not result.is_error
     assert result.structured_content["rows"] == [
         [4641.09]
-    ]  # NR on 2026-11-01, see test_dbt_ducklake
+    ]  # NR on 2026-11-01, see EXPECTED_DAILY_NR in lakes.py
 
 
 def test_list_metrics_resolves_nr_to_net_revenue(server):
