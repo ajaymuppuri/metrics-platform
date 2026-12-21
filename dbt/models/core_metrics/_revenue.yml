@@ -1,30 +1,38 @@
 version: 2
 
 models:
-  - name: core_metrics_revenue_events
+  - name: core_metrics_daily_revenue
     description: >
-      One signed row per money movement, in the original currency and in EUR at the event date's
-      rate, with every dimension joined in. Table core_metrics.revenue_events.
+      Daily rollup of revenue_events by parent org, unit, country, region, plan tier, billing
+      interval, payment method and currency; positive amounts. Table core_metrics.daily_revenue.
     config:
       event_time: event_date
     columns:
-      - name: event_id
+      - name: billing_interval
         data_tests:
-          - unique
+          - not_null
+      - name: chargeback_fees_eur
+        data_tests:
+          - not_null
+      - name: country_code
+        data_tests:
+          - not_null
+      - name: credits_eur
+        data_tests:
+          - not_null
+      - name: currency
+        data_tests:
+          - not_null
+      - name: discounts_eur
+        data_tests:
           - not_null
       - name: event_date
         data_tests:
           - not_null
-      - name: event_type
+      - name: gross_billed_eur
         data_tests:
           - not_null
-          - accepted_values:
-              arguments:
-                values: [invoice_line, discount, purchase, refund, credit, chargeback_lost, chargeback_fee, card_payment, chargeback_opened, chargeback_won]
-      - name: account_id
-        data_tests:
-          - not_null
-      - name: parent_org_id
+      - name: lost_chargebacks_eur
         data_tests:
           - not_null
       - name: org_id
@@ -33,33 +41,53 @@ models:
       - name: org_name
         data_tests:
           - not_null
-      - name: country_code
-        data_tests:
-          - not_null
-      - name: region
+      - name: parent_org_id
         data_tests:
           - not_null
       - name: payment_method
         data_tests:
           - not_null
-      - name: amount
-        data_tests:
-          - not_null
-      - name: counts_in_net_revenue
-        data_tests:
-          - not_null
       - name: plan_tier
         data_tests:
           - not_null
-          - accepted_values:
-              arguments:
-                values: [starter, pro, enterprise, none]
+      - name: purchases_eur
+        data_tests:
+          - not_null
+      - name: refunds_eur
+        data_tests:
+          - not_null
+      - name: region
+        data_tests:
+          - not_null
+
+  - name: core_metrics_revenue_events
+    description: >
+      One signed row per money movement, in the original currency and in EUR at the event date's
+      rate, with every dimension joined in. Table core_metrics.revenue_events.
+    config:
+      event_time: event_date
+    columns:
+      - name: account_id
+        data_tests:
+          - not_null
+      - name: amount
+        data_tests:
+          - not_null
+      - name: amount_eur
+        data_tests:
+          - not_null
       - name: billing_interval
         data_tests:
           - not_null
           - accepted_values:
               arguments:
                 values: [monthly, annual, none]
+      - name: country_code
+        data_tests:
+          - not_null
+      - name: counts_in_net_revenue
+        data_tests:
+          - not_null
       - name: currency
         data_tests:
           - not_null
@@ -70,65 +98,37 @@ models:
       - name: eur_per_unit
         data_tests:
           - not_null
-      - name: amount_eur
-        data_tests:
-          - not_null
-
-  - name: core_metrics_daily_revenue
-    description: >
-      Daily rollup of revenue_events by parent org, unit, country, region, plan tier, billing
-      interval, payment method and currency; positive amounts. Table core_metrics.daily_revenue.
-    config:
-      event_time: event_date
-    columns:
       - name: event_date
         data_tests:
           - not_null
-      - name: parent_org_id
+      - name: event_id
+        data_tests:
+          - unique
+          - not_null
+      - name: event_type
         data_tests:
           - not_null
+          - accepted_values:
+              arguments:
+                values: [invoice_line, discount, purchase, refund, credit, chargeback_lost, chargeback_fee, card_payment, chargeback_opened, chargeback_won]
       - name: org_id
         data_tests:
           - not_null
       - name: org_name
         data_tests:
           - not_null
-      - name: country_code
-        data_tests:
-          - not_null
-      - name: region
-        data_tests:
-          - not_null
-      - name: plan_tier
-        data_tests:
-          - not_null
-      - name: billing_interval
+      - name: parent_org_id
         data_tests:
           - not_null
       - name: payment_method
         data_tests:
           - not_null
-      - name: currency
+      - name: plan_tier
         data_tests:
           - not_null
-      - name: gross_billed_eur
-        data_tests:
-          - not_null
-      - name: purchases_eur
-        data_tests:
-          - not_null
-      - name: discounts_eur
-        data_tests:
-          - not_null
-      - name: credits_eur
-        data_tests:
-          - not_null
-      - name: refunds_eur
-        data_tests:
-          - not_null
-      - name: lost_chargebacks_eur
-        data_tests:
-          - not_null
-      - name: chargeback_fees_eur
+          - accepted_values:
+              arguments:
+                values: [starter, pro, enterprise, none]
+      - name: region
         data_tests:
           - not_null

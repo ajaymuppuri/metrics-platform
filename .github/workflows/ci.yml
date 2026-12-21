@@ -42,6 +42,11 @@ jobs:
       - name: Install
         run: make install CLICKHOUSE=0
 
+      # Its own step so a lint failure (ruff, or dbt YAML not sorted by name) shows by name and
+      # fails before the slow tests. `make test` runs it again; that takes a second.
+      - name: Lint
+        run: make lint
+
       - name: Test
         env:
           CLICKHOUSE_HOST: localhost

@@ -23,7 +23,7 @@ Always go through `make`; run `make` alone to list targets.
 | Build dbt models and tests | `make dbt` (`ARGS="..."` for other dbt commands) |
 | Query metrics | `make mf ARGS="query --metrics <metric> --group-by metric_time__day"` |
 | Look at the lake (read-only) | `make tables`, `make show T=<layer>.<table>`, `make sql Q="..."` |
-| Lint, format, test | `make lint`, `make format`, `make test` |
+| Lint, format, test | `make lint`, `make format`, `make test` (`make install` installs a pre-commit hook that runs `make lint`) |
 
 - **Never run `dbt` or `mf` directly** (`cd dbt && dbt ...`). The lake's catalog stores the absolute path of its data folder; the Makefile passes exactly that path and runs dbt from the right folder.
 - **Never `pip install`.** Add dependencies to `pyproject.toml`, run `uv lock`, then `make readme` to refresh the README package table. Keep the `[tool.readme-packages.purpose]` entry for each new package.
@@ -39,6 +39,7 @@ Always go through `make`; run `make` alone to list targets.
 - **Naming:** the schema is the layer, the table is the entity (`base.invoice_lines`). Model files are prefixed with their layer (`base_invoice_lines.sql`); `generate_alias_name` strips the prefix. Use model names in `ref()` and dbt commands, `layer.table` in SQL.
 - **Event tables are microbatch on `event_date`:** copy the `config(...)` block documented in the layer README (`incremental`, `microbatch`, `event_time='event_date'`, `batch_size='day'`, `begin=var('lake_start_date')`, `lookback=0`, `partitioned_by=['event_date']`) and set `config: event_time: event_date` in the model's YAML. Dimension tables (accounts, plans) are plain tables.
 - **raw is loaded, not built:** `packages/orchestration/raw_loader.py` replaces a day of `raw.<table>` from `data/landing/<table>/event_date=<day>/batch-NNNN.csv`. dbt declares raw tables as sources. Landing files are never edited in place: a delivery is a new batch file, an undo deletes the batch.
+- **The YAML is sorted by name.** Every list of named items (models, sources and tables, columns, semantic models, entities, dimensions, measures, metrics) is A to Z, and the sections come in the order `version`, `sources`, `models`, `semantic_models`, `metrics`. `make format` sorts it and `make lint` fails on an unsorted file. `data_tests` and lists of values keep their written order.
 - **Metric definitions** live in YAML next to the `core_metrics` table they describe. A new dimension must exist in that table first.
 
 ## Dagster rules
@@ -63,7 +64,7 @@ Always go through `make`; run `make` alone to list targets.
 
 ## Tests
 
-- Run `make test` before every commit. It must pass: lint, README table check, pytest.
+- Run `make test` before every commit. It must pass: lint, README table check, pytest. The pre-commit hook runs `make lint` on every commit (`make install` or `make hooks` installs it; a new worktree shares the main checkout's hook, which starts from the main checkout's `.venv`: if a commit says `pre-commit` isn't found, run `make install` there). Don't skip it with `--no-verify`: fix the file, or run `make format`.
 - **Expected values are hard-coded and worked out by hand**, never computed from the same input the pipeline reads. If you change seed or input data, update the expected values and show the arithmetic in a comment.
 - **Tests run in parallel** (pytest-xdist, `-n auto --dist loadfile`; `pytest -n0` for one process): a test file runs in one worker. Keep tests independent of other files: a temp folder per lake, and dbt's artifacts and log inside the lake folder (`run()` in `tests/lakes.py`, the helpers the test files share, does this); never write `dbt/target`'s top-level artifacts. The `starting_history` fixture (`tests/conftest.py`) is one built lake, shared by all workers (built once under a file lock), for tests that only read it; a test that writes to a lake builds its own.
 - A new layer or table gets a test that it builds and holds the expected values.

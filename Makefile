@@ -49,7 +49,7 @@ export DO_NOT_TRACK := 1
 .PHONY: help install install-uv install-python install-duckdb install-clickhouse dagster-config \
         run dagster clickhouse api mcp mcp-register mcp-config stop status logs ch-client ch-load dbt mf tables show sql \
         lake lake-build generate drop undrop landing lake-reset reset \
-        test lint format readme
+        test lint format hooks readme
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -59,7 +59,7 @@ help: ## Show this help
 # ---------------------------------------------------------------------------
 
 # Each step runs even if an earlier one failed, so the summary shows every ✓ / ✗.
-INSTALL_STEPS := install-uv install-python install-duckdb dagster-config
+INSTALL_STEPS := install-uv install-python install-duckdb dagster-config hooks
 ifeq ($(CLICKHOUSE),1)
 INSTALL_STEPS += install-clickhouse
 endif
@@ -252,13 +252,22 @@ test: lint ## Lint, check the README table, run tests (including the dbt + DuckL
 	$(UV) run --frozen python scripts/update_readme_packages.py --check
 	$(UV) run --frozen pytest -q
 
-lint: ## Check formatting and lint rules
+lint: ## Check formatting and lint rules, and that the dbt YAML is sorted by name
 	$(UV) run --frozen ruff check .
 	$(UV) run --frozen ruff format --check .
+	$(UV) run --frozen python scripts/sort_dbt_yaml.py --check
 
-format: ## Auto-format and fix lint issues
+format: ## Auto-format and fix lint issues, and sort the dbt YAML by name
 	$(UV) run --frozen ruff format .
 	$(UV) run --frozen ruff check --fix .
+	$(UV) run --frozen python scripts/sort_dbt_yaml.py
+
+hooks: ## Install the git pre-commit hook that runs make lint on every commit
+	@if git rev-parse --git-dir >/dev/null 2>&1; then \
+		$(UV) run --frozen pre-commit install --allow-missing-config; \
+	else \
+		echo "Not a git checkout: no pre-commit hook installed."; \
+	fi
 
 readme: ## Regenerate the README package table from uv.lock
 	$(UV) run --frozen python scripts/update_readme_packages.py

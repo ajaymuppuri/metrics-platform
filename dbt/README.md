@@ -25,6 +25,17 @@ Don't `cd dbt && dbt ...` by hand: the lake's catalog stores the absolute path o
 
 `raw` must be loaded before dbt can build anything: `make lake` does both.
 
+## YAML files are sorted by name
+
+Every `.yml` under `models/` is kept in one order by `scripts/sort_dbt_yaml.py`, so a new column, dimension or metric always has one place to go:
+
+- Every list whose items have a `name` is sorted A to Z at every level: models, sources and their tables, columns, semantic models, entities, dimensions, measures, metrics, and a derived metric's input metrics.
+- The top-level sections come in the order `version`, `sources`, `models`, `semantic_models`, `metrics`.
+- `data_tests`, lists of values (`synonyms`, accepted `values`) and the keys inside an item keep their written order.
+- A comment on the line above an item moves with the item. Blank lines between items stay where they are.
+
+`make format` sorts the files; `make lint` (and so `make test`, CI and the pre-commit hook) fails on an unsorted one. Columns therefore don't follow the SQL's column order, and metrics don't follow the net revenue formula: a derived metric's `expr` is where the formula reads.
+
 ## Project settings (`dbt_project.yml`)
 
 | Setting | Value | What it does | Why |

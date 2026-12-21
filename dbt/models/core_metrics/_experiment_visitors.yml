@@ -25,27 +25,6 @@ models:
             values: [true]
             quote: false
     columns:
-      - name: experiment
-        description: Experiment key, as the app writes it (for example pricing_button_text).
-        data_tests:
-          - not_null
-      - name: visitor_id
-        data_tests:
-          - not_null
-      - name: variant
-        description: The only variant the visitor saw; NULL if they saw more than one (then excluded is true).
-      - name: excluded
-        description: True if the visitor saw more than one variant of the experiment.
-        data_tests:
-          - not_null
-      - name: first_exposure_time
-        description: The visitor's earliest exposure, UTC.
-        data_tests:
-          - not_null
-      - name: first_exposure_date
-        description: The UTC day of first_exposure_time; metric_time for the experiment metrics.
-        data_tests:
-          - not_null
       - name: converted
         description: >
           True if the visitor has a trial_started with first_exposure_time <= event_time <
@@ -55,6 +34,27 @@ models:
           - not_null
       - name: converted_time
         description: The earliest trial inside the window, UTC; NULL if not converted.
+      - name: excluded
+        description: True if the visitor saw more than one variant of the experiment.
+        data_tests:
+          - not_null
+      - name: experiment
+        description: Experiment key, as the app writes it (for example pricing_button_text).
+        data_tests:
+          - not_null
+      - name: first_exposure_date
+        description: The UTC day of first_exposure_time; metric_time for the experiment metrics.
+        data_tests:
+          - not_null
+      - name: first_exposure_time
+        description: The visitor's earliest exposure, UTC.
+        data_tests:
+          - not_null
+      - name: variant
+        description: The only variant the visitor saw; NULL if they saw more than one (then excluded is true).
+      - name: visitor_id
+        data_tests:
+          - not_null
 
 semantic_models:
   - name: core_metrics_experiment_visitors
@@ -67,22 +67,18 @@ semantic_models:
         type: primary
         expr: "experiment || ':' || visitor_id"
     dimensions:
+      - name: experiment
+        type: categorical
+        description: Experiment key (for example pricing_button_text).
       - name: first_exposure_date
         type: time
         description: UTC day of the visitor's first exposure to the experiment.
         type_params:
           time_granularity: day
-      - name: experiment
-        type: categorical
-        description: Experiment key (for example pricing_button_text).
       - name: variant
         type: categorical
         description: "Variant the visitor saw (control is the baseline); NULL for excluded visitors, who saw more than one."
     measures:
-      - name: visitors
-        description: Visitors exposed to the experiment, excluded visitors left out.
-        agg: sum
-        expr: case when not excluded then 1 else 0 end
       - name: conversions
         description: Visitors who started a trial within 168 hours of their first exposure, excluded visitors left out.
         agg: sum
@@ -91,37 +87,12 @@ semantic_models:
         description: Visitors who saw more than one variant.
         agg: sum
         expr: case when excluded then 1 else 0 end
+      - name: visitors
+        description: Visitors exposed to the experiment, excluded visitors left out.
+        agg: sum
+        expr: case when not excluded then 1 else 0 end
 
 metrics:
-  - name: experiment_visitors
-    label: Experiment visitors
-    description: >
-      Visitors exposed to an experiment, counted on the day of their first exposure. Visitors who
-      saw more than one variant are left out (see experiment_excluded_visitors).
-    type: simple
-    type_params:
-      measure: visitors
-    config:
-      meta:
-        owner: ajay
-        certified: true
-        synonyms: ["A/B test visitors", "exposed visitors", "experiment sample size"]
-
-  - name: experiment_conversions
-    label: Experiment conversions
-    description: >
-      Visitors who started a trial within 168 hours (7 days) of their first exposure, counted once
-      and on the day of the first exposure. Visitors who saw more than one variant are left out.
-      Visitors whose 7 days haven't passed yet count as not converted so far.
-    type: simple
-    type_params:
-      measure: conversions
-    config:
-      meta:
-        owner: ajay
-        certified: true
-        synonyms: ["A/B test conversions", "experiment trials", "trial starts"]
-
   - name: experiment_conversion_rate
     label: Experiment conversion rate
     description: >
@@ -138,6 +109,21 @@ metrics:
         certified: true
         synonyms: ["conversion rate", "trial rate", "A/B test", "A/B test conversion rate"]
 
+  - name: experiment_conversions
+    label: Experiment conversions
+    description: >
+      Visitors who started a trial within 168 hours (7 days) of their first exposure, counted once
+      and on the day of the first exposure. Visitors who saw more than one variant are left out.
+      Visitors whose 7 days haven't passed yet count as not converted so far.
+    type: simple
+    type_params:
+      measure: conversions
+    config:
+      meta:
+        owner: ajay
+        certified: true
+        synonyms: ["A/B test conversions", "experiment trials", "trial starts"]
+
   - name: experiment_excluded_visitors
     label: Experiment excluded visitors
     description: >
@@ -151,3 +137,17 @@ metrics:
         owner: ajay
         certified: true
         synonyms: ["A/B test excluded visitors", "visitors in two variants"]
+
+  - name: experiment_visitors
+    label: Experiment visitors
+    description: >
+      Visitors exposed to an experiment, counted on the day of their first exposure. Visitors who
+      saw more than one variant are left out (see experiment_excluded_visitors).
+    type: simple
+    type_params:
+      measure: visitors
+    config:
+      meta:
+        owner: ajay
+        certified: true
+        synonyms: ["A/B test visitors", "exposed visitors", "experiment sample size"]

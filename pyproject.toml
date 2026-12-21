@@ -43,6 +43,8 @@ dev = [
     "pytest-xdist>=3.8",
     "httpx>=0.28",
     "ruff>=0.17.6,<0.18",
+    "ruamel-yaml>=0.19",
+    "pre-commit>=4.7",
 ]
 
 [tool.uv]
@@ -91,3 +93,5 @@ pytest = "Tests"
 pytest-xdist = "Running test files in parallel"
 httpx = "Calling the API in tests"
 ruff = "Linting and formatting"
+ruamel-yaml = "Sorting the dbt YAML by name, keeping comments"
+pre-commit = "Git hook that runs make lint before every commit"

@@ -1,0 +1,14 @@
+# Git hook: `make lint` runs before every commit (ruff, and the dbt YAML sorted by name).
+# `make install` (or `make hooks`) installs it into .git/hooks; worktrees share it.
+# A local hook: pre-commit downloads nothing. Skip it once with `git commit --no-verify`;
+# CI runs `make lint` too. Installed with --allow-missing-config, so a branch or worktree
+# without this file (one cut before it existed) can still commit.
+repos:
+  - repo: local
+    hooks:
+      - id: make-lint
+        name: make lint
+        entry: make lint
+        language: system
+        pass_filenames: false
+        always_run: true
