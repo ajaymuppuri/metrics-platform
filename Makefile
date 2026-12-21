@@ -264,7 +264,7 @@ format: ## Auto-format and fix lint issues, and sort the dbt YAML by name
 
 hooks: ## Install the git pre-commit hook that runs make lint on every commit
 	@if git rev-parse --git-dir >/dev/null 2>&1; then \
-		$(UV) run --frozen pre-commit install; \
+		$(UV) run --frozen pre-commit install --allow-missing-config; \
 	else \
 		echo "Not a git checkout: no pre-commit hook installed."; \
 	fi

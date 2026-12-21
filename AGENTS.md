@@ -64,7 +64,7 @@ Always go through `make`; run `make` alone to list targets.
 
 ## Tests
 
-- Run `make test` before every commit. It must pass: lint, README table check, pytest. The pre-commit hook runs `make lint` on every commit (`make install` or `make hooks` installs it; a new worktree shares the main checkout's hook). Don't skip it with `--no-verify`: fix the file, or run `make format`.
+- Run `make test` before every commit. It must pass: lint, README table check, pytest. The pre-commit hook runs `make lint` on every commit (`make install` or `make hooks` installs it; a new worktree shares the main checkout's hook, which starts from the main checkout's `.venv`: if a commit says `pre-commit` isn't found, run `make install` there). Don't skip it with `--no-verify`: fix the file, or run `make format`.
 - **Expected values are hard-coded and worked out by hand**, never computed from the same input the pipeline reads. If you change seed or input data, update the expected values and show the arithmetic in a comment.
 - **Tests run in parallel** (pytest-xdist, `-n auto --dist loadfile`; `pytest -n0` for one process): a test file runs in one worker. Keep tests independent of other files: a temp folder per lake, and dbt's artifacts and log inside the lake folder (`run()` in `tests/lakes.py`, the helpers the test files share, does this); never write `dbt/target`'s top-level artifacts. The `starting_history` fixture (`tests/conftest.py`) is one built lake, shared by all workers (built once under a file lock), for tests that only read it; a test that writes to a lake builds its own.
 - A new layer or table gets a test that it builds and holds the expected values.

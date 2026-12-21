@@ -168,6 +168,25 @@ columns:
     )
 
 
+def test_comment_below_a_key_with_an_inline_comment_moves_with_the_first_item():
+    # ruamel keeps "# about b" in the same token as "# the columns" (see take_before_first).
+    text = """\
+columns:  # the columns
+  # about b
+  - name: b
+  - name: a
+"""
+    assert (
+        sort_dbt_yaml.sorted_text(text)
+        == """\
+columns:  # the columns
+  - name: a
+  # about b
+  - name: b
+"""
+    )
+
+
 def test_comment_after_a_flow_list_moves_with_the_next_item():
     # The lines after `s: [1]` are kept on the list or after it, not on a key (see the script).
     text = """\

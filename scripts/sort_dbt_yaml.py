@@ -12,6 +12,8 @@ Rules:
   metrics; any other section follows in its written order.
 - Lists without names keep their written order: data_tests, and lists of values such as
   synonyms or accepted values. So do the keys inside each item (`name` stays first).
+- The files are written back with ruamel's layout (2-space indent, `- ` lists indented under
+  their key), so --check also fails on a file indented another way.
 - A comment on the line(s) above an item moves with that item. Blank lines between items
   stay where they are, so the spacing of a list doesn't change.
 
@@ -26,7 +28,7 @@ from pathlib import Path
 
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
-from ruamel.yaml.error import CommentMark
+from ruamel.yaml.error import CommentMark, YAMLError
 from ruamel.yaml.tokens import CommentToken
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -143,7 +145,21 @@ def split_blanks(text: str) -> tuple[str, str]:
 
 
 def take_before_first(seq: CommentedSeq, parent: CommentedMap | None, key) -> str:
-    """Remove and return the lines above a list's first item."""
+    """Remove and return the lines above a list's first item.
+
+    When the key that holds the list has an inline comment (`columns:  # ...`), ruamel keeps
+    those lines after it, in the same token: the inline comment stays, the lines below it go.
+    """
+    above = ""
+    if parent is not None and key in parent.ca.items:
+        entry = parent.ca.items[key]
+        token = entry[2] if len(entry) > 2 else None
+        if token is not None and "\n" in token.value.rstrip("\n"):
+            first, _, above = token.value.partition("\n")
+            short = CommentToken(first + "\n", token.start_mark, None)
+            entry[2] = short
+            if seq.ca.comment and seq.ca.comment[0] is token:
+                seq.ca.comment[0] = short
     tokens = None
     if seq.ca.comment and len(seq.ca.comment) > 1 and seq.ca.comment[1]:
         tokens = seq.ca.comment[1]
@@ -155,7 +171,7 @@ def take_before_first(seq: CommentedSeq, parent: CommentedMap | None, key) -> st
             entry[3] = None
         if not any(entry):
             del parent.ca.items[key]
-    return tokens_text(tokens)
+    return above + tokens_text(tokens)
 
 
 def put_before_first(seq: CommentedSeq, parent: CommentedMap | None, key, text: str) -> None:
@@ -263,10 +279,15 @@ def sorted_text(text: str) -> str:
 def main(argv: list[str]) -> int:
     check = "--check" in argv
     paths = [Path(a) for a in argv if a != "--check"] or sorted(MODELS.rglob("*.yml"))
-    changed = []
+    changed, failed = [], False
     for path in paths:
         text = path.read_text()
-        new = sorted_text(text)
+        try:
+            new = sorted_text(text)
+        except (YAMLError, ValueError) as e:  # bad YAML, or a section order it won't change
+            print(f"{path}: {e}")
+            failed = True
+            continue
         if new != text:
             changed.append(path)
             if not check:
@@ -274,9 +295,9 @@ def main(argv: list[str]) -> int:
     for path in changed:
         print(f"{'Not sorted' if check else 'Sorted'}: {path}")
     if check and changed:
-        print("Run `make format` to sort them.")
+        print("Run `make format` to sort them (it also fixes their indentation).")
         return 1
-    return 0
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
