@@ -85,7 +85,7 @@ metrics-platform/
 │   └── adr/                  Decision records, numbered (0001-…); add a new one per decision
 │
 └── .github/workflows/
-    ├── ci.yml                make install CLICKHOUSE=0 && make test on every PR, with a ClickHouse service container
+    ├── ci.yml                make install CLICKHOUSE=0, make lint (its own step), make test on every PR, with a ClickHouse service container
     ├── readme-packages.yml   Regenerates the README package table when dependencies change
     └── harness-review.yml    Sets the harness/review status from the harness reviewer's verdict (copied from agents-harness)
 ```
