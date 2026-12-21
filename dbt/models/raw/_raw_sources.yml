@@ -7,53 +7,9 @@ sources:
       (packages/orchestration/raw_loader.py). dbt reads these tables but never builds them.
     schema: raw
     tables:
-      - name: organizations
-        description: >
-          Parent and business units. Delivered whole: the latest batch is the table. Every landed column as text, as delivered.
-      - name: countries
-        description: >
-          Country to region. Delivered whole: the latest batch is the table. Every landed column as text, as delivered.
-      - name: plans
-        description: >
-          Plan tier, billing interval, currency and list price. Delivered whole: the latest batch is the table. Every landed column as text, as delivered.
-      - name: fx_rates
-        description: >
-          EUR per unit of each currency, per day. Every landed column as text, as delivered.
-        config:
-          event_time: event_date
       - name: accounts
         description: >
           Customer accounts, by creation day. Every landed column as text, as delivered.
-        config:
-          event_time: event_date
-      - name: subscriptions
-        description: >
-          Subscription changes, by change day. Every landed column as text, as delivered.
-        config:
-          event_time: event_date
-      - name: invoice_lines
-        description: >
-          Invoice lines with discounts, by invoice day. Every landed column as text, as delivered.
-        config:
-          event_time: event_date
-      - name: purchases
-        description: >
-          One-off purchases, by purchase day. Every landed column as text, as delivered.
-        config:
-          event_time: event_date
-      - name: payments
-        description: >
-          Payments of invoices and purchases, by payment day. Every landed column as text, as delivered.
-        config:
-          event_time: event_date
-      - name: refunds
-        description: >
-          Refunds, by refund day; some arrive late. Every landed column as text, as delivered.
-        config:
-          event_time: event_date
-      - name: credits
-        description: >
-          Credits, by credit day; some arrive late. Every landed column as text, as delivered.
         config:
           event_time: event_date
       - name: chargebacks
@@ -61,13 +17,57 @@ sources:
           One row per dispute status change, filed under the original payment's date (payment_date). Every landed column as text, as delivered.
         config:
           event_time: event_date
+      - name: conversions
+        description: >
+          Conversion events (trial_started), by the UTC day of event_time. Landed by the exp-assignments app, not the generator; generated days without an app file get a header-only file. Every landed column as text, as delivered.
+        config:
+          event_time: event_date
+      - name: countries
+        description: >
+          Country to region. Delivered whole: the latest batch is the table. Every landed column as text, as delivered.
+      - name: credits
+        description: >
+          Credits, by credit day; some arrive late. Every landed column as text, as delivered.
+        config:
+          event_time: event_date
       - name: exposures
         description: >
           Experiment exposures (a visitor shown a variant), by the UTC day of event_time. Landed by the exp-assignments app, not the generator; generated days without an app file get a header-only file. Every landed column as text, as delivered.
         config:
           event_time: event_date
-      - name: conversions
+      - name: fx_rates
         description: >
-          Conversion events (trial_started), by the UTC day of event_time. Landed by the exp-assignments app, not the generator; generated days without an app file get a header-only file. Every landed column as text, as delivered.
+          EUR per unit of each currency, per day. Every landed column as text, as delivered.
+        config:
+          event_time: event_date
+      - name: invoice_lines
+        description: >
+          Invoice lines with discounts, by invoice day. Every landed column as text, as delivered.
+        config:
+          event_time: event_date
+      - name: organizations
+        description: >
+          Parent and business units. Delivered whole: the latest batch is the table. Every landed column as text, as delivered.
+      - name: payments
+        description: >
+          Payments of invoices and purchases, by payment day. Every landed column as text, as delivered.
+        config:
+          event_time: event_date
+      - name: plans
+        description: >
+          Plan tier, billing interval, currency and list price. Delivered whole: the latest batch is the table. Every landed column as text, as delivered.
+      - name: purchases
+        description: >
+          One-off purchases, by purchase day. Every landed column as text, as delivered.
+        config:
+          event_time: event_date
+      - name: refunds
+        description: >
+          Refunds, by refund day; some arrive late. Every landed column as text, as delivered.
+        config:
+          event_time: event_date
+      - name: subscriptions
+        description: >
+          Subscription changes, by change day. Every landed column as text, as delivered.
         config:
           event_time: event_date

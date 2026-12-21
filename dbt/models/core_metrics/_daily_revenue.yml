@@ -10,178 +10,80 @@ semantic_models:
     defaults:
       agg_time_dimension: event_date
     dimensions:
+      - name: billing_interval
+        type: categorical
+        description: "Billing interval of that subscription: monthly, annual, or none."
+      - name: country_code
+        type: categorical
+        description: Two-letter country of the account (for example DE, US).
+      - name: currency
+        type: categorical
+        description: Currency the amount was originally in (EUR, USD, INR); all metrics are reported in EUR.
       - name: event_date
         type: time
         description: Day the money moved (invoice, purchase, refund or credit date; for chargebacks and fees the original payment's date).
         type_params:
           time_granularity: day
-      - name: parent_org_id
-        type: categorical
-        description: Parent organisation the business unit belongs to.
       - name: org_id
         type: categorical
         description: Business unit (organisation) that serves the account; for a cross-border account this can differ from the region's unit.
       - name: org_name
         type: categorical
         description: Name of the business unit (for example Acme Europe GmbH); one name per org_id.
-      - name: country_code
+      - name: parent_org_id
         type: categorical
-        description: Two-letter country of the account (for example DE, US).
-      - name: region
-        type: categorical
-        description: Sales region of the country.
-      - name: plan_tier
-        type: categorical
-        description: "Plan tier of the subscription active on the event date: starter, pro, enterprise, or none."
-      - name: billing_interval
-        type: categorical
-        description: "Billing interval of that subscription: monthly, annual, or none."
+        description: Parent organisation the business unit belongs to.
       - name: payment_method
         type: categorical
         description: Payment method of the payment the event belongs to (card, ...); the account's method for credits.
-      - name: currency
+      - name: plan_tier
         type: categorical
-        description: Currency the amount was originally in (EUR, USD, INR); all metrics are reported in EUR.
+        description: "Plan tier of the subscription active on the event date: starter, pro, enterprise, or none."
+      - name: region
+        type: categorical
+        description: Sales region of the country.
     measures:
-      - name: gross_billed_eur
-        description: "Gross billed: invoice lines before discount, in EUR."
-        agg: sum
-      - name: purchases_eur
-        description: One-off purchases, in EUR.
-        agg: sum
-      - name: discounts_eur
-        description: Discounts on invoice lines, in EUR (positive).
-        agg: sum
-      - name: credits_eur
-        description: Credits given, in EUR (positive).
-        agg: sum
-      - name: refunds_eur
-        description: Refunds, in EUR (positive).
-        agg: sum
-      - name: lost_chargebacks_eur
-        description: Chargebacks lost, on the original payment's date, in EUR (positive).
+      - name: card_payments
+        description: Number of card payments.
         agg: sum
       - name: chargeback_fees_eur
         description: Chargeback fees, in EUR (positive); not part of net revenue.
         agg: sum
-      - name: invoice_lines
-        description: Number of invoice lines.
-        agg: sum
-      - name: purchases
-        description: Number of purchases.
-        agg: sum
-      - name: card_payments
-        description: Number of card payments.
+      - name: chargebacks_lost
+        description: Number of chargebacks lost, counted on the original card payment's date.
         agg: sum
       - name: chargebacks_opened
         description: Number of chargebacks opened, counted on the original card payment's date.
         agg: sum
-      - name: chargebacks_lost
-        description: Number of chargebacks lost, counted on the original card payment's date.
-        agg: sum
       - name: chargebacks_won
         description: Number of chargebacks won, counted on the original card payment's date.
         agg: sum
+      - name: credits_eur
+        description: Credits given, in EUR (positive).
+        agg: sum
+      - name: discounts_eur
+        description: Discounts on invoice lines, in EUR (positive).
+        agg: sum
+      - name: gross_billed_eur
+        description: "Gross billed: invoice lines before discount, in EUR."
+        agg: sum
+      - name: invoice_lines
+        description: Number of invoice lines.
+        agg: sum
+      - name: lost_chargebacks_eur
+        description: Chargebacks lost, on the original payment's date, in EUR (positive).
+        agg: sum
+      - name: purchases
+        description: Number of purchases.
+        agg: sum
+      - name: purchases_eur
+        description: One-off purchases, in EUR.
+        agg: sum
+      - name: refunds_eur
+        description: Refunds, in EUR (positive).
+        agg: sum
 
 metrics:
-  - name: gross_billed_revenue
-    label: Gross billed revenue
-    description: Invoice lines before discounts, in EUR.
-    type: simple
-    type_params:
-      measure: gross_billed_eur
-    config:
-      meta:
-        owner: ajay
-        certified: true
-        synonyms: ["gross billed", "gross revenue"]
-        currency: EUR
-        revenue_timing: event_date
-
-  - name: purchases_revenue
-    label: Purchases revenue
-    description: One-off purchases, in EUR.
-    type: simple
-    type_params:
-      measure: purchases_eur
-    config:
-      meta:
-        owner: ajay
-        certified: true
-        synonyms: ["purchases", "one-off purchases"]
-        currency: EUR
-        revenue_timing: event_date
-
-  - name: discounts
-    label: Discounts
-    description: Discounts on invoice lines, in EUR (positive; subtracted in net revenue).
-    type: simple
-    type_params:
-      measure: discounts_eur
-    config:
-      meta:
-        owner: ajay
-        certified: true
-        synonyms: ["discount"]
-        currency: EUR
-        revenue_timing: event_date
-
-  - name: credits
-    label: Credits
-    description: Credits given, in EUR (positive; subtracted in net revenue).
-    type: simple
-    type_params:
-      measure: credits_eur
-    config:
-      meta:
-        owner: ajay
-        certified: true
-        synonyms: ["credit"]
-        currency: EUR
-        revenue_timing: event_date
-
-  - name: refunds
-    label: Refunds
-    description: Refunds, in EUR (positive; subtracted in net revenue).
-    type: simple
-    type_params:
-      measure: refunds_eur
-    config:
-      meta:
-        owner: ajay
-        certified: true
-        synonyms: ["refund"]
-        currency: EUR
-        revenue_timing: event_date
-
-  - name: lost_chargebacks
-    label: Lost chargebacks
-    description: Chargebacks lost, on the original payment's date, in EUR (positive; subtracted in net revenue).
-    type: simple
-    type_params:
-      measure: lost_chargebacks_eur
-    config:
-      meta:
-        owner: ajay
-        certified: true
-        synonyms: ["lost chargeback", "chargeback losses"]
-        currency: EUR
-        revenue_timing: event_date
-
-  - name: chargeback_fees
-    label: Chargeback fees
-    description: Fees charged for chargebacks, in EUR (positive; not part of net revenue).
-    type: simple
-    type_params:
-      measure: chargeback_fees_eur
-    config:
-      meta:
-        owner: ajay
-        certified: true
-        synonyms: ["chargeback fee"]
-        currency: EUR
-        revenue_timing: event_date
-
   - name: card_payments
     label: Card payments
     description: Number of card payments.
@@ -195,40 +97,17 @@ metrics:
         synonyms: ["card payment count"]
         revenue_timing: event_date
 
-  - name: chargebacks_opened
-    label: Chargebacks opened
-    description: Number of chargebacks opened, on the original card payment's date.
+  - name: chargeback_fees
+    label: Chargeback fees
+    description: Fees charged for chargebacks, in EUR (positive; not part of net revenue).
     type: simple
     type_params:
-      measure: chargebacks_opened
+      measure: chargeback_fees_eur
     config:
       meta:
         owner: ajay
         certified: true
-        synonyms: ["disputes"]
-        revenue_timing: event_date
-
-  - name: net_revenue
-    label: Net revenue
-    description: >
-      Gross billed + purchases - discounts - credits - refunds - lost chargebacks, in EUR, each
-      amount on its event date at that day's FX rate. Chargeback fees are not included. A card
-      payment that is refunded and lost in a chargeback subtracts twice (ADR-0008).
-    type: derived
-    type_params:
-      expr: gross_billed_revenue + purchases_revenue - discounts - credits - refunds - lost_chargebacks
-      metrics:
-        - name: gross_billed_revenue
-        - name: purchases_revenue
-        - name: discounts
-        - name: credits
-        - name: refunds
-        - name: lost_chargebacks
-    config:
-      meta:
-        owner: ajay
-        certified: true
-        synonyms: ["NR", "NR revenue", "net revenue"]
+        synonyms: ["chargeback fee"]
         currency: EUR
         revenue_timing: event_date
 
@@ -246,4 +125,125 @@ metrics:
         owner: ajay
         certified: true
         synonyms: ["dispute rate", "chargebacks rate"]
+        revenue_timing: event_date
+
+  - name: chargebacks_opened
+    label: Chargebacks opened
+    description: Number of chargebacks opened, on the original card payment's date.
+    type: simple
+    type_params:
+      measure: chargebacks_opened
+    config:
+      meta:
+        owner: ajay
+        certified: true
+        synonyms: ["disputes"]
+        revenue_timing: event_date
+
+  - name: credits
+    label: Credits
+    description: Credits given, in EUR (positive; subtracted in net revenue).
+    type: simple
+    type_params:
+      measure: credits_eur
+    config:
+      meta:
+        owner: ajay
+        certified: true
+        synonyms: ["credit"]
+        currency: EUR
+        revenue_timing: event_date
+
+  - name: discounts
+    label: Discounts
+    description: Discounts on invoice lines, in EUR (positive; subtracted in net revenue).
+    type: simple
+    type_params:
+      measure: discounts_eur
+    config:
+      meta:
+        owner: ajay
+        certified: true
+        synonyms: ["discount"]
+        currency: EUR
+        revenue_timing: event_date
+
+  - name: gross_billed_revenue
+    label: Gross billed revenue
+    description: Invoice lines before discounts, in EUR.
+    type: simple
+    type_params:
+      measure: gross_billed_eur
+    config:
+      meta:
+        owner: ajay
+        certified: true
+        synonyms: ["gross billed", "gross revenue"]
+        currency: EUR
+        revenue_timing: event_date
+
+  - name: lost_chargebacks
+    label: Lost chargebacks
+    description: Chargebacks lost, on the original payment's date, in EUR (positive; subtracted in net revenue).
+    type: simple
+    type_params:
+      measure: lost_chargebacks_eur
+    config:
+      meta:
+        owner: ajay
+        certified: true
+        synonyms: ["lost chargeback", "chargeback losses"]
+        currency: EUR
+        revenue_timing: event_date
+
+  - name: net_revenue
+    label: Net revenue
+    description: >
+      Gross billed + purchases - discounts - credits - refunds - lost chargebacks, in EUR, each
+      amount on its event date at that day's FX rate. Chargeback fees are not included. A card
+      payment that is refunded and lost in a chargeback subtracts twice (ADR-0008).
+    type: derived
+    type_params:
+      expr: gross_billed_revenue + purchases_revenue - discounts - credits - refunds - lost_chargebacks
+      metrics:
+        - name: credits
+        - name: discounts
+        - name: gross_billed_revenue
+        - name: lost_chargebacks
+        - name: purchases_revenue
+        - name: refunds
+    config:
+      meta:
+        owner: ajay
+        certified: true
+        synonyms: ["NR", "NR revenue", "net revenue"]
+        currency: EUR
+        revenue_timing: event_date
+
+  - name: purchases_revenue
+    label: Purchases revenue
+    description: One-off purchases, in EUR.
+    type: simple
+    type_params:
+      measure: purchases_eur
+    config:
+      meta:
+        owner: ajay
+        certified: true
+        synonyms: ["purchases", "one-off purchases"]
+        currency: EUR
+        revenue_timing: event_date
+
+  - name: refunds
+    label: Refunds
+    description: Refunds, in EUR (positive; subtracted in net revenue).
+    type: simple
+    type_params:
+      measure: refunds_eur
+    config:
+      meta:
+        owner: ajay
+        certified: true
+        synonyms: ["refund"]
+        currency: EUR
         revenue_timing: event_date

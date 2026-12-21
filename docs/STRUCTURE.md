@@ -13,6 +13,7 @@ metrics-platform/
 ├── pyproject.toml            Python dependencies, ruff config, README package-table descriptions
 ├── uv.lock                   Exact locked versions (never edit by hand: `uv lock`)
 ├── .python-version           Python 3.12
+├── .pre-commit-config.yaml   Git hook: `make lint` before every commit (installed by `make install` / `make hooks`)
 │
 ├── dbt/                      dbt project: the lake's layers (dbt/README.md: project settings)
 │   ├── dbt_project.yml       Project settings: folder → schema, lake_start_date, telemetry off
@@ -44,6 +45,7 @@ metrics-platform/
 │   ├── services.sh           Start / stop / health-check services; the ✓ / ✗ summaries
 │   ├── fresh.py              `make run` FRESH=1: wipe the derived data, drop the ClickHouse database, record the build in Dagster's history (`record-build`), print the Data line
 │   ├── lake.py               Read-only SQL on the lake (make tables / show / sql)
+│   ├── sort_dbt_yaml.py      Sorts the dbt YAML under dbt/models/ by name (make format; make lint runs --check)
 │   └── update_readme_packages.py   Regenerates the README package table from uv.lock
 │
 ├── tests/                    pytest suite (make test)
@@ -64,6 +66,7 @@ metrics-platform/
 │   ├── test_generator.py     SaaS generator: determinism, integrity, FX, cross-border share, money consistency, late refunds and credits, chargeback lifecycle, drop equals a full generation
 │   ├── test_fresh.py         The wipe step of make run (exact paths, dagster.yaml stays); record-build (a late day reaches core_metrics only with it); the Data line without data; the generator's default start; a dropped day with no sparse-table rows still reaches core_metrics
 │   ├── test_landing_sensor.py Landing sensor, evaluated directly
+│   ├── test_sort_dbt_yaml.py The dbt YAML sort: every named list by name, sections in order, comments move with their item, --check
 │   ├── test_auto_refresh.py  Automation conditions, evaluated directly (daily days, whole tables)
 │   ├── test_metrics_api.py   Metrics API: every endpoint on the revenue fixture lake, golden values, sandbox
 │   ├── test_mcp_server.py    MCP tools through the MCP SDK client, in-process and over stdio
