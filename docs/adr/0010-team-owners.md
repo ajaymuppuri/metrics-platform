@@ -8,7 +8,7 @@ Two teams can mean different things by the same word: "revenue" is `net_revenue`
 ## Decision
 - **The teams are `finance`, `growth`, `product` and `sales`.** They are dummies, until this is used at a real company.
 - **The only list is the dbt `groups` in `dbt/models/_teams.yml`.** dbt writes groups into `dbt/target/manifest.json`, which metrics-copilot already plans to read for its knowledge graph. It reads the teams from there and keeps no copy.
-- **Python builds its `Team` enum from that file** when `packages/metrics_api/teams.py` is imported. The Metrics API types `owner` with it, so its OpenAPI schema lists the teams.
+- **Python builds its `Team` enum from that file** when `packages/metrics_api/teams.py` is imported. The Metrics API's OpenAPI schema lists the teams from it.
 - **`meta.owner` of every metric is one of those teams**, and a test fails if it isn't. The Metrics API and the MCP server already publish `owner`, so no field is added.
 
 | Team | Owns |
@@ -32,5 +32,5 @@ Two teams can mean different things by the same word: "revenue" is `net_revenue`
 ## Consequences
 - Adding a team is one edit, in `_teams.yml`. metrics-copilot gets it when its pinned commit moves. Renaming or removing one also means giving what it owned a new owner.
 - Real teams replace the dummies in that file, plus the owners.
-- The API needs `dbt/models/_teams.yml` when it starts, and a restart to see a new team. It already needs dbt's artifacts.
-- An owner outside the list makes the API's response invalid, so the test has to catch it first.
+- The API needs `dbt/models/_teams.yml` when it starts. Its docs list a new team after a restart.
+- The API passes on the owner in dbt's artifacts without checking it. It re-reads those while it runs, so an owner can be newer than its list of teams, and refusing it would break `GET /metrics` for every metric. `tests/test_teams.py` does the checking.

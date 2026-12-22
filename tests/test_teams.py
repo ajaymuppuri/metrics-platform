@@ -89,4 +89,6 @@ def test_every_metrics_and_report_model_is_owned_by_a_team(manifest):
 
 
 def test_the_api_schema_lists_the_teams():
-    assert create_app().openapi()["components"]["schemas"]["Team"]["enum"] == list(Team)
+    schemas = create_app().openapi()["components"]["schemas"]
+    owner = schemas["MetricSummary"]["properties"]["owner"]
+    assert owner["anyOf"][0] == {"type": "string", "enum": list(Team)}

@@ -18,7 +18,7 @@ from typing import Annotated, Any
 
 from fastapi import Body, FastAPI, Path, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
 
 from metrics_api.service import MetricQuery, MetricsError, MetricsService
 from metrics_api.teams import Team
@@ -99,12 +99,18 @@ class HealthResponse(BaseModel):
     limits: Limits
 
 
+# The docs list the teams, but a response isn't checked against them: `Team` is read when the API
+# starts, and dbt's artifacts are re-read while it runs, so an owner can be newer than `Team`.
+# tests/test_teams.py checks that every metric's owner is a team.
+Owner = Annotated[str, WithJsonSchema({"type": "string", "enum": [str(t) for t in Team]})]
+
+
 class MetricSummary(BaseModel):
     name: str = Field(description="The metric's name in dbt", examples=["net_revenue"])
     label: str | None
     description: str | None
     type: str = Field(description="simple, derived, ratio, …", examples=["simple"])
-    owner: Team | None = Field(
+    owner: Owner | None = Field(
         description="The team that owns the definition", examples=["finance"]
     )
     certified: bool | None

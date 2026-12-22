@@ -1,7 +1,8 @@
 """The teams that can own a metric or a model (ADR-0010).
 
 The only list is dbt's: `groups` in `dbt/models/_teams.yml`. `Team` is built from that file
-when this module is imported, so a new team needs no change here. Restart the API to pick it up.
+when this module is imported, so a new team needs no change here. The API's docs list it after a
+restart; its responses pass on whatever owner dbt has.
 """
 
 from __future__ import annotations
