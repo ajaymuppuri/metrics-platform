@@ -41,7 +41,7 @@ Always go through `make`; run `make` alone to list targets.
 - **raw is loaded, not built:** `packages/orchestration/raw_loader.py` replaces a day of `raw.<table>` from `data/landing/<table>/event_date=<day>/batch-NNNN.csv`. dbt declares raw tables as sources. Landing files are never edited in place: a delivery is a new batch file, an undo deletes the batch.
 - **The YAML is sorted by name.** Every list of named items (groups, models, sources and tables, columns, semantic models, entities, dimensions, measures, metrics) is A to Z, and the sections come in the order `version`, `groups`, `sources`, `models`, `semantic_models`, `metrics`. `make format` sorts it and `make lint` fails on an unsorted file. `data_tests` and lists of values keep their written order.
 - **Metric definitions** live in YAML next to the `core_metrics` table they describe. A new dimension must exist in that table first.
-- **Owners are teams** (ADR-0010): a metric's `meta.owner` and the `config: group:` of a `core_metrics` or `presentation` model. The teams are listed twice, in `dbt/models/_teams.yml` for dbt and in the `Team` enum in `packages/metrics_api/teams.py`: change both, and `tests/test_teams.py`. metrics-copilot reads the list from dbt's manifest.
+- **Owners are teams** (ADR-0010): a metric's `meta.owner` and the `config: group:` of a `core_metrics` or `presentation` model. The only list of teams is `dbt/models/_teams.yml`: the `Team` enum in `packages/metrics_api/teams.py` is built from it, and metrics-copilot reads it from dbt's manifest. Never write the list a second time. A changed owner also changes `tests/test_teams.py`.
 
 ## Dagster rules
 

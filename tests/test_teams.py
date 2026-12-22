@@ -1,4 +1,4 @@
-"""Teams (ADR-0010): one list in Python and dbt, and a team that owns every metric and model.
+"""Teams (ADR-0010): one list, in dbt, that Python reads; a team owns every metric and model.
 
 Reads dbt/target/manifest.json, which conftest.py rewrites before the tests start.
 """
@@ -15,9 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "packages"))
 
 from metrics_api.app import create_app
-from metrics_api.teams import Team
-
-TEAMS = ["finance", "growth", "product", "sales"]
+from metrics_api.teams import Team, load_teams
 
 # 8 + 4 + 0 + 3 = 15 metrics. Product owns none on purpose (ADR-0010).
 METRIC_OWNERS = {
@@ -52,14 +50,33 @@ def manifest() -> dict:
     return json.loads((ROOT / "dbt" / "target" / "manifest.json").read_text())
 
 
-def test_python_and_dbt_have_the_same_teams(manifest):
-    assert sorted(Team) == TEAMS
-    assert sorted(g["name"] for g in manifest["groups"].values()) == TEAMS
+def test_load_teams_reads_the_dbt_groups(tmp_path):
+    path = tmp_path / "_teams.yml"
+    path.write_text(
+        "version: 2\ngroups:\n"
+        "  - name: finance\n    owner: {name: Finance}\n"
+        "  - name: marketing\n    owner: {name: Marketing}\n"
+    )
+    assert load_teams(path) == ["finance", "marketing"]
+
+
+@pytest.mark.parametrize("text", ["", "version: 2\n", "version: 2\ngroups: []\n"])
+def test_a_file_without_teams_is_an_error(tmp_path, text):
+    path = tmp_path / "_teams.yml"
+    path.write_text(text)
+    with pytest.raises(ValueError, match="declares no teams"):
+        load_teams(path)
+
+
+def test_python_has_the_teams_dbt_has(manifest):
+    """dbt's own reading of the file, so a group declared in another file is caught too."""
+    assert sorted(Team) == sorted(g["name"] for g in manifest["groups"].values())
 
 
 def test_every_metric_is_owned_by_a_team(manifest):
     owners = {m["name"]: m["config"]["meta"].get("owner") for m in manifest["metrics"].values()}
     assert owners == METRIC_OWNERS
+    assert set(owners.values()) <= set(Team)
 
 
 def test_every_metrics_and_report_model_is_owned_by_a_team(manifest):
@@ -72,4 +89,4 @@ def test_every_metrics_and_report_model_is_owned_by_a_team(manifest):
 
 
 def test_the_api_schema_lists_the_teams():
-    assert create_app().openapi()["components"]["schemas"]["Team"]["enum"] == TEAMS
+    assert create_app().openapi()["components"]["schemas"]["Team"]["enum"] == list(Team)

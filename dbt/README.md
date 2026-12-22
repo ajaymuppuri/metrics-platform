@@ -38,7 +38,7 @@ Every `.yml` under `models/` is kept in one order by `scripts/sort_dbt_yaml.py`,
 
 ## Teams (`models/_teams.yml`)
 
-The dbt `groups` are the teams that can own something: `finance`, `growth`, `product` and `sales`, dummies for now ([ADR-0010](../docs/adr/0010-team-owners.md)). A metric names its team in `meta.owner`, a `core_metrics` or `presentation` model in `config: group:`. dbt refuses an unknown group on a model; `tests/test_teams.py` checks the metrics, and that the list equals the `Team` enum in `packages/metrics_api/teams.py`. `raw`, `base` and the time spine have no team.
+The dbt `groups` in this file are the teams that can own something, dummies for now ([ADR-0010](../docs/adr/0010-team-owners.md)). It is the only list: Python builds its `Team` enum from it (`packages/metrics_api/teams.py`), and metrics-copilot reads it from dbt's manifest. To add a team, add it here. A metric names its team in `meta.owner`, a `core_metrics` or `presentation` model in `config: group:`. dbt refuses an unknown group on a model; `tests/test_teams.py` checks the metrics. `raw`, `base` and the time spine have no team.
 
 ## Project settings (`dbt_project.yml`)
 

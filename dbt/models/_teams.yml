@@ -1,7 +1,8 @@
 version: 2
 
 # The teams that can own a metric (`meta.owner`) or a model (`config.group`). Dummy teams for now
-# (ADR-0010). The same list is the `Team` enum in packages/metrics_api/teams.py: change both.
+# (ADR-0010). This is the only list: Python (packages/metrics_api/teams.py) and metrics-copilot
+# read it, so a new team is added here and nowhere else.
 
 groups:
   - name: finance
