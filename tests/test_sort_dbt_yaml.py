@@ -224,6 +224,36 @@ def run(*args):
     )
 
 
+def test_groups_are_sorted_and_come_before_models():
+    text = """\
+version: 2
+models:
+  - name: m
+groups:
+  - name: sales
+    owner:
+      name: Sales
+  - name: finance
+    owner:
+      name: Finance
+"""
+    assert (
+        sort_dbt_yaml.sorted_text(text)
+        == """\
+version: 2
+groups:
+  - name: finance
+    owner:
+      name: Finance
+  - name: sales
+    owner:
+      name: Sales
+models:
+  - name: m
+"""
+    )
+
+
 def test_check_fails_on_an_unsorted_file_and_changes_nothing(tmp_path):
     path = tmp_path / "_unsorted.yml"
     path.write_text(UNSORTED)

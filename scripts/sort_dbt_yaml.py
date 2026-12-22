@@ -5,11 +5,11 @@
     uv run python scripts/sort_dbt_yaml.py FILE ...  # only these files
 
 Rules:
-- Every list whose items all have a `name` is sorted by name, at every level: models,
+- Every list whose items all have a `name` is sorted by name, at every level: groups, models,
   sources and their tables, columns, semantic models, entities, dimensions, measures,
   metrics, and a derived metric's input metrics.
-- Top-level sections come in a fixed order: version, sources, models, semantic_models,
-  metrics; any other section follows in its written order.
+- Top-level sections come in a fixed order: version, groups, sources, models,
+  semantic_models, metrics; any other section follows in its written order.
 - Lists without names keep their written order: data_tests, and lists of values such as
   synonyms or accepted values. So do the keys inside each item (`name` stays first).
 - The files are written back with ruamel's layout (2-space indent, `- ` lists indented under
@@ -33,7 +33,7 @@ from ruamel.yaml.tokens import CommentToken
 
 ROOT = Path(__file__).resolve().parent.parent
 MODELS = ROOT / "dbt" / "models"
-TOP_LEVEL_ORDER = ["version", "sources", "models", "semantic_models", "metrics"]
+TOP_LEVEL_ORDER = ["version", "groups", "sources", "models", "semantic_models", "metrics"]
 UNSORTED_KEYS = {"data_tests", "tests"}
 
 

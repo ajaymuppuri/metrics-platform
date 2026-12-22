@@ -60,12 +60,9 @@ Imports the exposures and trial starts that the [exp-assignments](https://github
 
 ---
 
-## Team owners (issue #75)
+## Team owners (issue #75) ✅
 
-Every metric gets a team as its owner, from one list of dummy teams (`finance`, `growth`, `product`, `sales`) declared as dbt `groups` in `dbt/models/_teams.yml`. metrics-copilot reads the same list to answer with the asker's team's definition. The decision and who owns what are in [ADR-0010](adr/0010-team-owners.md).
-
-1. Decision record and docs (ADR-0010; docs only) ✅
-2. #75 `_teams.yml`, the owners of all 15 metrics, and a test that every owner is a declared team. metrics-copilot's Phase 1 team issues wait for it.
+Every metric has a team as its owner, and so has every `core_metrics` and `presentation` table except the time spine. The dummy teams (`finance`, `growth`, `product`, `sales`) are dbt `groups` in `dbt/models/_teams.yml` and the `Team` enum in `packages/metrics_api/teams.py`; a test keeps the two equal. metrics-copilot's Phase 1 reads them from dbt's manifest, to answer with the asker's team's definition. Who owns what is in [ADR-0010](adr/0010-team-owners.md).
 
 **Out of scope:** real teams or people, access rules, and new metrics.
 

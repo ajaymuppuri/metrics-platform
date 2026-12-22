@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from metrics_api.service import MetricQuery, MetricsError, MetricsService
+from metrics_api.teams import Team
 
 DESCRIPTION = """\
 MetricFlow metric definitions, lineage and governed SQL on the local lake.
@@ -103,7 +104,9 @@ class MetricSummary(BaseModel):
     label: str | None
     description: str | None
     type: str = Field(description="simple, derived, ratio, …", examples=["simple"])
-    owner: str | None = Field(examples=["ajay"])
+    owner: Team | None = Field(
+        description="The team that owns the definition", examples=["finance"]
+    )
     certified: bool | None
     synonyms: list[str] = Field(description="Other names people use for it", examples=[["SR"]])
     currency: str | None = Field(examples=["EUR"])

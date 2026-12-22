@@ -29,12 +29,16 @@ Don't `cd dbt && dbt ...` by hand: the lake's catalog stores the absolute path o
 
 Every `.yml` under `models/` is kept in one order by `scripts/sort_dbt_yaml.py`, so a new column, dimension or metric always has one place to go:
 
-- Every list whose items have a `name` is sorted A to Z at every level: models, sources and their tables, columns, semantic models, entities, dimensions, measures, metrics, and a derived metric's input metrics.
-- The top-level sections come in the order `version`, `sources`, `models`, `semantic_models`, `metrics`.
+- Every list whose items have a `name` is sorted A to Z at every level: groups, models, sources and their tables, columns, semantic models, entities, dimensions, measures, metrics, and a derived metric's input metrics.
+- The top-level sections come in the order `version`, `groups`, `sources`, `models`, `semantic_models`, `metrics`.
 - `data_tests`, lists of values (`synonyms`, accepted `values`) and the keys inside an item keep their written order.
 - A comment on the line above an item moves with the item. Blank lines between items stay where they are.
 
 `make format` sorts the files; `make lint` (and so `make test`, CI and the pre-commit hook) fails on an unsorted one. Columns therefore don't follow the SQL's column order, and metrics don't follow the net revenue formula: a derived metric's `expr` is where the formula reads.
+
+## Teams (`models/_teams.yml`)
+
+The dbt `groups` are the teams that can own something: `finance`, `growth`, `product` and `sales`, dummies for now ([ADR-0010](../docs/adr/0010-team-owners.md)). A metric names its team in `meta.owner`, a `core_metrics` or `presentation` model in `config: group:`. dbt refuses an unknown group on a model; `tests/test_teams.py` checks the metrics, and that the list equals the `Team` enum in `packages/metrics_api/teams.py`. `raw`, `base` and the time spine have no team.
 
 ## Project settings (`dbt_project.yml`)
 

@@ -78,7 +78,7 @@ def test_metrics_lists_one_flat_object_per_metric(client: TestClient):
             " (ADR-0008).\n"
         ),
         "type": "derived",
-        "owner": "ajay",
+        "owner": "finance",
         "certified": True,
         "synonyms": ["NR", "NR revenue", "net revenue"],
         "currency": "EUR",

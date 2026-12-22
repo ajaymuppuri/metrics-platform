@@ -47,6 +47,10 @@ Every event table in this layer uses the same block:
 
 The model's YAML repeats `config: event_time: event_date` so that models reading this one can also filter to the batch's day.
 
+### Owning team (`config: group:`)
+
+Set in the model's YAML: `finance` for `daily_revenue`. The teams are the dbt groups in `models/_teams.yml` (ADR-0010).
+
 Presentation tables aren't a source of truth, but they are still rebuilt by day: a late refund for one day then refreshes only that day's report row, the same way it flows through every other layer.
 
 ### Tests in the YAML
