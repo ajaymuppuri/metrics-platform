@@ -92,7 +92,7 @@ metrics:
       measure: card_payments
     config:
       meta:
-        owner: ajay
+        owner: finance
         certified: true
         synonyms: ["card payment count"]
         revenue_timing: event_date
@@ -105,7 +105,7 @@ metrics:
       measure: chargeback_fees_eur
     config:
       meta:
-        owner: ajay
+        owner: finance
         certified: true
         synonyms: ["chargeback fee"]
         currency: EUR
@@ -122,7 +122,7 @@ metrics:
       denominator: card_payments
     config:
       meta:
-        owner: ajay
+        owner: finance
         certified: true
         synonyms: ["dispute rate", "chargebacks rate"]
         revenue_timing: event_date
@@ -135,7 +135,7 @@ metrics:
       measure: chargebacks_opened
     config:
       meta:
-        owner: ajay
+        owner: finance
         certified: true
         synonyms: ["disputes"]
         revenue_timing: event_date
@@ -148,7 +148,7 @@ metrics:
       measure: credits_eur
     config:
       meta:
-        owner: ajay
+        owner: finance
         certified: true
         synonyms: ["credit"]
         currency: EUR
@@ -162,7 +162,7 @@ metrics:
       measure: discounts_eur
     config:
       meta:
-        owner: ajay
+        owner: sales
         certified: true
         synonyms: ["discount"]
         currency: EUR
@@ -176,7 +176,7 @@ metrics:
       measure: gross_billed_eur
     config:
       meta:
-        owner: ajay
+        owner: sales
         certified: true
         synonyms: ["gross billed", "gross revenue"]
         currency: EUR
@@ -190,7 +190,7 @@ metrics:
       measure: lost_chargebacks_eur
     config:
       meta:
-        owner: ajay
+        owner: finance
         certified: true
         synonyms: ["lost chargeback", "chargeback losses"]
         currency: EUR
@@ -214,7 +214,7 @@ metrics:
         - name: refunds
     config:
       meta:
-        owner: ajay
+        owner: finance
         certified: true
         synonyms: ["NR", "NR revenue", "net revenue"]
         currency: EUR
@@ -228,7 +228,7 @@ metrics:
       measure: purchases_eur
     config:
       meta:
-        owner: ajay
+        owner: sales
         certified: true
         synonyms: ["purchases", "one-off purchases"]
         currency: EUR
@@ -242,7 +242,7 @@ metrics:
       measure: refunds_eur
     config:
       meta:
-        owner: ajay
+        owner: finance
         certified: true
         synonyms: ["refund"]
         currency: EUR

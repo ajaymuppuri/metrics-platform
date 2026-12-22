@@ -7,6 +7,7 @@ models:
       Table presentation.daily_revenue.
     config:
       event_time: event_date
+      group: finance
     data_tests:
       - unique:
           column_name: "event_date || '|' || org_id"

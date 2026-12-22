@@ -108,6 +108,11 @@ def test_describe_metric_includes_lineage(server):
     assert lineage["raw.invoice_lines"] == []
 
 
+def test_describe_metric_names_the_owning_team(server):
+    content = call(server, "describe_metric", name="gross_billed_revenue").structured_content
+    assert content["owner"] == "sales"
+
+
 def test_describe_metric_includes_the_sql_by_day(server):
     sql = call(server, "describe_metric", name="net_revenue").structured_content["sql"]
     assert "SUM(gross_billed_eur)" in sql

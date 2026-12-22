@@ -7,6 +7,8 @@ test_core_metrics.py.
 
 from __future__ import annotations
 
+import json
+import shutil
 import sys
 from decimal import Decimal
 from pathlib import Path
@@ -78,7 +80,7 @@ def test_metrics_lists_one_flat_object_per_metric(client: TestClient):
             " (ADR-0008).\n"
         ),
         "type": "derived",
-        "owner": "ajay",
+        "owner": "finance",
         "certified": True,
         "synonyms": ["NR", "NR revenue", "net revenue"],
         "currency": "EUR",
@@ -92,6 +94,26 @@ def test_metrics_search_matches_names_labels_and_synonyms(client: TestClient, se
     # Other metrics' descriptions mention net revenue too: the exact matches come first.
     found = client.get("/metrics", params={"search": search}).json()
     assert found[0]["name"] == "net_revenue"
+
+
+def test_a_metric_has_its_teams_name_as_owner(client: TestClient):
+    assert client.get("/metrics/gross_billed_revenue").json()["owner"] == "sales"
+
+
+def test_an_owner_this_process_does_not_know_is_still_served(lake: Path, tmp_path: Path):
+    """dbt's artifacts are re-read while the API runs, the teams only when it starts. So a new
+    team's metric, or artifacts from before a `git pull`, can name a team it doesn't know."""
+    target = tmp_path / "target"
+    shutil.copytree(dbt_target(lake), target)
+    path = target / "semantic_manifest.json"
+    manifest = json.loads(path.read_text())
+    metric = next(m for m in manifest["metrics"] if m["name"] == "refunds")
+    metric["config"]["meta"]["owner"] = "marketing"
+    path.write_text(json.dumps(manifest))
+    client = TestClient(create_app(MetricsService(Settings(data_dir=lake, dbt_target=target))))
+    owners = {m["name"]: m["owner"] for m in client.get("/metrics").json()}
+    assert (owners["refunds"], owners["credits"]) == ("marketing", "finance")
+    assert client.get("/metrics/refunds").json()["owner"] == "marketing"
 
 
 def test_metrics_search_with_no_match_is_empty(client: TestClient):

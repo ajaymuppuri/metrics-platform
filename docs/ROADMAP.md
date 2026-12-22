@@ -60,6 +60,14 @@ Imports the exposures and trial starts that the [exp-assignments](https://github
 
 ---
 
+## Team owners (issue #75) ✅
+
+Every metric has a team as its owner, and so has every `core_metrics` and `presentation` table except the time spine. The dummy teams are dbt `groups` in `dbt/models/_teams.yml`, the only list; Python builds its `Team` enum from that file. metrics-copilot's Phase 1 reads them from dbt's manifest, to answer with the asker's team's definition. Who owns what is in [ADR-0010](adr/0010-team-owners.md).
+
+**Out of scope:** real teams or people, access rules, and new metrics.
+
+---
+
 ## PR 5 — Dagster orchestration
 
 Folded into the revenue data epic (#25).

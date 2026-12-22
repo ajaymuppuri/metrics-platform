@@ -20,6 +20,7 @@ metrics-platform/
 │   ├── profiles.yml          Connection: in-memory DuckDB + DuckLake lake attached as `lake`
 │   ├── macros/               generate_schema_name, generate_alias_name (naming rules)
 │   └── models/               One folder per layer, each with a README
+│       ├── _teams.yml        The teams that own metrics and models, as dbt groups; the only list (ADR-0010)
 │       ├── raw/              `raw`: dbt source declarations (_raw_sources.yml); loaded by the raw loader
 │       ├── base/             `base`: typed, cleaned, deduplicated; reads raw
 │       ├── core_metrics/     `core_metrics`: rollups + MetricFlow semantic models and metrics; reads base
@@ -31,6 +32,7 @@ metrics-platform/
 │   │   └── saas.py           The SaaS simulation (reference data, FX rates, accounts, subscriptions, invoice lines, purchases, payments, refunds, credits, chargebacks); no file writing
 │   ├── metrics_api/          Metrics API (make api)
 │   │   ├── service.py        MetricFlow adapter: definitions, lineage, compile, read-only run, experiment results and their statistics (MCP uses it too)
+│   │   ├── teams.py          `Team` enum, built from dbt/models/_teams.yml when imported
 │   │   └── app.py            FastAPI endpoints over service.py, including /experiments
 │   ├── mcp_server/
 │   │   └── server.py         MCP server for Claude (stdio): five read-only tools over metrics_api/service.py
@@ -67,6 +69,7 @@ metrics-platform/
 │   ├── test_fresh.py         The wipe step of make run (exact paths, dagster.yaml stays); record-build (a late day reaches core_metrics only with it); the Data line without data; the generator's default start; a dropped day with no sparse-table rows still reaches core_metrics
 │   ├── test_landing_sensor.py Landing sensor, evaluated directly
 │   ├── test_sort_dbt_yaml.py The dbt YAML sort: every named list by name, sections in order, comments move with their item, --check
+│   ├── test_teams.py         Teams: Python reads the dbt groups; the owner of every metric and of every core_metrics and presentation model
 │   ├── test_auto_refresh.py  Automation conditions, evaluated directly (daily days, whole tables)
 │   ├── test_metrics_api.py   Metrics API: every endpoint on the revenue fixture lake, golden values, sandbox
 │   ├── test_mcp_server.py    MCP tools through the MCP SDK client, in-process and over stdio
@@ -114,6 +117,7 @@ metrics-platform/
 | Metric or semantic model | YAML next to its table in `dbt/models/core_metrics/` | Dimensions must exist in the table; `make mf ARGS="validate-configs"` |
 | ClickHouse copy of a new daily `core_metrics` table | Nothing in Dagster: the asset follows the dbt model. Add `packages/orchestration/clickhouse/core_metrics/<table>.sql` | Column types match the dbt model; `tests/test_orchestration.py` fails without the file |
 | Report table | `dbt/models/presentation/presentation_<table>.sql` | No new logic |
+| Team that owns metrics or models | `dbt/models/_teams.yml`, the only list | Python and metrics-copilot read it. If it takes over a metric or model, change the owner there and in `tests/test_teams.py` |
 | dbt macro | `dbt/macros/` | `dbt/README.md` macros table |
 | Python component (generator, API, MCP server) | `packages/<name>/` | See ROADMAP for which PR adds it |
 | Dagster asset, sensor or schedule | `packages/orchestration/definitions.py` | Lake-writing assets use `pool="lake_writer"`. dbt models become assets automatically: don't define them by hand |

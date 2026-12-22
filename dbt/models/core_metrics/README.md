@@ -104,6 +104,10 @@ Every event table in this layer uses the same block:
 
 The model's YAML repeats `config: event_time: event_date` so that models reading this one can also filter to the batch's day.
 
+### Owning team (`config: group:`)
+
+Set in the model's YAML: `finance` for `revenue_events` and `daily_revenue`, `growth` for `experiment_visitors`. The time spine has none. The teams are the dbt groups in `models/_teams.yml` (ADR-0010).
+
 ### Tests in the YAML
 
 | Test | On | What it checks |
@@ -177,4 +181,4 @@ MetricFlow's definitions sit next to the tables they describe.
 | `metrics[].type` | `simple` | A metric that is exactly one measure. |
 | `metrics[].type_params.measure` | `gross_billed_eur` | The measure behind `gross_billed_revenue`. |
 | `metrics[].label`, `description` | text | Shown to people and to the Metrics API / Claude. |
-| `metrics[].config.meta` | `owner`, `certified`, `synonyms`, `currency`, `revenue_timing` | Governance fields (DESIGN.md §6). The Metrics API publishes them; `synonyms` let `/metrics?search=` (and Claude) find a metric by the names people use. |
+| `metrics[].config.meta` | `owner`, `certified`, `synonyms`, `currency`, `revenue_timing` | Governance fields (DESIGN.md §6). `owner` is a team from `models/_teams.yml` (ADR-0010). The Metrics API publishes them; `synonyms` let `/metrics?search=` (and Claude) find a metric by the names people use. |

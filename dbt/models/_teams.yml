@@ -1,0 +1,26 @@
+version: 2
+
+# The teams that can own a metric (`meta.owner`) or a model (`config.group`). Dummy teams for now
+# (ADR-0010). This is the only list: Python (packages/metrics_api/teams.py) and metrics-copilot
+# read it, so a new team is added here and nowhere else.
+
+groups:
+  - name: finance
+    description: Dummy team. Money that was kept, returned or disputed, and net revenue.
+    owner:
+      name: Finance
+
+  - name: growth
+    description: Dummy team. Experiments.
+    owner:
+      name: Growth
+
+  - name: product
+    description: Dummy team. Owns no metric or model yet.
+    owner:
+      name: Product
+
+  - name: sales
+    description: Dummy team. What was billed and sold, and discounts.
+    owner:
+      name: Sales
