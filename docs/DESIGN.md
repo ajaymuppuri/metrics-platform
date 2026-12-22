@@ -198,6 +198,8 @@ meta:
   revenue_timing: event_date
 ```
 
+**Planned (#75, [ADR-0010](adr/0010-team-owners.md)):** `owner` becomes a team (`finance`, `growth`, `product` or `sales`, dummies for now) instead of a person. The teams are declared once, as dbt `groups` in `dbt/models/_teams.yml`, and metrics-copilot reads the same list from `manifest.json`.
+
 Validation: `mf validate-configs` plus **golden queries**, where MetricFlow output is compared with hand-written SQL on the seeded dataset.
 
 Because the semantic models sit on a rollup, metrics can only be sliced by the rollup's dimensions. Adding a dimension means adding it to `core_metrics.daily_revenue` first.
@@ -425,3 +427,4 @@ GitHub Actions on every PR, running the same Makefile targets:
 - [ADR-0007](adr/0007-clickhouse-analysis-sink.md) — Local ClickHouse as an analysis sink for the core metrics layer
 - [ADR-0008](adr/0008-revenue-data-model.md) — Revenue data model: parent group, EUR/USD/INR with synthetic FX, event-level revenue
 - [ADR-0009](adr/0009-experiment-results.md) — Experiment results from the exp-assignments app: landing contract, folder owners, attribution, statistics
+- [ADR-0010](adr/0010-team-owners.md) — One list of dummy teams as dbt groups, shared with metrics-copilot, and a team owner on every metric

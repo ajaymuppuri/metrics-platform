@@ -133,3 +133,4 @@ Don't create these early or somewhere else; they belong to the roadmap PR shown.
 |---|---|
 | Raw assets and landing sensor for every declared source table (in `packages/orchestration/`) | Epic #25 (#30): generic raw tables |
 | `core_metrics.revenue_events`, `core_metrics.daily_revenue`, `presentation.daily_revenue` | Epic #25 (#32–#33): core metrics and presentation |
+| `dbt/models/_teams.yml` (the list of teams, as dbt `groups`) | #75 (ADR-0010) |

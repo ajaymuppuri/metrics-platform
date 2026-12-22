@@ -60,6 +60,17 @@ Imports the exposures and trial starts that the [exp-assignments](https://github
 
 ---
 
+## Team owners (issue #75)
+
+Every metric gets a team as its owner, from one list of dummy teams (`finance`, `growth`, `product`, `sales`) declared as dbt `groups` in `dbt/models/_teams.yml`. metrics-copilot reads the same list to answer with the asker's team's definition. The decision and who owns what are in [ADR-0010](adr/0010-team-owners.md).
+
+1. Decision record and docs (ADR-0010; docs only) ✅
+2. #75 `_teams.yml`, the owners of all 15 metrics, and a test that every owner is a declared team. metrics-copilot's Phase 1 team issues wait for it.
+
+**Out of scope:** real teams or people, access rules, and new metrics.
+
+---
+
 ## PR 5 — Dagster orchestration
 
 Folded into the revenue data epic (#25).
