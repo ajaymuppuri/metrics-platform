@@ -1,4 +1,4 @@
-# ADR-0011: Post agents' reviews as ajay-reviewer-bot, through a workflow
+# ADR-0011: Post agents' reviews and replies as ajay-reviewer-bot, through a workflow
 
 Status: Accepted (2026-12-24)
 
