@@ -1,12 +1,13 @@
-# Posts a pull request review as the GitHub App ajay-reviewer-bot, so an agent's
-# review doesn't appear under Ajay's name. An agent starts it with the command in
-# AGENTS.md ("Posting a review"). It runs here because a Claude cloud session
-# can't sign in as the app: its network proxy sends every GitHub call as Ajay.
-# It only ever posts a comment review, never GitHub's own "Approve".
+# Posts a pull request review, or a reply to a review comment, as the GitHub App
+# ajay-reviewer-bot, so an agent's words don't appear under Ajay's name. An agent
+# starts it with the command in AGENTS.md ("Posting a review or a reply"). It runs
+# here because a Claude cloud session can't sign in as the app: its network proxy
+# sends every GitHub call as Ajay.
+# Its reviews are always comment reviews, never GitHub's own "Approve".
 # Needs two repository secrets: REVIEWER_APP_ID, and REVIEWER_APP_KEY (the app's
 # private key: the whole .pem file).
 name: bot-review
-run-name: "Review of PR #${{ inputs.pr }}"
+run-name: "${{ inputs.reply_to && 'Reply on' || 'Review of' }} PR #${{ inputs.pr }}"
 
 on:
   workflow_dispatch:
@@ -15,16 +16,17 @@ on:
         description: Pull request number
         required: true
       commit:
-        description: Full SHA of the commit that was reviewed
-        required: true
+        description: Full SHA of the commit that was reviewed (for a review)
       body:
-        description: The review, in Markdown (the harness reviewer's marker stays its first line)
+        description: The review or reply, in Markdown (in a review, the harness reviewer's marker stays its first line)
         required: true
       comments:
         description: 'Optional line comments, as JSON: [{"path": "...", "line": 1, "side": "RIGHT", "body": "..."}]'
         default: "[]"
+      reply_to:
+        description: For a reply, the ID of the first comment in the thread; leave commit and comments out
 
-# The review is posted with the app's token, not this one.
+# It posts with the app's token, not this one.
 permissions: {}
 
 jobs:
@@ -38,7 +40,7 @@ jobs:
           private-key: ${{ secrets.REVIEWER_APP_KEY }}
           permission-pull-requests: write
 
-      - name: Post the review
+      - name: Post the review or reply
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token }}
           REPO: ${{ github.repository }}
@@ -46,11 +48,21 @@ jobs:
           COMMIT: ${{ inputs.commit }}
           BODY: ${{ inputs.body }}
           COMMENTS: ${{ inputs.comments }}
+          REPLY_TO: ${{ inputs.reply_to }}
         # No pipe around jq or gh: a failure in one must fail the run.
         run: |
           [[ "$PR" =~ ^[0-9]+$ ]] || { echo "::error::pr must be a number"; exit 1; }
-          jq -n --arg commit "$COMMIT" --arg body "$BODY" --argjson comments "$COMMENTS" \
-            '{commit_id: $commit, event: "COMMENT", body: $body, comments: $comments}' > "$RUNNER_TEMP/review.json"
-          posted=$(gh api "repos/$REPO/pulls/$PR/reviews" --input "$RUNNER_TEMP/review.json" \
+          if [ -n "$REPLY_TO" ]; then
+            [[ "$REPLY_TO" =~ ^[0-9]+$ ]] || { echo "::error::reply_to must be a comment ID"; exit 1; }
+            [ -z "$COMMIT" ] && [ "$COMMENTS" = "[]" ] || { echo "::error::a reply takes no commit or comments"; exit 1; }
+            target="comments/$REPLY_TO/replies"
+            jq -n --arg body "$BODY" '{body: $body}' > "$RUNNER_TEMP/post.json"
+          else
+            [ -n "$COMMIT" ] || { echo "::error::a review needs the commit"; exit 1; }
+            target=reviews
+            jq -n --arg commit "$COMMIT" --arg body "$BODY" --argjson comments "$COMMENTS" \
+              '{commit_id: $commit, event: "COMMENT", body: $body, comments: $comments}' > "$RUNNER_TEMP/post.json"
+          fi
+          posted=$(gh api "repos/$REPO/pulls/$PR/$target" --input "$RUNNER_TEMP/post.json" \
             --jq '"Posted by \(.user.login): \(.html_url)"') || { echo "$posted"; exit 1; }  # gh prints GitHub's reason to stdout
           echo "$posted" | tee -a "$GITHUB_STEP_SUMMARY"
