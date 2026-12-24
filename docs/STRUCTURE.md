@@ -90,7 +90,8 @@ metrics-platform/
 └── .github/workflows/
     ├── ci.yml                make install CLICKHOUSE=0, make lint (its own step), make test on every PR, with a ClickHouse service container
     ├── readme-packages.yml   Regenerates the README package table when dependencies change
-    └── harness-review.yml    Sets the harness/review status from the harness reviewer's verdict (copied from agents-harness)
+    ├── harness-review.yml    Sets the harness/review status from the harness reviewer's verdict (copied from agents-harness, and also accepts the bot's reviews)
+    └── bot-review.yml        Posts an agent's review as ajay-reviewer-bot (ADR-0011)
 ```
 
 ## Generated and local-only (git-ignored, never edit or commit)

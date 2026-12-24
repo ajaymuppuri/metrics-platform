@@ -126,6 +126,20 @@ Never run `make run` or `make lake-reset` in the main checkout for a review: the
 - Never commit anything under `data/`, `.venv/`, `dbt/target/` or `dbt/logs/`. They're generated and git-ignored.
 - Keep the lake reproducible: synthetic data comes from a fixed seed.
 
+## Posting a review
+
+An agent's review of a pull request is posted as the GitHub App `ajay-reviewer-bot`, not from Ajay's account ([ADR-0011](docs/adr/0011-reviews-as-reviewer-bot.md)). This replaces the way the agents-harness plugin posts one. Write the review to a file, then start the `bot-review` workflow:
+
+```bash
+gh api repos/ajaymuppuri/metrics-platform/actions/workflows/bot-review.yml/dispatches -f ref=main \
+  -f 'inputs[pr]=<number>' -f 'inputs[commit]=<full SHA reviewed>' -F 'inputs[body]=@review.md'
+```
+
+- Post it as soon as the review finishes, with findings or without. Line comments go in `-F 'inputs[comments]=@comments.json'` (the format is in `.github/workflows/bot-review.yml`).
+- The harness marker stays the first line of the body. **Leave `verdict=approve` out until Ajay has OK'd the approval:** it turns `harness/review` green. So `/harness:run-epic` also waits for that OK before it merges. The workflow never uses GitHub's own "Approve".
+- The command only starts the workflow. Check that the review appeared on the pull request. If the run failed, post the review from the account you have, and tell Ajay why.
+- All inputs together are limited to 65,535 characters.
+
 ## Git
 
 - Work on a branch and open a pull request; don't commit to `main`.
