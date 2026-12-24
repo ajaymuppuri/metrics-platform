@@ -5,7 +5,6 @@
 # It only ever posts a comment review, never GitHub's own "Approve".
 # Needs two repository secrets: REVIEWER_APP_ID, and REVIEWER_APP_KEY (the app's
 # private key: the whole .pem file).
-# The same file is in metrics-platform and metrics-copilot: change both.
 name: bot-review
 run-name: "Review of PR #${{ inputs.pr }}"
 
