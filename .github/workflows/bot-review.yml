@@ -52,5 +52,5 @@ jobs:
           jq -n --arg commit "$COMMIT" --arg body "$BODY" --argjson comments "$COMMENTS" \
             '{commit_id: $commit, event: "COMMENT", body: $body, comments: $comments}' > "$RUNNER_TEMP/review.json"
           posted=$(gh api "repos/$REPO/pulls/$PR/reviews" --input "$RUNNER_TEMP/review.json" \
-            --jq '"Posted by \(.user.login): \(.html_url)"')
+            --jq '"Posted by \(.user.login): \(.html_url)"') || { echo "$posted"; exit 1; }  # gh prints GitHub's reason to stdout
           echo "$posted" | tee -a "$GITHUB_STEP_SUMMARY"
