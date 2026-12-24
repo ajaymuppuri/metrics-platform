@@ -428,4 +428,4 @@ GitHub Actions on every PR, running the same Makefile targets:
 - [ADR-0008](adr/0008-revenue-data-model.md) — Revenue data model: parent group, EUR/USD/INR with synthetic FX, event-level revenue
 - [ADR-0009](adr/0009-experiment-results.md) — Experiment results from the exp-assignments app: landing contract, folder owners, attribution, statistics
 - [ADR-0010](adr/0010-team-owners.md) — One list of dummy teams, in dbt, read by Python and metrics-copilot; a team owns every metric
-- [ADR-0011](adr/0011-reviews-as-reviewer-bot.md) — Agents' reviews are posted as the GitHub App ajay-reviewer-bot, through a workflow
+- [ADR-0011](adr/0011-reviews-as-reviewer-bot.md) — Agents' reviews and replies are posted as the GitHub App ajay-reviewer-bot, through a workflow
