@@ -12,7 +12,7 @@ The agents run in Claude cloud sessions. There, the network proxy replaces the s
 
 - The `bot-review` workflow holds the app's ID and key as repository secrets (`REVIEWER_APP_ID`, `REVIEWER_APP_KEY`), and posts the review as the app.
 - An agent starts it with one `gh api` call, given in `AGENTS.md`.
-- It posts comment reviews only. As before, the verdict is in the review's first line, and `verdict=approve` waits for Ajay's OK.
+- It posts comment reviews only. As before, the verdict is in the review's first line. `verdict=approve` waits for Ajay's OK, a rule Ajay set for all reviews that is now written in `AGENTS.md`.
 - `harness-review.yml` accepts the bot's reviews as well as the owner's. The file now differs from the agents-harness copy by that change.
 
 ## Alternatives considered

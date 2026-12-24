@@ -136,7 +136,7 @@ gh api repos/ajaymuppuri/metrics-platform/actions/workflows/bot-review.yml/dispa
 ```
 
 - Post it as soon as the review finishes, with findings or without. Line comments go in `-F 'inputs[comments]=@comments.json'` (the format is in `.github/workflows/bot-review.yml`).
-- The harness marker stays the first line of the body. **Leave `verdict=approve` out until Ajay has OK'd the approval:** it turns `harness/review` green. The workflow never uses GitHub's own "Approve".
+- The harness marker stays the first line of the body. **Leave `verdict=approve` out until Ajay has OK'd the approval:** it turns `harness/review` green. So `/harness:run-epic` also waits for that OK before it merges. The workflow never uses GitHub's own "Approve".
 - The command only starts the workflow. Check that the review appeared on the pull request. If the run failed, post the review from the account you have, and tell Ajay why.
 - All inputs together are limited to 65,535 characters.
 
