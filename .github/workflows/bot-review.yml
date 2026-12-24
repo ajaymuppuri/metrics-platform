@@ -1,0 +1,55 @@
+# Posts a pull request review as the GitHub App ajay-reviewer-bot, so an agent's
+# review doesn't appear under Ajay's name. An agent starts it with the command in
+# AGENTS.md ("Posting a review"). It runs here because a Claude cloud session
+# can't sign in as the app: its network proxy sends every GitHub call as Ajay.
+# It only ever posts a comment review, never GitHub's own "Approve".
+# Needs two repository secrets: REVIEWER_APP_ID, and REVIEWER_APP_KEY (the app's
+# private key: the whole .pem file).
+# The same file is in metrics-platform and metrics-copilot: change both.
+name: bot-review
+run-name: "Review of PR #${{ inputs.pr }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+      commit:
+        description: Full SHA of the commit that was reviewed
+        required: true
+      body:
+        description: The review, in Markdown (the harness reviewer's marker stays its first line)
+        required: true
+      comments:
+        description: 'Optional line comments, as JSON: [{"path": "...", "line": 1, "side": "RIGHT", "body": "..."}]'
+        default: "[]"
+
+# The review is posted with the app's token, not this one.
+permissions: {}
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@v3
+        id: bot
+        with:
+          app-id: ${{ secrets.REVIEWER_APP_ID }}
+          private-key: ${{ secrets.REVIEWER_APP_KEY }}
+          permission-pull-requests: write
+
+      - name: Post the review
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ inputs.pr }}
+          COMMIT: ${{ inputs.commit }}
+          BODY: ${{ inputs.body }}
+          COMMENTS: ${{ inputs.comments }}
+        run: |
+          [[ "$PR" =~ ^[0-9]+$ ]] || { echo "::error::pr must be a number"; exit 1; }
+          jq -n --arg commit "$COMMIT" --arg body "$BODY" --argjson comments "$COMMENTS" \
+            '{commit_id: $commit, event: "COMMENT", body: $body, comments: $comments}' |
+            gh api "repos/$REPO/pulls/$PR/reviews" --input - --jq '"Posted by \(.user.login): \(.html_url)"' |
+            tee -a "$GITHUB_STEP_SUMMARY"

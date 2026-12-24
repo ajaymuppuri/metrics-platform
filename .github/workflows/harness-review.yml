@@ -1,10 +1,11 @@
 # Sets the harness/review commit status from the harness reviewer's verdict.
-# The reviewer posts its review from the repo owner's account, which can't
-# approve its own PR or (from cloud sessions) write statuses, so this workflow
-# turns the verdict in the review's first-line marker into the status:
+# The reviewer posts a comment review as ajay-reviewer-bot (bot-review.yml) or
+# from the repo owner's account, and (from cloud sessions) can't write statuses,
+# so this workflow turns the verdict in the review's first-line marker into the status:
 #   <!-- harness:reviewer round=<k> verdict=<approve|changes-needed|needs-ajay> must-fix=<n> -->
 # A new commit gets "pending" until a review of that commit arrives.
 # Copied from agents-harness: plugins/harness/workflows/harness-review.yml
+# Changed here: it also accepts reviews by ajay-reviewer-bot[bot].
 name: harness-review
 
 on:
@@ -19,12 +20,13 @@ permissions:
 
 jobs:
   status:
-    # Only pushes and the owner's marker reviews get here: other reviews and
+    # Only pushes and the owner's or the bot's marker reviews get here: other reviews and
     # thread replies would otherwise queue in the group below and could cancel
     # a queued verdict run (GitHub keeps one queued run per group).
     if: >-
       github.event_name == 'pull_request' ||
-      (github.event.review.author_association == 'OWNER' &&
+      ((github.event.review.author_association == 'OWNER' ||
+        github.event.review.user.login == 'ajay-reviewer-bot[bot]') &&
        startsWith(github.event.review.body, '<!-- harness:reviewer'))
     # One run at a time per PR, so a "pending" for a push can't land after the
     # verdict for the same commit.
@@ -43,7 +45,7 @@ jobs:
         run: |
           # Skip if the reviewer already reviewed this commit (the review's run came first).
           reviewed=$(gh api "repos/$REPO/pulls/$PR/reviews?per_page=100" \
-            --jq "[.[] | select(.commit_id == \"$SHA\" and .author_association == \"OWNER\" and (.body | startswith(\"<!-- harness:reviewer\")))] | length")
+            --jq "[.[] | select(.commit_id == \"$SHA\" and (.author_association == \"OWNER\" or .user.login == \"ajay-reviewer-bot[bot]\") and (.body | startswith(\"<!-- harness:reviewer\")))] | length")
           if [ "$reviewed" != "0" ]; then echo "Already reviewed"; exit 0; fi
           gh api "repos/$REPO/statuses/$SHA" -f context=harness/review -f state=pending \
             -f description="Waiting for the harness reviewer"
