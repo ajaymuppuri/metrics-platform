@@ -28,7 +28,7 @@ metrics-platform/
 │
 ├── packages/                 Python code, one folder per component
 │   ├── generator/
-│   │   ├── landing.py        Synthetic source: make lake / generate / drop / undrop / landing, and `fixture`; a day without rows gets a header-only batch
+│   │   ├── landing.py        Synthetic source: make lake / generate / drop / undrop / landing, `fixture`, and `sample` (the sample experiment into the app's folders); a day without rows gets a header-only batch
 │   │   └── saas.py           The SaaS simulation (reference data, FX rates, accounts, subscriptions, invoice lines, purchases, payments, refunds, credits, chargebacks); no file writing
 │   ├── metrics_api/          Metrics API (make api)
 │   │   ├── service.py        MetricFlow adapter: definitions, lineage, compile, read-only run, experiment results and their statistics (MCP uses it too)
@@ -63,6 +63,7 @@ metrics-platform/
 │   ├── test_core_metrics.py  core_metrics revenue tables on the revenue fixture: event rows, NR by unit and country, rollup, reconciliation, missing FX rate
 │   ├── test_core_metrics_late.py  core_metrics on changed revenue data, each test on its own lake: late refund and late lost chargeback, a payment refunded and lost in a chargeback
 │   ├── test_experiments.py   core_metrics.experiment_visitors and the four experiment metrics on the experiment fixture: variant, exclusion, the 168-hour window, MetricFlow by variant and day, a rerun
+│   ├── test_sample_experiment.py  make lake EXPERIMENTS=sample: delivery into an empty and a generated landing folder, a rerun, the refusals, an unknown value, and the results after a build
 │   ├── test_experiment_results.py  GET /experiments, /experiments/{key}/results and the MCP tool get_experiment_results on the experiment fixture: whole range, a date range, no_visitors, 404, 422, a key with SQL in it; the statistics' null cases
 │   ├── test_presentation_revenue.py  presentation.daily_revenue on the revenue fixture: NR per org, one row per day and org, components match core_metrics
 │   ├── test_generator.py     SaaS generator: determinism, integrity, FX, cross-border share, money consistency, late refunds and credits, chargeback lifecycle, drop equals a full generation
@@ -76,7 +77,7 @@ metrics-platform/
 │   ├── test_clickhouse_replace_partition.py   The ClickHouse mechanics the sink relies on: Arrow insert, REPLACE PARTITION, DROP PARTITION on an empty day
 │   ├── test_clickhouse_sink.py   The sink against ClickHouse: copy, one day only, empty days, check, the Dagster asset, the revenue tables and every query in docs/clickhouse-analysis.md
 │   ├── fixtures/revenue/     Hand-written landing fixture for the revenue tables (3 days, 2 batches); `landing.py fixture` copies it; README has the layout
-│   ├── fixtures/experiments/ Hand-written landing fixture for the app's exposures and conversions (9 days, a re-sent exposure, a duplicate trial); tests land it with the revenue fixture; README has the counts
+│   ├── fixtures/experiments/ Hand-written landing fixture for the app's exposures and conversions (9 days, a re-sent exposure, a duplicate trial); tests and `landing.py sample` use it; README has the counts
 │   └── conftest.py           Shared fixtures: ClickHouse client and a throwaway database per test; the read-only starting-history lake; one `dbt parse` before the workers start
 │
 ├── docs/
@@ -99,7 +100,7 @@ metrics-platform/
 | Path | What it is | Created by |
 |---|---|---|
 | `.venv/` | Python environment | `make install` |
-| `data/landing/` | Source files: `<table>/event_date=<day>/batch-NNNN.csv`. The generator owns the revenue tables; the exp-assignments app owns `exposures` and `conversions` (ADR-0009) | `make lake`, `make generate`, `make drop`, `make undrop`; the exp-assignments app |
+| `data/landing/` | Source files: `<table>/event_date=<day>/batch-NNNN.csv`. The generator owns the revenue tables; the exp-assignments app owns `exposures` and `conversions` (ADR-0009; `make lake EXPERIMENTS=sample` adds the sample there) | `make lake`, `make generate`, `make drop`, `make undrop`; the exp-assignments app |
 | `data/lake/`, `data/catalog.sqlite` | The DuckLake lake: Parquet files and catalog | `make dbt`, Dagster |
 | `data/dagster_home/` | Dagster run history, schedules, sensor state (wiped by `make run` unless `FRESH=0`; `dagster.yaml` stays) | `make run` |
 | `data/clickhouse/` | Local ClickHouse server config and data | `make install`, `make run` |

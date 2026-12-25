@@ -60,6 +60,14 @@ Imports the exposures and trial starts that the [exp-assignments](https://github
 
 ---
 
+## Sample experiment (issue #77) ✅
+
+`make lake EXPERIMENTS=sample` adds the hand-worked experiment of `tests/fixtures/experiments/` to `exposures` and `conversions`, so experiment results can be tried where the exp-assignments app has never run. Off by default, `make run` included; refuses when the app has written there ([ADR-0009](adr/0009-experiment-results.md) §2).
+
+**Out of scope:** a generated experiment with thousands of visitors.
+
+---
+
 ## Team owners (issue #75) ✅
 
 Every metric has a team as its owner, and so has every `core_metrics` and `presentation` table except the time spine. The dummy teams are dbt `groups` in `dbt/models/_teams.yml`, the only list; Python builds its `Team` enum from that file. metrics-copilot's Phase 1 reads them from dbt's manifest, to answer with the asker's team's definition. Who owns what is in [ADR-0010](adr/0010-team-owners.md).
