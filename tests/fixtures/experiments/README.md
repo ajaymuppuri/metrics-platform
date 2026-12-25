@@ -4,6 +4,10 @@ Hand-written landing files for the exp-assignments app's tables (ADR-0009): expe
 
 The files are as the app writes them: the app's headers (`event_id,event_time,experiment,variant,visitor_id` and `event_id,event_time,visitor_id,event_name`), `event_time` in UTC as `2026-11-01T10:00:00Z`, one folder per UTC day of `event_time`, and a header-only `batch-0001.csv` for every table and day without rows.
 
+## The sample in `make lake`
+
+`make lake EXPERIMENTS=sample` (`landing.py sample`) delivers this tree into a real landing folder, so a change here changes what users see. A day that already has files gets these as the next batch, without the header-only ones. The command recognises the sample by each file's bytes: after a change here, a lake that holds the old sample is refused until `make lake-reset`.
+
 ## How tests use it
 
 `write_experiment_landing_and_load_raw` in `tests/lakes.py` copies this tree into an empty landing folder first, then runs `landing.py fixture` for the revenue fixture (11-01..03), then loads every day into raw. `fixture` writes its header-only app files only into days that have no file of that table yet, and every day here has one, so it adds none: each experiment day's rows come from this folder alone, with no second batch covering the same day. Revenue tables have no files after 11-03, so their days 11-04..09 build empty. Build with `EXPERIMENT_WINDOW` (`--event-time-start 2026-11-01 --event-time-end 2026-11-10`). `build_experiment_lake` (also in `tests/lakes.py`) does all of this and builds only `EXPERIMENT_MODELS`, the models the experiment tests read.

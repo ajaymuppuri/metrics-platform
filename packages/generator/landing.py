@@ -2,12 +2,13 @@
 
     python packages/generator/landing.py generate        the synthetic SaaS history (saas.py), from lake_start_date to today
     python packages/generator/landing.py fixture         the hand-written revenue fixture (tests/fixtures/revenue/)
+    python packages/generator/landing.py sample          the hand-written experiment (tests/fixtures/experiments/)
     python packages/generator/landing.py drop            next day + a few late rows for earlier days
     python packages/generator/landing.py drop --days 3   three new days, one batch each
     python packages/generator/landing.py undrop          delete the last batch
     python packages/generator/landing.py status          what's in the landing folder
 
-Run through make: `make lake`, `make generate`, `make drop`, `make undrop`, `make landing`.
+Run through make: `make lake` (`EXPERIMENTS=sample` runs `sample`), `make generate`, `make drop`, `make undrop`, `make landing`.
 
 `generate [--accounts N] [--days N] [--as-of D] [--start D] [--seed N] [--if-empty]` writes every SaaS table
 (organizations, countries, plans, fx_rates, accounts, subscriptions, invoice_lines,
@@ -24,13 +25,18 @@ the original payment's date, `payment_date`), plus about 1% of earlier rows re-s
 `fixture` copies the hand-written revenue fixture (three days, two batches; see its README) into
 an empty landing folder. The tests load it and check hand-worked numbers.
 
+`sample` delivers the hand-written experiment (see its README) into the app's exposures and
+conversions folders, as the next batch of a day that already has files. It refuses when those
+folders hold anything but the generator's header-only files or this sample, and does nothing
+when the sample is there.
+
 The generator owns only its own tables (GENERATOR_TABLES). Other writers share the landing
 folder: the exp-assignments app writes `exposures` and `conversions` (APP_TABLES, ADR-0009).
 Batch numbering, `undrop`, `status` and the "is landing empty" checks look only at the
 generator's tables, so they never count, renumber or delete the app's files. `generate` and
 `fixture` write a header-only batch-0001 of each app table into every generated day that has no
 file of that table yet (so `raw.exposures` and `raw.conversions` exist on a fresh history);
-`drop` doesn't, and no command ever overwrites or adds to a day the app has written.
+`drop` doesn't, no command ever overwrites a file, and none adds to a day the app has written.
 
 Landing contract (what Dagster's landing sensor and raw loader rely on):
 - data/landing/<table>/event_date=YYYY-MM-DD/batch-NNNN.csv
@@ -65,6 +71,7 @@ import saas
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "tests" / "fixtures" / "revenue"
+SAMPLE = ROOT / "tests" / "fixtures" / "experiments"
 
 # How plan names and amounts may be written by the "source system".
 TIER_SPELLINGS = {
@@ -339,6 +346,46 @@ def cmd_fixture() -> None:
     )
 
 
+def cmd_sample() -> None:
+    """The experiment fixture into the app's folders, unless the app has written there."""
+    root = landing_root()
+    sample: dict[tuple[str, str], list[bytes]] = {}  # (table, day folder) -> its files
+    for path in sorted(SAMPLE.glob("*/event_date=*/batch-*.csv")):
+        key = (path.parent.parent.name, path.parent.name)
+        sample.setdefault(key, []).append(path.read_bytes())
+    # Look at every file before writing any.
+    for table, columns in APP_TABLES.items():
+        placeholder = (",".join(columns) + "\r\n").encode()  # what write_app_placeholders writes
+        for path in sorted((root / table).glob("*/batch-*.csv")):
+            content = path.read_bytes()
+            if path.name == "batch-0001.csv" and content == placeholder:
+                continue
+            if content not in sample.get((table, path.parent.name), []):
+                sys.exit(
+                    f"Not adding the sample experiment: {path} isn't the generator's or the "
+                    "sample's, and those folders are the exp-assignments app's (ADR-0009). "
+                    "To start over, which deletes its events too: make lake-reset"
+                )
+    written = 0
+    for (table, day), contents in sample.items():
+        folder = root / table / day
+        there = sorted(folder.glob("batch-*.csv"))
+        landed = [p.read_bytes() for p in there]
+        batch = max(map(batch_number, there), default=0)
+        for content in contents:
+            header_only = content.count(b"\n") == 1
+            if content in landed or (header_only and there):
+                continue
+            batch += 1
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / f"batch-{batch:04d}.csv"
+            tmp = path.with_name(f".{path.name}.tmp")  # atomic, like every landing write
+            tmp.write_bytes(content)
+            os.replace(tmp, path)
+            written += 1
+    print(f"Sample experiment: {written} files added under {root}")
+
+
 def last_landed_day() -> date:
     return max(
         date.fromisoformat(p.parent.name.split("=")[1])
@@ -419,6 +466,7 @@ def main() -> None:
     )
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("fixture", help="copy the revenue fixture into an empty landing folder")
+    sub.add_parser("sample", help="add the sample experiment to the app's folders")
     gen = sub.add_parser("generate", help="write the synthetic SaaS history into an empty landing")
     gen.add_argument(
         "--accounts",
@@ -447,6 +495,8 @@ def main() -> None:
 
     if args.command == "fixture":
         cmd_fixture()
+    elif args.command == "sample":
+        cmd_sample()
     elif args.command == "generate" and args.if_empty and generator_landed():
         print(f"{landing_root()} already has the generator's history; not generating")
     elif args.command == "generate":

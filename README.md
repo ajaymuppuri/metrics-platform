@@ -204,6 +204,8 @@ data/
 
 The generator owns only its own tables in `data/landing/`. The exp-assignments app writes `exposures/` and `conversions/` there; `make generate`, `make drop`, `make undrop` and `make landing` never count, renumber or delete those files.
 
+Without the app the experiment tables are empty. `make lake EXPERIMENTS=sample` adds a small hand-worked experiment, `pricing_button_text` over 2026-11-01..09 (its [README](tests/fixtures/experiments/README.md) lists every visitor): control 3 of 5 visitors converted, `try_it_free` 3 of 4, and 1 visitor excluded. It works on a new or an already built lake, running it again adds nothing, and it refuses when the app has written `exposures` or `conversions` (ADR-0009). The sample stays in `data/landing/` until `make lake-reset` or a `make run` that replaces the data; run that before pointing the app at this folder, or the app's events are counted together with the sample's.
+
 Telemetry is off for both Dagster (`data/dagster_home/dagster.yaml`) and `clickhousectl` (`DO_NOT_TRACK=1`).
 
 ## Plan and build with Claude Code
@@ -234,7 +236,7 @@ Larger work is planned as an epic on GitHub, then built by agents. The commands 
 | `make dbt` | Run dbt against the lake (`make dbt ARGS="build --select core_metrics_daily_revenue"`; default `build`) |
 | `make mf` | Run MetricFlow (`make mf ARGS="query --metrics net_revenue --group-by metric_time__day"`) |
 | `make run FRESH=0` | Start the services on the existing data, without wiping or rebuilding anything (default `FRESH=1` replaces the data first) |
-| `make lake` | Build the lake: generate the history into `data/landing/` (if the generator's tables aren't there yet; `ACCOUNTS=`, `DAYS=`, `SEED=`), load `raw`, build every layer; refuses while services run |
+| `make lake` | Build the lake: generate the history into `data/landing/` (if the generator's tables aren't there yet; `ACCOUNTS=`, `DAYS=`, `SEED=`), load `raw`, build every layer; `EXPERIMENTS=sample` also adds the sample experiment (see above); refuses while services run |
 | `make generate` | Write a fresh synthetic SaaS history (organizations, countries, plans, FX rates, accounts, subscriptions, invoice lines, purchases, payments, refunds, credits, chargebacks) into `data/landing/` (`ACCOUNTS=` default 500, `DAYS=`, `AS_OF=`, `SEED=` default 42; the history starts on `lake_start_date` unless `DAYS=` is given); refuses if the generator's tables are already there (the exp-assignments app's `exposures` and `conversions` files don't count). Every generated day without an `exposures` or `conversions` file gets a header-only one, so both raw tables exist on a fresh history; a day the app has written is left alone. Afterwards `make drop` adds the next day and `make undrop` removes it |
 | `make drop` | Drop the next batch of synthetic files: the next day (`DAYS=`), refunds and credits that arrive late for earlier days and chargeback openings and resolutions, filed under the original payment's date, plus about 1% of earlier rows re-sent |
 | `make undrop` | Delete the generator's last batch (the app's `exposures` and `conversions` files are never touched or counted) |

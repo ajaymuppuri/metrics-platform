@@ -205,18 +205,26 @@ endef
 # generating instead of refusing when its history is already there.
 GENERATOR := packages/generator/landing.py
 
-lake: ## Build the lake: generate the history into data/landing (if empty), load raw, build every layer
+# EXPERIMENTS=sample (off by default) also lands the hand-worked experiment in the app's
+# exposures and conversions, unless the app has written there (ADR-0009).
+EXPERIMENTS ?=
+
+lake: ## Build the lake: generate the history into data/landing (if empty), load raw, build every layer (EXPERIMENTS=sample)
 	$(require_stopped)
 	@$(MAKE) --no-print-directory lake-build
 
 # The build itself, without require_stopped: make run FRESH=1 calls it with ClickHouse already up.
 # Dagster and the API still must not run: the build writes the lake under them.
 lake-build:
+	@case "$(EXPERIMENTS)" in ""|sample) ;; *) \
+		echo "EXPERIMENTS=$(EXPERIMENTS) isn't known: use EXPERIMENTS=sample, or leave it out."; exit 1;; \
+	esac
 	@if $(SERVICES) writers-running; then \
 		echo "Dagster or the Metrics API is running. Stop it first (make stop)."; \
 		exit 1; \
 	fi
 	@mkdir -p $(DATA)
+	@$(if $(EXPERIMENTS),$(UV) run --frozen python $(GENERATOR) sample)
 	@$(MAKE) --no-print-directory generate IF_EMPTY=1
 	@$(UV) run --frozen python packages/orchestration/raw_loader.py load-all
 	cd $(DBT_PROJECT) && $(UV) run --frozen dbt build --full-refresh

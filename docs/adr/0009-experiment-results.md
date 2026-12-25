@@ -34,7 +34,9 @@ Landing folders have owners:
 | Folder | Owner |
 |---|---|
 | The twelve revenue tables of ADR-0008 | The generator (`make generate`, `drop`, `undrop`, `fixture`) |
-| `exposures`, `conversions` | The exp-assignments app (apart from the header-only files of decision 3) |
+| `exposures`, `conversions` | The exp-assignments app (apart from the header-only files of decision 3 and the opt-in sample below) |
+
+One exception (#77), so a machine where the app has never run has results to show: `make lake EXPERIMENTS=sample` delivers the hand-written experiment (`tests/fixtures/experiments/`) into the two folders. It is off by default, adds new batches only, and refuses, before writing anything, when the folders hold anything but the generator's header-only files or the sample itself. A header-only batch counts as the generator's only if it is `batch-0001.csv` with exactly the bytes the generator writes. The sample stays until the next wipe (decision 13): if the app writes there afterwards, its events are counted together with the sample's.
 
 Batch numbering, `make undrop`, the status line and the "is landing empty" checks in `generate` and `make lake` look only at the generator's tables. Before this, they looked at every folder, so `undrop` could delete an app file (it deletes the highest batch number across landing) and `generate` could refuse to run because app files were there.
 

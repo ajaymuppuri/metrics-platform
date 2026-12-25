@@ -327,7 +327,7 @@ fresh_data() {
     "$UV" run --frozen python scripts/fresh.py drop-clickhouse || return 1
   fi
   progress "Generating the history, loading raw and building every layer (a few minutes)"
-  make --no-print-directory lake-build > "$LOGS/fresh.log" 2>&1 \
+  make --no-print-directory lake-build EXPERIMENTS= > "$LOGS/fresh.log" 2>&1 \
     || { echo "Building the data failed:"; show_log "$LOGS/fresh.log" 15; return 1; }
   # Dagster didn't run the build, so its history is empty: record what exists, or the
   # automation would treat every asset as missing and never rebuild a changed day.
