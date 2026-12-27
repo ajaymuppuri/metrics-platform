@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(funes recall *)",
+      "Bash(funes get *)"
+    ]
+  }
+}
