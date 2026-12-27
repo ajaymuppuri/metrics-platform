@@ -11,7 +11,7 @@ All 55 descriptions and both table descriptions are true: I found none that the 
 | `dbt/models/core_metrics/_revenue.yml` | Describes all 17 columns of `revenue_events` and 30 of `daily_revenue` (13 newly declared), and rewrites both table descriptions |
 | `dbt/models/core_metrics/_experiment_visitors.yml` | Describes `visitor_id`; the other 7 columns already had a description |
 | `dbt/models/core_metrics/README.md` | One sentence: every column is described, and which test checks it |
-| `tests/test_dbt_ducklake.py` | One test (7 lines of code) compares declared and built columns, both ways |
+| `tests/test_dbt_ducklake.py` | One small test compares declared and built columns, both ways |
 
 No model SQL, metric, config or expected value changed, and no existing data test.
 
@@ -97,7 +97,7 @@ invoice line or discount: tier or interval
 other rows: tier or interval differs from the
   latest started subscription active on event_date   0 of 915 (11 had several active)
 refund's method differs from the refunded payment's  0 of 26
-unit or country differs from the account's           0
+unit, country, region, unit name or parent differs    0
 ```
 
 ### Chargeback dates
@@ -147,7 +147,7 @@ built, not declared   fails
 
 | Checked | Columns |
 |---|---|
-| On data and in the SQL | 14 of `revenue_events`, all 30 of `daily_revenue`, the 7 older ones of `experiment_visitors` |
+| On data and in the SQL | 14 of `revenue_events`, 29 of `daily_revenue`, the 7 older ones of `experiment_visitors` |
 | Data and the SQL agree, but the meaning comes from the decision records | `country_code` is the *billing* country (ADR-0008), in both tables; the rates are synthetic (`eur_per_unit`, ADR-0008); `visitor_id` isn't linked to accounts (ADR-0009, and no id is shared in the sample) |
 | Inferred, no source says it in words | `account_id`: right as far as the SQL goes, each row takes it from its own source row and joins `base.accounts` on it |
 
