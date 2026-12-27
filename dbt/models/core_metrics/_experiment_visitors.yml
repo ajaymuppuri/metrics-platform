@@ -55,6 +55,7 @@ models:
       - name: variant
         description: The only variant the visitor saw; NULL if they saw more than one (then excluded is true).
       - name: visitor_id
+        description: Visitor id from the app that records exposures and trial starts; one row per experiment and visitor_id. Not linked to revenue accounts.
         data_tests:
           - not_null
 
