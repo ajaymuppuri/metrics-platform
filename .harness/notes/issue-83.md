@@ -17,3 +17,9 @@
 - Not checked: ClickHouse, and an old day rebuilt after an account or plan changed.
 - [for Ajay] `_daily_revenue.yml` still describes `plan_tier` and `payment_method` less exactly than the new column descriptions, and the Metrics API shows that text. Should a follow-up align them?
 - Proposed rule (repo): when a column and a MetricFlow dimension or measure have the same name, their descriptions say the same thing; change both together.
+
+## Round 1: implementer
+
+- Took suggestions 1 to 5. In `excluded`, the reviewer's "The experiment metrics leave these visitors out" became "The visitor, conversion and conversion rate metrics": `experiment_excluded_visitors` counts them.
+- Suggestion 6 (the `plan_tier` and `payment_method` dimensions in `_daily_revenue.yml`) is outside this issue.
+- [for Ajay] Those two dimension descriptions are less exact than the column descriptions; copying the wording over would make them consistent.

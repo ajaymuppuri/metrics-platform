@@ -37,7 +37,7 @@ models:
       - name: converted_time
         description: The earliest trial inside the window, UTC; NULL if not converted.
       - name: excluded
-        description: True if the visitor saw more than one variant of the experiment.
+        description: "True if the visitor saw more than one variant of the experiment. The visitor, conversion and conversion rate metrics leave these visitors out; converted can still be true for them."
         data_tests:
           - not_null
       - name: experiment

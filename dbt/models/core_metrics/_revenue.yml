@@ -20,11 +20,11 @@ models:
       - name: card_payments
         description: Number of card payments made on event_date; the chargeback rate is chargebacks_opened divided by it.
       - name: chargeback_fees_eur
-        description: Chargeback fees, in EUR, positive. Charged when a dispute opens, whatever its outcome; not part of net revenue.
+        description: "Chargeback fees, in EUR, positive: one per chargeback opened, whatever its outcome, on the card payment's date. Not part of net revenue."
         data_tests:
           - not_null
       - name: chargeback_fees_local
-        description: Chargeback fees, in currency, positive; not part of net revenue.
+        description: "Chargeback fees, in the row's currency, positive: one per chargeback opened, whatever its outcome, on the card payment's date. Not part of net revenue."
       - name: chargebacks_lost
         description: Number of chargebacks lost, on card payments made on event_date.
       - name: chargebacks_opened
@@ -40,7 +40,7 @@ models:
         data_tests:
           - not_null
       - name: credits_local
-        description: Credits given, in currency, positive.
+        description: "Credits given, in the row's currency, positive."
       - name: currency
         description: 'Currency of the *_local columns, and the one the *_eur columns were converted from: EUR, USD or INR.'
         data_tests:
@@ -50,7 +50,7 @@ models:
         data_tests:
           - not_null
       - name: discounts_local
-        description: Discounts on invoice lines, in currency, positive.
+        description: "Discounts on invoice lines, in the row's currency, positive."
       - name: event_date
         description: "Day the amounts and counts fall on: the invoice, purchase, refund, credit or card payment date. Everything about a chargeback (opened, won, lost, fee) falls on the original card payment's date."
         data_tests:
@@ -60,15 +60,15 @@ models:
         data_tests:
           - not_null
       - name: gross_billed_local
-        description: Invoice lines before discounts, in currency.
+        description: "Invoice lines before discounts, in the row's currency."
       - name: invoice_lines
         description: Number of invoice lines.
       - name: lost_chargebacks_eur
-        description: Disputed amounts of lost chargebacks, in EUR, positive. Counted even if the same payment was also refunded, so it is then subtracted twice.
+        description: "Disputed amounts of lost chargebacks, in EUR, positive. If the payment was also refunded, net revenue subtracts both, as intended: the refund (in refunds_eur, on the refund date) and this amount."
         data_tests:
           - not_null
       - name: lost_chargebacks_local
-        description: Disputed amounts of lost chargebacks, in currency, positive.
+        description: "Disputed amounts of lost chargebacks, in the row's currency, positive."
       - name: org_id
         description: Business unit that serves the account; for a cross-border account this isn't the unit of the account's region.
         data_tests:
@@ -82,7 +82,7 @@ models:
         data_tests:
           - not_null
       - name: payment_method
-        description: "card, sepa or bank_transfer: how the invoice or purchase behind the money was paid (a refund: what it refunds; a chargeback: the disputed payment). The account's own method for a credit, or if there is no such payment."
+        description: "card, sepa or bank_transfer. How the invoice or purchase was paid; for a refund, the one refunded; for a chargeback, the disputed payment. If no payment is found, and always for a credit, the account's own method."
         data_tests:
           - not_null
       - name: plan_tier
@@ -96,13 +96,13 @@ models:
         data_tests:
           - not_null
       - name: purchases_local
-        description: One-off purchases, in currency.
+        description: "One-off purchases, in the row's currency."
       - name: refunds_eur
         description: Refunds, in EUR, positive.
         data_tests:
           - not_null
       - name: refunds_local
-        description: Refunds, in currency, positive.
+        description: "Refunds, in the row's currency, positive."
       - name: region
         description: 'Sales region of country_code: DACH, Western Europe, Southern Europe, North America or APAC.'
         data_tests:
@@ -123,7 +123,7 @@ models:
         data_tests:
           - not_null
       - name: amount
-        description: 'Signed amount in currency. Positive: invoice_line (before discount), purchase, card_payment. Negative: discount, refund, credit, chargeback_lost, chargeback_fee (the fee, not the disputed amount). 0: chargeback_opened, chargeback_won.'
+        description: 'Signed amount in the row''s currency. Positive: invoice_line (before discount), purchase, card_payment. Negative: discount, refund, credit, chargeback_lost, chargeback_fee (the fee, not the disputed amount). 0: chargeback_opened, chargeback_won.'
         data_tests:
           - not_null
       - name: amount_eur
@@ -186,7 +186,7 @@ models:
         data_tests:
           - not_null
       - name: payment_method
-        description: "card, sepa or bank_transfer: how the invoice or purchase behind the money was paid (a refund: what it refunds; a chargeback: the disputed payment). The account's own method for a credit, or if there is no such payment."
+        description: "card, sepa or bank_transfer. How the invoice or purchase was paid; for a refund, the one refunded; for a chargeback, the disputed payment. If no payment is found, and always for a credit, the account's own method."
         data_tests:
           - not_null
       - name: plan_tier
