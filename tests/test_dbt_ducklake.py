@@ -18,6 +18,7 @@ mf, the hand-worked values) are in lakes.py.
 from __future__ import annotations
 
 import csv
+import json
 import os
 import subprocess
 import sys
@@ -30,6 +31,7 @@ from lakes import (
     NR_FROM_ROLLUP,
     ROOT,
     connect,
+    dbt_target,
     lake_net_revenue,
     run,
 )
@@ -69,6 +71,19 @@ def test_each_layer_builds_its_table(starting_history: Path):
         "base.exposures",  # built from the empty raw tables: empty too
         "base.conversions",
     }
+
+
+def test_the_yaml_describes_every_column_of_the_core_metrics_tables(starting_history: Path):
+    """Both ways: a built column that isn't declared fails, and so does a declared one that isn't
+    built. The descriptions come from the manifest of the build."""
+    manifest = json.loads((dbt_target(starting_history) / "manifest.json").read_text())
+    nodes = {node["name"]: node for node in manifest["nodes"].values()}
+    with connect(starting_history) as con:
+        for table in ["daily_revenue", "experiment_visitors", "revenue_events"]:
+            declared = nodes[f"core_metrics_{table}"]["columns"]
+            built = {row[0] for row in con.sql(f"DESCRIBE lake.core_metrics.{table}").fetchall()}
+            assert set(declared) == built, table
+            assert [c for c, v in declared.items() if not v["description"].strip()] == [], table
 
 
 def test_the_app_tables_exist_empty_on_the_revenue_fixture(starting_history: Path):

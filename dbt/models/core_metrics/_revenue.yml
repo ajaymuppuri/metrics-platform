@@ -3,94 +3,150 @@ version: 2
 models:
   - name: core_metrics_daily_revenue
     description: >
-      Daily rollup of revenue_events by parent org, unit, country, region, plan tier, billing
-      interval, payment method and currency; positive amounts. Table core_metrics.daily_revenue.
+      Daily rollup of revenue_events: one row per event_date, parent org, unit, country, region,
+      plan tier, billing interval, payment method and currency that has at least one event, so a day
+      without events has no row. An amount or count is 0 if the row has no such event. Amounts are
+      positive: net revenue = gross billed + purchases - discounts - credits - refunds - lost
+      chargebacks. *_eur columns are in EUR at each event date's rate; *_local columns are in the
+      row's currency, so don't add them across currencies. Table core_metrics.daily_revenue.
     config:
       event_time: event_date
       group: finance
     columns:
       - name: billing_interval
+        description: 'Billing interval of the subscription that plan_tier comes from: monthly, annual or none.'
         data_tests:
           - not_null
+      - name: card_payments
+        description: Number of card payments made on event_date; the chargeback rate is chargebacks_opened divided by it.
       - name: chargeback_fees_eur
+        description: "Chargeback fees, in EUR, positive: one per chargeback opened, whatever its outcome, on the card payment's date. Not part of net revenue."
         data_tests:
           - not_null
+      - name: chargeback_fees_local
+        description: "Chargeback fees, in the row's currency, positive: one per chargeback opened, whatever its outcome, on the card payment's date. Not part of net revenue."
+      - name: chargebacks_lost
+        description: Number of chargebacks lost, on card payments made on event_date.
+      - name: chargebacks_opened
+        description: Number of chargebacks opened on card payments made on event_date, whatever their outcome; still open = opened - won - lost. Recent days can rise, as disputes arrive weeks after the payment.
+      - name: chargebacks_won
+        description: Number of chargebacks won, on card payments made on event_date. Winning moves no money.
       - name: country_code
+        description: The account's billing country, two letters (for example DE, US).
         data_tests:
           - not_null
       - name: credits_eur
+        description: Credits given, in EUR, positive.
         data_tests:
           - not_null
+      - name: credits_local
+        description: "Credits given, in the row's currency, positive."
       - name: currency
+        description: 'Currency of the *_local columns, and the one the *_eur columns were converted from: EUR, USD or INR.'
         data_tests:
           - not_null
       - name: discounts_eur
+        description: Discounts on invoice lines, in EUR, positive.
         data_tests:
           - not_null
+      - name: discounts_local
+        description: "Discounts on invoice lines, in the row's currency, positive."
       - name: event_date
+        description: "Day the amounts and counts fall on: the invoice, purchase, refund, credit or card payment date. Everything about a chargeback (opened, won, lost, fee) falls on the original card payment's date."
         data_tests:
           - not_null
       - name: gross_billed_eur
+        description: Invoice lines before discounts, in EUR.
         data_tests:
           - not_null
+      - name: gross_billed_local
+        description: "Invoice lines before discounts, in the row's currency."
+      - name: invoice_lines
+        description: Number of invoice lines.
       - name: lost_chargebacks_eur
+        description: "Disputed amounts of lost chargebacks, in EUR, positive. If the payment was also refunded, net revenue subtracts both, as intended: the refund (in refunds_eur, on the refund date) and this amount."
         data_tests:
           - not_null
+      - name: lost_chargebacks_local
+        description: "Disputed amounts of lost chargebacks, in the row's currency, positive."
       - name: org_id
+        description: Business unit that serves the account; for a cross-border account this isn't the unit of the account's region.
         data_tests:
           - not_null
       - name: org_name
+        description: Name of the business unit in org_id (for example Acme Europe GmbH).
         data_tests:
           - not_null
       - name: parent_org_id
+        description: Parent organisation of the business unit in org_id.
         data_tests:
           - not_null
       - name: payment_method
+        description: "card, sepa or bank_transfer. How the invoice or purchase was paid; for a refund, the one refunded; for a chargeback, the disputed payment. If no payment is found, and always for a credit, the account's own method."
         data_tests:
           - not_null
       - name: plan_tier
+        description: starter, pro, enterprise or none. For an invoice line and its discount, the tier of the invoiced subscription; for anything else, of the account's subscription active on event_date (the latest started if several), none if there was none.
         data_tests:
           - not_null
+      - name: purchases
+        description: Number of one-off purchases (a count; the money is in purchases_eur and purchases_local).
       - name: purchases_eur
+        description: One-off purchases, in EUR.
         data_tests:
           - not_null
+      - name: purchases_local
+        description: "One-off purchases, in the row's currency."
       - name: refunds_eur
+        description: Refunds, in EUR, positive.
         data_tests:
           - not_null
+      - name: refunds_local
+        description: "Refunds, in the row's currency, positive."
       - name: region
+        description: 'Sales region of country_code: DACH, Western Europe, Southern Europe, North America or APAC.'
         data_tests:
           - not_null
 
   - name: core_metrics_revenue_events
     description: >
-      One signed row per money movement, in the original currency and in EUR at the event date's
-      rate, with every dimension joined in. Table core_metrics.revenue_events.
+      One signed row per money movement or chargeback status, in the original currency and in EUR at
+      the event date's rate, with every dimension joined in (as known when the day was last built).
+      Net revenue is the sum of amount_eur where counts_in_net_revenue. Table
+      core_metrics.revenue_events.
     config:
       event_time: event_date
       group: finance
     columns:
       - name: account_id
+        description: Customer account the row belongs to.
         data_tests:
           - not_null
       - name: amount
+        description: 'Signed amount in the row''s currency. Positive: invoice_line (before discount), purchase, card_payment. Negative: discount, refund, credit, chargeback_lost, chargeback_fee (the fee, not the disputed amount). 0: chargeback_opened, chargeback_won.'
         data_tests:
           - not_null
       - name: amount_eur
+        description: 'amount in EUR, with the same sign: round(amount * eur_per_unit, 2).'
         data_tests:
           - not_null
       - name: billing_interval
+        description: 'Billing interval of the subscription that plan_tier comes from: monthly, annual or none.'
         data_tests:
           - not_null
           - accepted_values:
               arguments:
                 values: [monthly, annual, none]
       - name: country_code
+        description: The account's billing country, two letters (for example DE, US).
         data_tests:
           - not_null
       - name: counts_in_net_revenue
+        description: True for invoice_line, discount, purchase, refund, credit and chargeback_lost; false for chargeback_fee, card_payment, chargeback_opened and chargeback_won.
         data_tests:
           - not_null
       - name: currency
+        description: 'Currency of amount: EUR, USD or INR.'
         data_tests:
           - not_null
           - accepted_values:
@@ -98,39 +154,49 @@ models:
                 values: [EUR, USD, INR]
       # A missing fx_rates row makes these NULL: the build fails instead of dropping the amount.
       - name: eur_per_unit
+        description: 'FX rate used: EUR per one unit of currency on event_date (1 for EUR). The rates are synthetic.'
         data_tests:
           - not_null
       - name: event_date
+        description: "Day the row counts on: the invoice, purchase, refund, credit or card payment date. Every chargeback row (opened, won, lost, fee) counts on the original card payment's date, not the day its status changed."
         data_tests:
           - not_null
       - name: event_id
+        description: Unique row id, <event_type>:<source id> (a discount uses its invoice line's id).
         data_tests:
           - unique
           - not_null
       - name: event_type
+        description: invoice_line, discount, purchase, refund, credit, chargeback_lost, chargeback_fee, card_payment, chargeback_opened or chargeback_won. card_payment repeats money already billed or sold; it is there to count card payments.
         data_tests:
           - not_null
           - accepted_values:
               arguments:
                 values: [invoice_line, discount, purchase, refund, credit, chargeback_lost, chargeback_fee, card_payment, chargeback_opened, chargeback_won]
       - name: org_id
+        description: Business unit that serves the account; for a cross-border account this isn't the unit of the account's region.
         data_tests:
           - not_null
       - name: org_name
+        description: Name of the business unit in org_id (for example Acme Europe GmbH).
         data_tests:
           - not_null
       - name: parent_org_id
+        description: Parent organisation of the business unit in org_id.
         data_tests:
           - not_null
       - name: payment_method
+        description: "card, sepa or bank_transfer. How the invoice or purchase was paid; for a refund, the one refunded; for a chargeback, the disputed payment. If no payment is found, and always for a credit, the account's own method."
         data_tests:
           - not_null
       - name: plan_tier
+        description: starter, pro, enterprise or none. For an invoice line and its discount, the tier of the invoiced subscription; for anything else, of the account's subscription active on event_date (the latest started if several), none if there was none.
         data_tests:
           - not_null
           - accepted_values:
               arguments:
                 values: [starter, pro, enterprise, none]
       - name: region
+        description: 'Sales region of country_code: DACH, Western Europe, Southern Europe, North America or APAC.'
         data_tests:
           - not_null

@@ -117,6 +117,8 @@ Set in the model's YAML: `finance` for `revenue_events` and `daily_revenue`, `gr
 | `not_null` | every dimension of `revenue_events` and `daily_revenue`, `eur_per_unit`, `amount_eur` | A join that found nothing (an account, org, country, plan or **FX rate**) fails the build instead of producing NULL. Hard errors here, unlike the `warn` relationships in `base`. |
 | `accepted_values` | `revenue_events.event_type`, `plan_tier` (also `none`), `billing_interval` (also `none`), `currency` | Only the known values reach the metrics layer. |
 
+Every column of `revenue_events`, `daily_revenue` and `experiment_visitors` is declared with a `description`; `tests/test_dbt_ducklake.py` compares them with the built tables.
+
 `accepted_values` takes its list under `arguments: values:` (the dbt 1.11+ form for generic test arguments). Tests run with `make dbt` (`build` runs models and their tests) and fail the build on bad data.
 
 ### Time spine (`core_metrics_metricflow_time_spine`)
