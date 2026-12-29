@@ -166,6 +166,7 @@ Upstream models and seeds declare `event_time` too, so dbt only reads the matchi
 - Reconciliation: per day, net revenue (§6) in `core_metrics` equals the same expression computed from base.
 - Second calculation: `net_revenue_matches_raw` works out net revenue per day, country and plan tier straight from `raw`, without a model, and compares it with `revenue_events` and `daily_revenue` on the loaded data, at every build (ADR-0012).
 - All dbt tests surface as Dagster **asset checks**.
+- Every dbt build adds the results of its data tests to `checks.test_results` in the lake (ADR-0013). `checks` is not a layer: no model reads it.
 
 ## 6. Metrics layer: MetricFlow
 
@@ -332,7 +333,7 @@ metrics-platform/
 │   ├── models/base/          #   cleaned and typed
 │   ├── models/core_metrics/  #   rollups + MetricFlow semantic models and metrics (YAML)
 │   ├── models/presentation/  #   report-ready
-│   ├── macros/               #   schema and table naming
+│   ├── macros/               #   schema and table naming, a data test, the record of test results
 │   └── profiles.yml
 ├── tests/                    # golden queries, end-to-end
 ├── data/                     # gitignored: landing/, lake/, catalog.sqlite, dagster_home/, clickhouse/, logs/
@@ -431,3 +432,4 @@ GitHub Actions on every PR, running the same Makefile targets:
 - [ADR-0010](adr/0010-team-owners.md) — One list of dummy teams, in dbt, read by Python and metrics-copilot; a team owns every metric
 - [ADR-0011](adr/0011-reviews-as-reviewer-bot.md) — Agents' reviews and replies are posted as the GitHub App ajay-reviewer-bot, through a workflow
 - [ADR-0012](adr/0012-net-revenue-second-calculation.md) — Net revenue is calculated a second time from raw, on every load
+- [ADR-0013](adr/0013-record-test-results.md) — The result of every data test is kept in the lake, in `checks.test_results`

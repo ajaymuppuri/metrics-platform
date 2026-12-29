@@ -51,6 +51,7 @@ The dbt `groups` in this file are the teams that can own something, dummies for 
 | `target-path`, `clean-targets` | `target`; `target`, `dbt_packages`, `logs` | Build output folder, and what `dbt clean` deletes. | All git-ignored. |
 | `vars.lake_start_date` | `"2026-11-01"` | The first day in the lake. | Every microbatch model's `begin`, and the time spine's range. One place to change it. |
 | `flags.send_anonymous_usage_stats` | `false` | Turns off dbt's usage tracking. | Nothing in the platform makes remote calls. |
+| `on-run-end` | `record_test_results(results)` | Runs at the end of every `dbt build` or `dbt test`, also after a failure. | Keeps the results of the data tests in the lake. |
 | `models: +materialized` | `table` | Default for every model. | Event models override it with `incremental` (microbatch); see the layer READMEs. |
 | `models: <layer>: +schema` | `base`, `core_metrics`, `presentation` | The folder decides the schema. | The schema is the layer. |
 
@@ -76,5 +77,24 @@ The dbt `groups` in this file are the teams that can own something, dummies for 
 | `generate_schema_name` | Uses the configured schema as-is, instead of dbt's default `<target schema>_<schema>`. | `+schema: base` → `base`, not `main_base` |
 | `generate_alias_name` | Strips the layer prefix from the model name to get the table name. Model files keep the prefix because dbt model names must be unique. An explicit `alias` wins. | `base_invoice_lines` → `base.invoice_lines`; `core_metrics_daily_revenue` → `core_metrics.daily_revenue` |
 | `net_revenue_matches_raw` | A data test, not a naming rule: calculates net revenue again from `raw` and returns the days, countries and plan tiers where the tested table differs ([ADR-0012](../docs/adr/0012-net-revenue-second-calculation.md)). With `--event-time-start/--event-time-end` it checks only those days. | on `core_metrics.revenue_events` and `core_metrics.daily_revenue` |
+| `record_test_results` | The `on-run-end` hook: adds the result of every data test of the run to `checks.test_results` (below). | |
 
 In dbt commands and `ref()` use the **model name** (`base_invoice_lines`); in SQL use the **table name** (`base.invoice_lines`).
+
+## Results of the data tests (`checks.test_results`)
+
+Every build adds one row per data test it had, in `make lake`, `make dbt` and Dagster ([ADR-0013](../docs/adr/0013-record-test-results.md)). Rows are only added.
+
+| Column | What it is |
+|---|---|
+| `run_id`, `run_at` | The dbt run, and when it started (UTC) |
+| `table_name`, `check_name` | The tested table (`core_metrics.daily_revenue`) and the test |
+| `from_day`, `before_day` | The days checked, `before_day` not included. Null: no limit on that side. Only tests with `meta: {only_built_days: true}` have days; all others read the whole table in every build |
+| `status` | `pass`, `warn`, `fail`, `error` (the test itself broke) or `skipped` (something before it failed, so it says nothing) |
+| `failures` | How many rows the test returned; null if it didn't run |
+
+A later result replaces an earlier one only for the days it checked. So what holds for a day is the newest row per test that covers it:
+
+```bash
+make sql Q="select check_name, status, run_at from checks.test_results where table_name = 'core_metrics.daily_revenue' and coalesce(from_day <= '2026-11-03', true) and coalesce(before_day > '2026-11-03', true) qualify row_number() over (partition by check_name order by run_at desc) = 1"
+```

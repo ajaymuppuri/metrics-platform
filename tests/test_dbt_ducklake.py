@@ -66,6 +66,7 @@ def test_each_layer_builds_its_table(starting_history: Path):
         "core_metrics.metricflow_time_spine",
         "core_metrics.experiment_visitors",  # from the empty base tables: empty too
         "presentation.daily_revenue",
+        "checks.test_results",  # not a layer: the results of the data tests (ADR-0013)
         *(f"raw.{t}" for t in revenue_tables),
         *(f"base.{t}" for t in revenue_tables),
         "base.exposures",  # built from the empty raw tables: empty too

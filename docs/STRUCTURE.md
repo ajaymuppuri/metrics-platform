@@ -18,7 +18,7 @@ metrics-platform/
 ├── dbt/                      dbt project: the lake's layers (dbt/README.md: project settings)
 │   ├── dbt_project.yml       Project settings: folder → schema, lake_start_date, telemetry off
 │   ├── profiles.yml          Connection: in-memory DuckDB + DuckLake lake attached as `lake`
-│   ├── macros/               generate_schema_name, generate_alias_name (naming rules); net_revenue_matches_raw (a data test: net revenue calculated again from raw, ADR-0012)
+│   ├── macros/               generate_schema_name, generate_alias_name (naming rules); net_revenue_matches_raw (a data test: net revenue calculated again from raw, ADR-0012); record_test_results (keeps every data test's result in checks.test_results, ADR-0013)
 │   └── models/               One folder per layer, each with a README
 │       ├── _teams.yml        The teams that own metrics and models, as dbt groups; the only list (ADR-0010)
 │       ├── raw/              `raw`: dbt source declarations (_raw_sources.yml); loaded by the raw loader
@@ -63,6 +63,7 @@ metrics-platform/
 │   ├── test_core_metrics.py  core_metrics revenue tables on the revenue fixture: event rows, NR by unit and country, rollup, reconciliation, missing FX rate
 │   ├── test_core_metrics_late.py  core_metrics on changed revenue data, each test on its own lake: late refund and late lost chargeback, a payment refunded and lost in a chargeback
 │   ├── test_net_revenue_matches_raw.py  The second calculation of net revenue: fails on a wrong amount, country, plan or flag, on its own day only
+│   ├── test_record_test_results.py  checks.test_results: a row per data test and build, the days checked, failed and skipped tests
 │   ├── test_experiments.py   core_metrics.experiment_visitors and the four experiment metrics on the experiment fixture: variant, exclusion, the 168-hour window, MetricFlow by variant and day, a rerun
 │   ├── test_sample_experiment.py  make lake EXPERIMENTS=sample: delivery into an empty and a generated landing folder, a rerun, the refusals, an unknown value, and the results after a build
 │   ├── test_experiment_results.py  GET /experiments, /experiments/{key}/results and the MCP tool get_experiment_results on the experiment fixture: whole range, a date range, no_visitors, 404, 422, a key with SQL in it; the statistics' null cases
