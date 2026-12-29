@@ -83,7 +83,7 @@ In dbt commands and `ref()` use the **model name** (`base_invoice_lines`); in SQ
 
 ## Results of the data tests (`checks.test_results`)
 
-Every build adds one row per data test it had, in `make lake`, `make dbt` and Dagster ([ADR-0013](../docs/adr/0013-record-test-results.md)). Rows are only added.
+Every build adds one row per data test on a model, in `make lake`, `make dbt` and Dagster ([ADR-0013](../docs/adr/0013-record-test-results.md)). Rows are only added.
 
 | Column | What it is |
 |---|---|
@@ -93,8 +93,10 @@ Every build adds one row per data test it had, in `make lake`, `make dbt` and Da
 | `status` | `pass`, `warn`, `fail`, `error` (the test itself broke) or `skipped` (something before it failed, so it says nothing) |
 | `failures` | How many rows the test returned; null if it didn't run |
 
-A later result replaces an earlier one only for the days it checked. So what holds for a day is the newest row per test that covers it:
+A later result replaces an earlier one only for the days it checked. So the last known result for a day is the newest row per test that covers it:
 
 ```bash
 make sql Q="select check_name, status, run_at from checks.test_results where table_name = 'core_metrics.daily_revenue' and coalesce(from_day <= '2026-11-03', true) and coalesce(before_day > '2026-11-03', true) qualify row_number() over (partition by check_name order by run_at desc) = 1"
 ```
+
+**`pass` means that the table passed when it was last tested, not that nothing changed since.** `dbt run` rebuilds tables without testing them, and a build that is killed halfway adds no rows, so after either one the newest result is older than the table. A normal `make lake` or `make dbt` that runs to its end puts that right for the days it builds.
