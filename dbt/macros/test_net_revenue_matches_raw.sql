@@ -11,8 +11,8 @@
   days may have new raw rows that wait for their own build.
 #}
 {% test net_revenue_matches_raw(model, net_revenue) %}
-{#- Not source(): dbt would then run this test whenever it builds anything from raw, also when the
-    tested table isn't part of that build. #}
+{#- Not source(): dbt would then also run this test for a selection such as `+base_refunds`, which
+    doesn't build the tested table. #}
 {% set raw = model.database ~ '.raw' %}
 {% set amount = "replace(trim(%s), ',', '.')::decimal(18, 2)" %}
 

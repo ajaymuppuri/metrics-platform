@@ -24,6 +24,8 @@ Ajay asked what happens when there is a bug here that everybody missed. The test
 
 ## Consequences
 
+- In Dagster, a day now waits while another raw table of the same day is loading. A late refund and a late credit load in two runs, and a day built after the first would fail the check. If the second one lands just after the day was asked for, that can still happen; the next run, for that second table, puts it right.
+- After an account changes country, past days keep the old one until they are rebuilt (ADR-0008). A plain `make dbt` checks all days and then fails; `make lake` rebuilds them.
 - A rule for net revenue is now in two places. Whoever changes it changes both, or the build fails.
 - It can't notice wrong source data, a rule that is itself wrong, or a mistake made in both places.
 - The splits by unit, interval and payment method aren't checked, nor are the other metrics, such as fees and the chargeback rate.
