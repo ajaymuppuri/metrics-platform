@@ -181,10 +181,11 @@ def test_dbt_tests_are_asset_checks(defs_module):
             "base/exposures": 8,  # event_id 2, event_time, event_date, experiment, variant, visitor, time on its day
             "base/conversions": 8,  # event_id 2, event_time, event_date, visitor, event_name 2, time on its day
             # Counted from dbt/models/core_metrics/_revenue.yml:
-            "core_metrics/revenue_events": 22,  # event_id 2; event_date; event_type 2; 9 not_null
+            "core_metrics/revenue_events": 23,  # event_id 2; event_date; event_type 2; 9 not_null
             # (account, parent, org, org name, country, region, payment method, amount, flag);
-            # tier, interval, currency 2 each; eur_per_unit, amount_eur
-            "core_metrics/daily_revenue": 17,  # event_date + 9 dimensions + 7 EUR measures not_null
+            # tier, interval, currency 2 each; eur_per_unit, amount_eur; net_revenue_matches_raw
+            # event_date + 9 dimensions + 7 EUR measures not_null; net_revenue_matches_raw
+            "core_metrics/daily_revenue": 18,
             # Counted from dbt/models/core_metrics/_experiment_visitors.yml: unique (experiment,
             # visitor); variant NULL iff excluded; converted_time set iff converted; not_null
             # experiment, visitor_id, excluded, first_exposure_time and _date, converted

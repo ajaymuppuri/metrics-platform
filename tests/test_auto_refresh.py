@@ -333,6 +333,60 @@ def test_a_day_waits_while_the_whole_tables_own_raw_source_is_loading(monkeypatc
         assert set(result.get_requested_partitions(daily_key)) == {"2026-11-03"}
 
 
+def test_a_day_waits_until_every_raw_table_that_changed_on_it_is_loaded(monkeypatch):
+    """A late refund and a late credit for one day load in two runs. core_metrics must not be
+    built from the first one while the second is loading: raw would be ahead of it, and
+    net_revenue_matches_raw would fail (ADR-0012)."""
+    module = load_definitions(monkeypatch, clickhouse=False)
+    days = DailyPartitionsDefinition(start_date="2026-11-01", end_date="2026-11-06")
+    refresh = module.refresh_changed_days(AssetSelection.assets())
+
+    def daily(name, *deps, condition=refresh):
+        @asset(key=name, deps=deps, partitions_def=days, automation_condition=condition)
+        def table(): ...
+
+        return table
+
+    tables = [
+        daily("raw_refunds", condition=None),
+        daily("raw_credits", condition=None),
+        daily("refunds", "raw_refunds"),
+        daily("credits", "raw_credits"),
+        daily("events", "refunds", "credits"),
+    ]
+    load = define_asset_job("load_credits", selection="raw_credits", partitions_def=days)
+    defs = Definitions(assets=tables, jobs=[load])
+    keys = [table.key for table in tables]
+
+    def asked(result) -> set[str]:
+        return {key.to_user_string() for key in keys if result.get_num_requested(key)}
+
+    with DagsterInstance.ephemeral() as instance:
+        for key in keys:
+            for day in DAYS:
+                materialized(instance, key, day)
+        result = evaluate_automation_conditions(defs, instance)
+        assert result.total_requested == 0
+
+        # the refund is loaded, the credit is loading
+        run = instance.create_run_for_job(
+            defs.resolve_job_def("load_credits"),
+            asset_selection=frozenset({AssetKey("raw_credits")}),
+            status=DagsterRunStatus.STARTED,
+            tags={"dagster/partition": "2026-11-03"},
+        )
+        materialized(instance, AssetKey("raw_refunds"), "2026-11-03")
+        result = evaluate_automation_conditions(defs, instance, cursor=result.cursor)
+        assert asked(result) == {"refunds"}
+        materialized(instance, AssetKey("refunds"), "2026-11-03")
+
+        # the credit is loaded too: the day is built once, from both
+        materialized(instance, AssetKey("raw_credits"), "2026-11-03")
+        instance.report_run_canceled(run)
+        result = evaluate_automation_conditions(defs, instance, cursor=result.cursor)
+        assert asked(result) == {"credits", "events"}
+
+
 def test_automation_sensor_is_on_by_default(lake_state):
     defs, _, _ = lake_state
     sensors = {s.name: s for s in defs.get_repository_def().sensor_defs}

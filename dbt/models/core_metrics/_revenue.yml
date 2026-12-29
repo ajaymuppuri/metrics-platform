@@ -12,6 +12,11 @@ models:
     config:
       event_time: event_date
       group: finance
+    data_tests:
+      - net_revenue_matches_raw:
+          name: net_revenue_matches_raw_daily_revenue
+          arguments:
+            net_revenue: gross_billed_eur + purchases_eur - discounts_eur - credits_eur - refunds_eur - lost_chargebacks_eur
     columns:
       - name: billing_interval
         description: 'Billing interval of the subscription that plan_tier comes from: monthly, annual or none.'
@@ -117,6 +122,11 @@ models:
     config:
       event_time: event_date
       group: finance
+    data_tests:
+      - net_revenue_matches_raw:
+          name: net_revenue_matches_raw_revenue_events
+          arguments:
+            net_revenue: if(counts_in_net_revenue, amount_eur, 0)
     columns:
       - name: account_id
         description: Customer account the row belongs to.

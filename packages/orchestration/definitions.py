@@ -108,6 +108,10 @@ def refresh_changed_days(whole_tables: AssetSelection) -> AutomationCondition:
     so it never reads a table that is about to change. "Being rebuilt" includes the whole
     table's own raw source still loading: the landing sensor starts raw days as separate runs,
     so the whole table's raw can finish after the day's own raw.
+
+    A day also waits while the source of one of its daily tables is still loading or being
+    built: two raw tables that change on the same day load in two runs, and core_metrics needs
+    both, or it is built halfway and net_revenue_matches_raw fails (ADR-0012).
     """
     return (
         (
@@ -120,6 +124,7 @@ def refresh_changed_days(whole_tables: AssetSelection) -> AutomationCondition:
             AutomationCondition.any_deps_updated().since(AutomationCondition.newly_updated())
             | AutomationCondition.any_deps_in_progress()
         ).allow(whole_tables)
+        & ~AutomationCondition.any_deps_match(AutomationCondition.any_deps_in_progress())
         & ~AutomationCondition.in_progress()
     ).with_label("eager_any_day")
 
