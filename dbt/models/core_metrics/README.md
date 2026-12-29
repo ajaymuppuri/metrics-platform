@@ -121,7 +121,7 @@ Every column of `revenue_events`, `daily_revenue` and `experiment_visitors` is d
 
 `accepted_values` takes its list under `arguments: values:` (the dbt 1.11+ form for generic test arguments). Tests run with `make dbt` (`build` runs models and their tests) and fail the build on bad data.
 
-`net_revenue_matches_raw` (on `revenue_events` and `daily_revenue`) calculates net revenue a second time, straight from `raw`, and fails if a day, country or plan tier differs by a cent (ADR-0012). It is the one thing here that reads `raw`: it checks this layer, no table is built from it. **A changed rule for net revenue changes it too**, by hand. A plain `make dbt` rebuilds only today, so after a changed `raw` it can fail for the older days that weren't rebuilt.
+`net_revenue_matches_raw` (on `revenue_events` and `daily_revenue`) calculates net revenue a second time, straight from `raw`, and fails if a day, country or plan tier differs by a cent (ADR-0012). It is the one thing here that reads `raw`: it checks this layer, no table is built from it. **A changed rule for net revenue changes it too**, by hand. A plain `make dbt` rebuilds only today, so after a changed `raw` it can fail for the older days that weren't rebuilt. It also fails there once an account's country or plan has changed, as past days keep the old one until they are rebuilt (ADR-0008). `make lake` rebuilds every day.
 
 ### Time spine (`core_metrics_metricflow_time_spine`)
 
