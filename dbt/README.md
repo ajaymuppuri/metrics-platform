@@ -75,5 +75,6 @@ The dbt `groups` in this file are the teams that can own something, dummies for 
 |---|---|---|
 | `generate_schema_name` | Uses the configured schema as-is, instead of dbt's default `<target schema>_<schema>`. | `+schema: base` → `base`, not `main_base` |
 | `generate_alias_name` | Strips the layer prefix from the model name to get the table name. Model files keep the prefix because dbt model names must be unique. An explicit `alias` wins. | `base_invoice_lines` → `base.invoice_lines`; `core_metrics_daily_revenue` → `core_metrics.daily_revenue` |
+| `net_revenue_matches_raw` | A data test, not a naming rule: calculates net revenue again from `raw` and returns the days, countries and plan tiers where the tested table differs ([ADR-0012](../docs/adr/0012-net-revenue-second-calculation.md)). With `--event-time-start/--event-time-end` it checks only those days. | on `core_metrics.revenue_events` and `core_metrics.daily_revenue` |
 
 In dbt commands and `ref()` use the **model name** (`base_invoice_lines`); in SQL use the **table name** (`base.invoice_lines`).

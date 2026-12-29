@@ -164,6 +164,7 @@ Upstream models and seeds declare `event_time` too, so dbt only reads the matchi
 ### Tests
 - Generic: `unique`, `not_null`, `accepted_values`, `relationships` on keys and dimensions.
 - Reconciliation: per day, net revenue (§6) in `core_metrics` equals the same expression computed from base.
+- Second calculation: `net_revenue_matches_raw` works out net revenue per day, country and plan tier straight from `raw`, without a model, and compares it with `revenue_events` and `daily_revenue` on the loaded data, at every build (ADR-0012).
 - All dbt tests surface as Dagster **asset checks**.
 
 ## 6. Metrics layer: MetricFlow
@@ -429,3 +430,4 @@ GitHub Actions on every PR, running the same Makefile targets:
 - [ADR-0009](adr/0009-experiment-results.md) — Experiment results from the exp-assignments app: landing contract, folder owners, attribution, statistics
 - [ADR-0010](adr/0010-team-owners.md) — One list of dummy teams, in dbt, read by Python and metrics-copilot; a team owns every metric
 - [ADR-0011](adr/0011-reviews-as-reviewer-bot.md) — Agents' reviews and replies are posted as the GitHub App ajay-reviewer-bot, through a workflow
+- [ADR-0012](adr/0012-net-revenue-second-calculation.md) — Net revenue is calculated a second time from raw, on every load
