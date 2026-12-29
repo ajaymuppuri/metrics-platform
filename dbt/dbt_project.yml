@@ -18,6 +18,9 @@ flags:
   # Don't phone home: keep everything local.
   send_anonymous_usage_stats: false
 
+# Keep the result of every data test in the lake: checks.test_results (ADR-0013).
+on-run-end: "{{ record_test_results(results) }}"
+
 # One folder per layer; the folder sets the schema (see docs/DESIGN.md, Naming).
 models:
   metrics_platform:

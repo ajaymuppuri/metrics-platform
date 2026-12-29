@@ -11,7 +11,7 @@ Ajay asked what happens when there is a bug here that everybody missed. The test
 - **A data test, `net_revenue_matches_raw`, calculates net revenue again**, straight from `raw`, and compares it with `core_metrics.revenue_events` and `core_metrics.daily_revenue`.
 - **It uses no model.** It follows the rules of ADR-0008, written a second time. A mistake in a `base` or `core_metrics` model isn't in it.
 - **Per day, country and plan tier**, so money in the wrong place shows up even when the total is right.
-- **To the cent.** Each movement is converted and rounded on its own, as ADR-0008 says, so there is no tolerance.
+- **To the cent.** The rule for rounding is the one in `dbt/models/core_metrics/README.md`, in both calculations: each movement is converted to EUR at its own day's rate and rounded to the cent, and only then added up. Both use exact decimals, so there is no tolerance. A small one would also hide a missing small credit.
 - **A difference fails the build**, like the other data tests, and what is built from the table is skipped.
 - **It checks the days being built.** Dagster builds single days, and another day may have new raw rows that wait for their turn.
 

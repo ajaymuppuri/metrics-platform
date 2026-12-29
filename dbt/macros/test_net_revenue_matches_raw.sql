@@ -11,6 +11,7 @@
   days may have new raw rows that wait for their own build.
 #}
 {% test net_revenue_matches_raw(model, net_revenue) %}
+{{ config(meta={'only_built_days': true}) }}
 {#- Not source(): dbt would then also run this test for a selection such as `+base_refunds`, which
     doesn't build the tested table. #}
 {% set raw = model.database ~ '.raw' %}

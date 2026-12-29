@@ -276,6 +276,16 @@ def test_materialize_one_day_then_a_range(defs_module, tmp_path, monkeypatch):
         ]
         assert checks and all(c.passed for c in checks)
         assert presentation_totals(tmp_path) == {"2026-11-03": EXPECTED_DAILY_NR["2026-11-03"]}
+        # The lake has the results too, and says which day was checked (ADR-0013).
+        with duckdb.connect() as con:
+            con.sql(f"ATTACH 'ducklake:sqlite:{tmp_path}/catalog.sqlite' AS lake (READ_ONLY)")
+            assert con.sql(
+                "SELECT table_name, status, from_day::varchar, before_day::varchar "
+                "FROM lake.checks.test_results WHERE from_day IS NOT NULL ORDER BY 1"
+            ).fetchall() == [
+                (f"core_metrics.{table}", "pass", "2026-11-03", "2026-11-04")
+                for table in ("daily_revenue", "revenue_events")
+            ]
 
         a_range = materialize(
             assets,
