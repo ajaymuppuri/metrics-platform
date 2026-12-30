@@ -94,6 +94,8 @@ def test_list_metrics_says_when_no_metric_matches(server):
         "gross_billed_revenue",
         "lost_chargebacks",
         "net_revenue",
+        "product_clicks",
+        "product_page_views",
         "purchases_revenue",
         "refunds",
     ]
@@ -136,6 +138,8 @@ def test_unknown_metric_is_a_structured_tool_error(server):
         "gross_billed_revenue",
         "lost_chargebacks",
         "net_revenue",
+        "product_clicks",
+        "product_page_views",
         "purchases_revenue",
         "refunds",
     ]

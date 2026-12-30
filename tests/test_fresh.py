@@ -299,7 +299,7 @@ def test_a_day_dropped_before_the_first_tick_reaches_core_metrics(tmp_path, monk
     # Every daily raw table (header-only ones too) is reloaded for the new day; not exposures
     # or conversions, which drop doesn't write (their generated days are recorded by record-build).
     daily = {"fx_rates", "accounts", "subscriptions", "invoice_lines", "purchases"} | {
-        "payments", "refunds", "credits", "chargebacks"
+        "payments", "refunds", "credits", "chargebacks", "product_events", "product_changes"
     }  # fmt: skip
     # (subscriptions also gets a late batch for 2026-11-06 in this drop, as the generator prints.)
     assert reloaded == {table: [new_day] for table in daily} | {

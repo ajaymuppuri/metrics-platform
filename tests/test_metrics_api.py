@@ -58,7 +58,7 @@ def test_health_is_small_and_ok_when_everything_is_built(client: TestClient):
     }
     assert (body["status"], body["metrics"], body["problems"]) == (
         "ok",
-        15,  # 11 revenue metrics + 4 experiment metrics (ADR-0009)
+        17,  # 11 revenue + 4 experiment (ADR-0009) + 2 product metrics (ADR-0014)
         [],
     )
     assert isinstance(body["snapshot_id"], int)
@@ -69,7 +69,7 @@ def test_health_is_small_and_ok_when_everything_is_built(client: TestClient):
 
 def test_metrics_lists_one_flat_object_per_metric(client: TestClient):
     metrics = {m["name"]: m for m in client.get("/metrics").json()}
-    assert len(metrics) == 15  # 11 revenue + 4 experiment metrics
+    assert len(metrics) == 17  # 11 revenue + 4 experiment + 2 product metrics
     assert metrics["net_revenue"] == {
         "name": "net_revenue",
         "label": "Net revenue",

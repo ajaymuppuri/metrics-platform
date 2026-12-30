@@ -10,9 +10,9 @@
 
 Run through make: `make lake` (`EXPERIMENTS=sample` runs `sample`), `make generate`, `make drop`, `make undrop`, `make landing`.
 
-`generate [--accounts N] [--days N] [--as-of D] [--start D] [--seed N] [--if-empty]` writes every SaaS table
+`generate [--accounts N] [--days N] [--as-of D] [--start D] [--seed N] [--story S] [--if-empty]` writes every SaaS table
 (organizations, countries, plans, fx_rates, accounts, subscriptions, invoice_lines,
-purchases, payments, refunds, credits, chargebacks) as batch 1 into a landing
+purchases, payments, refunds, credits, chargebacks, product_events, product_changes) as batch 1 into a landing
 folder without the generator's tables (with --if-empty, `make lake`: skips instead of refusing
 when they are there). The history starts on `lake_start_date` (dbt/dbt_project.yml) and ends
 at --as-of (today) unless --days or --start say otherwise: whole tables under <table>/full/, the others under
@@ -186,6 +186,8 @@ COLUMNS_BY_TABLE = {
         "amount",
         "fee",
     ],
+    "product_events": ["event_id", "event_time", "account_id", "event_type", "page", "element"],
+    "product_changes": ["change_id", "change_date", "page", "org_id", "description"],
 }
 GENERATOR_TABLES = list(COLUMNS_BY_TABLE)  # the tables the generator owns in landing/
 WHOLE_TABLES = ["organizations", "countries", "plans"]  # the latest batch is the table
@@ -205,6 +207,8 @@ DATE_COLUMN = {
     "refunds": "refund_date",
     "credits": "credit_date",
     "chargebacks": "payment_date",
+    "product_events": "event_date",
+    "product_changes": "change_date",
 }
 DECIMAL_COLUMNS = ["list_price", "amount", "discount_amount", "fee"]  # some written with a comma
 RESEND_SHARE = 0.01
@@ -318,6 +322,7 @@ def cmd_generate(cfg: "saas.Config") -> None:
         "days": cfg.days,
         "as_of": str(cfg.as_of),
         "start": str(cfg.start),
+        "story": cfg.story,
     }
     (root / f".{CONFIG_FILE}.tmp").write_text(json.dumps(config))
     os.replace(root / f".{CONFIG_FILE}.tmp", root / CONFIG_FILE)
@@ -407,6 +412,7 @@ def cmd_drop_saas() -> None:
         saved["days"],
         date.fromisoformat(saved["as_of"]),
         date.fromisoformat(saved["start"]),
+        saved.get("story"),
     )
     day = last_landed_day() + timedelta(days=1)
     if day > date.today():
@@ -482,6 +488,7 @@ def main() -> None:
         "--start", type=date.fromisoformat, help="history start (default: --days back)"
     )
     gen.add_argument("--seed", type=int, default=42)
+    gen.add_argument("--story", choices=saas.STORIES, help="add a planted story (see saas.py)")
     gen.add_argument(
         "--if-empty",
         action="store_true",
@@ -498,6 +505,14 @@ def main() -> None:
     elif args.command == "sample":
         cmd_sample()
     elif args.command == "generate" and args.if_empty and generator_landed():
+        path = landing_root() / CONFIG_FILE
+        if args.story and (
+            not path.exists() or json.loads(path.read_text()).get("story") != args.story
+        ):
+            sys.exit(
+                f"{landing_root()} already has a history without STORY={args.story}. "
+                "To start over: make lake-reset"
+            )
         print(f"{landing_root()} already has the generator's history; not generating")
     elif args.command == "generate":
         start = args.start
@@ -506,7 +521,7 @@ def main() -> None:
         days = args.days if args.days is not None else (args.as_of - start).days + 1
         if days < 1:
             sys.exit(f"--as-of {args.as_of} is before the history start {start}")
-        cmd_generate(saas.Config(args.seed, args.accounts, days, args.as_of, start))
+        cmd_generate(saas.Config(args.seed, args.accounts, days, args.as_of, start, args.story))
     elif not saas_present():
         message = "The landing folder is empty. Start with: make lake"
         if args.command == "status":

@@ -25,7 +25,7 @@ WHOLE_TABLES = {"organizations", "countries", "plans"}
 EVERY_TABLE = {
     "organizations", "countries", "plans", "fx_rates", "accounts", "subscriptions",
     "invoice_lines", "purchases", "payments", "refunds", "credits", "chargebacks",
-    "exposures", "conversions",
+    "product_events", "product_changes", "exposures", "conversions",
 }  # fmt: skip
 
 

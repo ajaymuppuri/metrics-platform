@@ -1,0 +1,71 @@
+version: 2
+
+# Product use and releases (ADR-0014): typed and deduplicated, no joins or rules. An unknown account
+# or unit fails core_metrics: its org_id or org_name would be empty.
+models:
+  - name: base_product_changes
+    description: Releases of the product, one row per change_id; event_date is the day of the release. Table base.product_changes.
+    columns:
+      - name: change_id
+        data_tests:
+          - unique
+          - not_null
+      - name: description
+        data_tests:
+          - not_null
+      - name: event_date
+        data_tests:
+          - not_null
+      - name: org_id
+        description: 'Business unit that got the release; NULL if every unit did.'
+      - name: page
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [add_ons, dashboard]
+  - name: base_product_events
+    description: Page views and clicks in the product, one row per event_id; event_date is the UTC day of event_time. Table base.product_events.
+    config:
+      event_time: event_date
+    data_tests:
+      - accepted_values:
+          column_name: "event_time::date = event_date"
+          arguments:
+            values: [true]
+            quote: false
+      # Exactly the clicks have an element
+      - accepted_values:
+          column_name: "(element is not null) = (event_type = 'click')"
+          arguments:
+            values: [true]
+            quote: false
+    columns:
+      - name: account_id
+        data_tests:
+          - not_null
+      - name: element
+        description: 'What was clicked; NULL for a page view.'
+      - name: event_date
+        data_tests:
+          - not_null
+      - name: event_id
+        data_tests:
+          - unique
+          - not_null
+      - name: event_time
+        description: 'UTC, a timestamp without time zone.'
+        data_tests:
+          - not_null
+      - name: event_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [click, page_view]
+      - name: page
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [add_ons, dashboard]

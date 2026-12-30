@@ -33,6 +33,9 @@ DAILY_ROWS = {
     "credits": {"2026-11-03": 1},
     # a3 opened + a3 lost + a1 opened + a1 won, all filed under the payment date
     "chargebacks": {"2026-11-01": 4},
+    # a4's page view sent twice
+    "product_events": {"2026-11-01": 1, "2026-11-02": 6},
+    "product_changes": {"2026-11-02": 2},
     # Not in the fixture: `landing.py fixture` adds a header-only file on each of the 3 fixture
     # days, so 0 rows every day (no day appears in a GROUP BY of an empty table).
     "exposures": {},
@@ -164,6 +167,7 @@ def test_a_second_batch_reloads_only_its_days(tmp_path, loader):
         ("credits", D3),
         ("fx_rates", D3),
         ("invoice_lines", D1),
+        ("product_events", D2),
         ("refunds", D2),
     ]
     for table, day in touched:

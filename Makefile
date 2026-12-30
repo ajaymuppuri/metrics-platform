@@ -40,7 +40,7 @@ ARGS ?=
 # Passed to scripts/services.sh, which starts, stops and checks the services.
 SERVICES := scripts/services.sh
 # FRESH=1 (default): make run starts from newly generated data; FRESH=0 keeps what's in data/.
-# The generator settings (ACCOUNTS, DAYS, AS_OF, SEED) are read by make generate and make run.
+# The generator settings (ACCOUNTS, DAYS, AS_OF, SEED, STORY) are read by make generate and make run.
 FRESH ?= 1
 export UV CLICKHOUSECTL CLICKHOUSE DAGSTER_DEFS DAGSTER_PORT API_PORT SENSOR_INTERVAL FRESH
 # Keep everything local: opt clickhousectl out of telemetry (Dagster's is off in dagster.yaml).
@@ -208,8 +208,10 @@ GENERATOR := packages/generator/landing.py
 # EXPERIMENTS=sample (off by default) also lands the hand-worked experiment in the app's
 # exposures and conversions, unless the app has written there (ADR-0009).
 EXPERIMENTS ?=
+# STORY=add_ons (off by default) adds product releases to a new history (ADR-0014).
+STORY ?=
 
-lake: ## Build the lake: generate the history into data/landing (if empty), load raw, build every layer (EXPERIMENTS=sample)
+lake: ## Build the lake: generate the history into data/landing (if empty), load raw, build every layer (EXPERIMENTS=sample, STORY=add_ons)
 	$(require_stopped)
 	@$(MAKE) --no-print-directory lake-build
 
@@ -229,9 +231,9 @@ lake-build:
 	@$(UV) run --frozen python packages/orchestration/raw_loader.py load-all
 	cd $(DBT_PROJECT) && $(UV) run --frozen dbt build --full-refresh
 
-generate: ## Write a synthetic history into data/landing, from lake_start_date to today (ACCOUNTS=500, DAYS=, AS_OF=, SEED=42)
+generate: ## Write a synthetic history into data/landing, from lake_start_date to today (ACCOUNTS=500, DAYS=, AS_OF=, SEED=42, STORY=add_ons)
 	@mkdir -p $(DATA)
-	@$(UV) run --frozen python $(GENERATOR) generate $(if $(ACCOUNTS),--accounts $(ACCOUNTS)) $(if $(DAYS),--days $(DAYS)) $(if $(AS_OF),--as-of $(AS_OF)) $(if $(SEED),--seed $(SEED)) $(if $(filter 1,$(IF_EMPTY)),--if-empty)
+	@$(UV) run --frozen python $(GENERATOR) generate $(if $(ACCOUNTS),--accounts $(ACCOUNTS)) $(if $(DAYS),--days $(DAYS)) $(if $(AS_OF),--as-of $(AS_OF)) $(if $(SEED),--seed $(SEED)) $(if $(STORY),--story $(STORY)) $(if $(filter 1,$(IF_EMPTY)),--if-empty)
 
 drop: ## Drop the next batch into data/landing (DAYS=n)
 	@$(UV) run --frozen python $(GENERATOR) drop $(if $(DAYS),--days $(DAYS))

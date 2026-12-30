@@ -59,6 +59,11 @@ def test_each_layer_builds_its_table(starting_history: Path):
         "invoice_lines", "purchases", "payments", "refunds", "credits", "chargebacks",
     }  # fmt: skip
     assert tables == {
+        *(
+            f"{layer}.product_{t}"
+            for layer in ("raw", "base", "core_metrics")
+            for t in ("events", "changes")
+        ),
         "raw.exposures",  # header-only on every fixture day: empty, but there
         "raw.conversions",
         "core_metrics.revenue_events",
@@ -80,7 +85,13 @@ def test_the_yaml_describes_every_column_of_the_core_metrics_tables(starting_his
     manifest = json.loads((dbt_target(starting_history) / "manifest.json").read_text())
     nodes = {node["name"]: node for node in manifest["nodes"].values()}
     with connect(starting_history) as con:
-        for table in ["daily_revenue", "experiment_visitors", "revenue_events"]:
+        for table in [
+            "daily_revenue",
+            "experiment_visitors",
+            "product_changes",
+            "product_events",
+            "revenue_events",
+        ]:
             declared = nodes[f"core_metrics_{table}"]["columns"]
             built = {row[0] for row in con.sql(f"DESCRIBE lake.core_metrics.{table}").fetchall()}
             assert set(declared) == built, table

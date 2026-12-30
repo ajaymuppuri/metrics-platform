@@ -469,3 +469,124 @@ def test_drop_files_the_resolution_of_an_old_dispute_under_the_payment_date(tmp_
     assert cells[3] == "2026-02-04" and cells[4] == "2026-04-01"
     assert cells[5].strip().lower() == "lost"
     check_next_day(saas.Config(97, 100, 100, AS_OF))
+
+
+# Product use and the planted story (ADR-0014)
+
+NOV_1, DEC_7 = date(2026, 11, 1), date(2026, 12, 7)
+
+
+@cache
+def december(story: str | None) -> dict[str, list[dict]]:
+    """500 accounts from the lake's first day to Sunday 27 December 2026."""
+    cfg = saas.Config(days=57, as_of=date(2026, 12, 27), start=NOV_1, story=story)
+    return saas.simulate(cfg)
+
+
+def per_week(tables: dict, org_id: str, table: str, kind: str = "") -> list[int]:
+    """Purchases, or add-ons events of one type, per week from Monday 9 November (7 weeks)."""
+    orgs = {a["account_id"]: a["org_id"] for a in tables["accounts"]}
+    column = "purchase_date" if table == "purchases" else "event_date"
+    weeks = [0] * 7
+    for row in tables[table]:
+        week = (row[column] - date(2026, 11, 9)).days // 7
+        if week < 0 or orgs[row["account_id"]] != org_id:
+            continue
+        if table == "purchases" or (row["event_type"], row["page"]) == (kind, "add_ons"):
+            weeks[week] += 1
+    return weeks
+
+
+def test_every_purchase_follows_a_view_and_a_click_of_its_day():
+    tables = december("add_ons")
+    times = {
+        kind: {
+            (e["account_id"], e["event_date"]): e["event_time"]
+            for e in tables["product_events"]
+            if (e["event_type"], e["page"]) == (kind, "add_ons")
+        }
+        for kind in ("page_view", "click")
+    }
+    assert times["click"].keys() < times["page_view"].keys()
+    assert all(times["page_view"][k] < at for k, at in times["click"].items())
+    bought = {(p["account_id"], p["purchase_date"]) for p in tables["purchases"]}
+    assert bought < times["click"].keys()  # and a few click without buying
+    ids = [e["event_id"] for e in tables["product_events"]]
+    assert len(ids) == len(set(ids))
+    assert all(e["event_time"].startswith(str(e["event_date"])) for e in tables["product_events"])
+
+
+def test_the_story_stands_out_in_purchases_and_clicks_but_not_in_views():
+    """Weeks 1-4 are before the change (9 November to 6 December), 5-7 after it."""
+    tables = december("add_ons")
+    for table, kind in [("purchases", ""), ("product_events", "click")]:
+        weeks = per_week(tables, "org_a", table, kind)
+        assert max(weeks[4:]) < min(weeks[:4]), (table, weeks)
+    views = per_week(tables, "org_a", "product_events", "page_view")
+    assert min(views[4:]) >= max(views[:4]), views
+
+
+def test_the_story_removes_seven_in_ten_of_each_week():
+    off, on = (per_week(december(s), "org_a", "purchases") for s in (None, "add_ons"))
+    assert on[:4] == off[:4]
+    assert on[4:] == [n - n * 7 // 10 for n in off[4:]]
+
+
+def test_the_story_changes_nothing_else():
+    """Only org_a's purchases and clicks from 7 December, and what follows a purchase."""
+    off, on = december(None), december("add_ons")
+    orgs = {a["account_id"]: a["org_id"] for a in on["accounts"]}
+    follows = {"payments": "source_id", "refunds": "source_id", "chargebacks": "payment_id"}
+    for table in off:
+        if table == "product_changes":
+            continue
+        kept = [r for r in off[table] if r in on[table]] if table == "purchases" else on[table]
+        assert on[table] == kept, table
+        gone = [r for r in off[table] if r not in on[table]]
+        for row in gone:
+            assert orgs[row["account_id"]] == "org_a", table
+            if table in follows:
+                assert "pur_" in row[follows[table]], table
+            else:
+                assert row.get("purchase_date", row.get("event_date")) >= DEC_7, table
+                assert row.get("event_type", "click") == "click"
+        assert len(on[table]) == len(off[table]) - len(gone), table
+    assert off["product_changes"] == []
+    assert [(c["change_date"], c["page"], c["org_id"]) for c in on["product_changes"]] == [
+        (DEC_7, "add_ons", "org_a"),
+        (date(2026, 12, 8), "dashboard", None),
+    ]
+
+
+def test_drops_with_the_story_equal_a_full_generation(tmp_path):
+    """From 6 December, two drops bring the release and the first days after it."""
+    base = ["--accounts", "300", "--start", str(NOV_1), "--story", "add_ons"]
+    generator(tmp_path / "drops", "generate", *base, "--days", "36", "--as-of", "2026-12-06")
+    generator(tmp_path / "drops", "drop", "--days", "2")
+    cfg = saas.Config(accounts=300, days=36, as_of=date(2026, 12, 6), start=NOV_1, story="add_ons")
+    full = saas.simulate(cfg, through=date(2026, 12, 8))
+    for table, key, column in [
+        ("product_events", "event_id", "event_date"),
+        ("product_changes", "change_id", "change_date"),
+        ("purchases", "purchase_id", "purchase_date"),
+    ]:
+        landed = {
+            line.split(",")[0]
+            for day in (DEC_7, date(2026, 12, 8))
+            for path in (tmp_path / "drops/landing" / table / f"event_date={day}").glob("*.csv")
+            for line in path.read_text().splitlines()[1:]
+        }
+        assert landed == {r[key] for r in full[table] if r[column] >= DEC_7}, table
+        assert landed, table
+
+
+def test_make_lake_refuses_the_story_on_a_history_without_it(tmp_path):
+    generator(tmp_path, "generate", *SMALL_ARGS, str(AS_OF))
+    again = [sys.executable, str(GENERATOR), "generate", "--if-empty"]
+    env = {**os.environ, "METRICS_DATA_DIR": str(tmp_path)}
+    kept = subprocess.run(again, env=env, capture_output=True, text=True, check=True)
+    assert "not generating" in kept.stdout
+    refused = subprocess.run(
+        [*again, "--story", "add_ons"], env=env, capture_output=True, text=True, check=False
+    )
+    assert refused.returncode != 0 and "make lake-reset" in refused.stderr

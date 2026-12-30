@@ -16,7 +16,7 @@ groups:
       name: Growth
 
   - name: product
-    description: Dummy team. Owns no metric or model yet.
+    description: Dummy team. Page views and clicks in the product, and its releases.
     owner:
       name: Product
 
