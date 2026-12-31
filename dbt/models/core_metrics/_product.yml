@@ -169,4 +169,4 @@ metrics:
       meta:
         owner: product
         certified: true
-        synonyms: ["page views", "product views", "page visits"]
+        synonyms: ["page views", "page visits"]

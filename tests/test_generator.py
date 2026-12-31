@@ -5,6 +5,7 @@ config (20 accounts, 14 days, fixed as_of) and the default one.
 """
 
 import os
+import shutil
 import subprocess
 import sys
 from datetime import date, timedelta
@@ -495,6 +496,33 @@ def per_week(tables: dict, org_id: str, table: str, kind: str = "") -> list[int]
         if table == "purchases" or (row["event_type"], row["page"]) == (kind, "add_ons"):
             weeks[week] += 1
     return weeks
+
+
+def test_the_story_stands_out_in_euros_too():
+    """Acme Europe bills in EUR, so its amounts need no rate."""
+    tables = december("add_ons")
+    orgs = {a["account_id"]: a["org_id"] for a in tables["accounts"]}
+    weeks = [Decimal(0)] * 7
+    for row in tables["purchases"]:
+        week = (row["purchase_date"] - date(2026, 11, 9)).days // 7
+        if week >= 0 and orgs[row["account_id"]] == "org_a":
+            weeks[week] += row["amount"]
+    assert max(weeks[4:]) < min(weeks[:4]), weeks
+
+
+def test_make_lake_refuses_a_history_from_before_the_product_tables(tmp_path):
+    generator(tmp_path, "generate", *SMALL_ARGS, str(AS_OF))
+    for table in ("product_events", "product_changes"):
+        shutil.rmtree(tmp_path / "landing" / table)
+    refused = subprocess.run(
+        [sys.executable, str(GENERATOR), "generate", "--if-empty"],
+        env={**os.environ, "METRICS_DATA_DIR": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert refused.returncode != 0
+    assert "without product_events and product_changes" in refused.stderr
 
 
 def test_every_purchase_follows_a_view_and_a_click_of_its_day():

@@ -106,7 +106,7 @@ The model's YAML repeats `config: event_time: event_date` so that models reading
 
 ### Owning team (`config: group:`)
 
-Set in the model's YAML: `finance` for `revenue_events` and `daily_revenue`, `growth` for `experiment_visitors`. The time spine has none. The teams are the dbt groups in `models/_teams.yml` (ADR-0010).
+Set in the model's YAML: `finance` for `revenue_events` and `daily_revenue`, `growth` for `experiment_visitors`, `product` for `product_events` and `product_changes`. The time spine has none. The teams are the dbt groups in `models/_teams.yml` (ADR-0010).
 
 ### Tests in the YAML
 
@@ -115,6 +115,8 @@ Set in the model's YAML: `finance` for `revenue_events` and `daily_revenue`, `gr
 | `not_null` | `revenue_events.event_date`, `daily_revenue.event_date` | Every row belongs to a day. |
 | `unique`, `not_null` | `revenue_events.event_id` | One row per event. |
 | `not_null` | every dimension of `revenue_events` and `daily_revenue`, `eur_per_unit`, `amount_eur` | A join that found nothing (an account, org, country, plan or **FX rate**) fails the build instead of producing NULL. Hard errors here, unlike the `warn` relationships in `base`. |
+| `not_null` | every column of `product_events` and `product_changes` | As above; an unknown account or unit fails the build here. |
+| `unique` | `product_events.event_id`, `product_changes.change_id` | One row per event and per release. |
 | `accepted_values` | `revenue_events.event_type`, `plan_tier` (also `none`), `billing_interval` (also `none`), `currency` | Only the known values reach the metrics layer. |
 
 Every column of `revenue_events`, `daily_revenue`, `experiment_visitors`, `product_events` and `product_changes` is declared with a `description`; `tests/test_dbt_ducklake.py` compares them with the built tables.

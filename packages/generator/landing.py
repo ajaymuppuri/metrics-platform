@@ -505,6 +505,12 @@ def main() -> None:
     elif args.command == "sample":
         cmd_sample()
     elif args.command == "generate" and args.if_empty and generator_landed():
+        missing = [t for t in GENERATOR_TABLES if not (landing_root() / t).exists()]
+        if missing:
+            sys.exit(
+                f"{landing_root()} has a history without {' and '.join(missing)}. "
+                "To start over: make lake-reset"
+            )
         path = landing_root() / CONFIG_FILE
         if args.story and (
             not path.exists() or json.loads(path.read_text()).get("story") != args.story

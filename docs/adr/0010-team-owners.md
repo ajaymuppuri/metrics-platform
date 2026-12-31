@@ -18,7 +18,7 @@ Two teams can mean different things by the same word: "revenue" is `net_revenue`
 | `growth` | `experiment_conversion_rate`, `experiment_conversions`, `experiment_excluded_visitors`, `experiment_visitors` |
 | `product` | None at first, on purpose. Since [ADR-0014](0014-product-events.md): `product_clicks`, `product_page_views` |
 
-- **Models name their team too**, in `config: group:`: `finance` for `core_metrics.revenue_events`, `core_metrics.daily_revenue` and `presentation.daily_revenue`, `growth` for `core_metrics.experiment_visitors`. `raw`, `base` and the time spine have none: they serve every team.
+- **Models name their team too**, in `config: group:`: `finance` for `core_metrics.revenue_events`, `core_metrics.daily_revenue` and `presentation.daily_revenue`, `growth` for `core_metrics.experiment_visitors`, `product` for `core_metrics.product_events` and `core_metrics.product_changes` (ADR-0014). `raw`, `base` and the time spine have none: they serve every team.
 - **The owner is the team that maintains a definition.** Which team means which metric by a word such as "revenue" is recorded in metrics-copilot's glossary, not here.
 - **Two definitions are two metrics**, each with its own name and owner. No metric's formula depends on who asks.
 
