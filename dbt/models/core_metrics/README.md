@@ -1,15 +1,15 @@
 # core_metrics
 
-The metrics layer: daily rollups (and the whole tables `experiment_visitors` and `product_changes`) that metric definitions sit on. Reads `base` only, with one exception: `daily_revenue` reads `revenue_events` (below).
+The metrics layer: daily rollups (and the whole tables `experiment_visitors`, `product_changes` and `subscription_days`) that metric definitions sit on. Reads `base` only, with one exception: `daily_revenue` reads `revenue_events` (below).
 
 What happens between `base` and `core_metrics`:
 - **Business logic**: joins between base tables and rules such as net revenue = gross + purchases − discounts − credits − refunds − lost chargebacks are defined here, once.
 - **Aggregation**: one row per day and per dimension the metrics can be sliced by.
-- **Metric definitions**: MetricFlow semantic models and metrics live next to these tables (`_daily_revenue.yml`, `_experiment_visitors.yml`, `_product.yml`).
+- **Metric definitions**: MetricFlow semantic models and metrics live next to these tables (`_daily_revenue.yml`, `_experiment_visitors.yml`, `_product.yml`, `_subscriptions.yml`).
 
 This layer is the source of truth for numbers: the Metrics API, Claude and ClickHouse read it.
 
-Today: `core_metrics.revenue_events` and `core_metrics.daily_revenue` (ADR-0008), `core_metrics.experiment_visitors` (ADR-0009), `core_metrics.product_events` and `core_metrics.product_changes` (ADR-0014), and `core_metrics.metricflow_time_spine`.
+Today: `core_metrics.revenue_events` and `core_metrics.daily_revenue` (ADR-0008), `core_metrics.experiment_visitors` (ADR-0009), `core_metrics.product_events` and `core_metrics.product_changes` (ADR-0014), `core_metrics.subscription_days` (ADR-0015), and `core_metrics.metricflow_time_spine`.
 
 ## Revenue tables
 
@@ -106,7 +106,7 @@ The model's YAML repeats `config: event_time: event_date` so that models reading
 
 ### Owning team (`config: group:`)
 
-Set in the model's YAML: `finance` for `revenue_events` and `daily_revenue`, `growth` for `experiment_visitors`, `product` for `product_events` and `product_changes`. The time spine has none. The teams are the dbt groups in `models/_teams.yml` (ADR-0010).
+Set in the model's YAML: `finance` for `revenue_events` and `daily_revenue`, `growth` for `experiment_visitors`, `product` for `product_events` and `product_changes`, `sales` for `subscription_days`. The time spine has none. The teams are the dbt groups in `models/_teams.yml` (ADR-0010).
 
 ### Tests in the YAML
 
@@ -115,11 +115,12 @@ Set in the model's YAML: `finance` for `revenue_events` and `daily_revenue`, `gr
 | `not_null` | `revenue_events.event_date`, `daily_revenue.event_date` | Every row belongs to a day. |
 | `unique`, `not_null` | `revenue_events.event_id` | One row per event. |
 | `not_null` | every dimension of `revenue_events` and `daily_revenue`, `eur_per_unit`, `amount_eur` | A join that found nothing (an account, org, country, plan or **FX rate**) fails the build instead of producing NULL. Hard errors here, unlike the `warn` relationships in `base`. |
-| `not_null` | every column of `product_events` and `product_changes` | As above; an unknown account or unit fails the build here. |
+| `not_null` | every column of `product_events`, `product_changes` and `subscription_days` | As above; an unknown account or unit fails the build here. |
 | `unique` | `product_events.event_id`, `product_changes.change_id` | One row per event and per release. |
+| `unique` | `subscription_days`: day and `subscription_id` | One row per subscription and day. |
 | `accepted_values` | `revenue_events.event_type`, `plan_tier` (also `none`), `billing_interval` (also `none`), `currency` | Only the known values reach the metrics layer. |
 
-Every column of `revenue_events`, `daily_revenue`, `experiment_visitors`, `product_events` and `product_changes` is declared with a `description`; `tests/test_dbt_ducklake.py` compares them with the built tables.
+Every column of `revenue_events`, `daily_revenue`, `experiment_visitors`, `product_events`, `product_changes` and `subscription_days` is declared with a `description`; `tests/test_dbt_ducklake.py` compares them with the built tables.
 
 `accepted_values` takes its list under `arguments: values:` (the dbt 1.11+ form for generic test arguments). Tests run with `make dbt` (`build` runs models and their tests) and fail the build on bad data.
 
@@ -184,6 +185,16 @@ One semantic model on `core_metrics_product_events`, primary entity `product_eve
 | `product_clicks` | simple | rows with `event_type` click |
 
 Golden values on the revenue fixture (`tests/test_product.py`): 4 page views and 2 clicks.
+
+### Subscription semantic model and ARR (`_subscriptions.yml`)
+
+`subscription_days` has one row per subscription and day and is a whole table (ADR-0015). Its semantic model has the primary entity `subscription_day` and the dimensions `billing_interval`, `country_code`, `currency`, `org_id`, `org_name`, `parent_org_id`, `plan_tier` and `region`.
+
+| Metric | Type | Definition |
+|---|---|---|
+| `annual_recurring_revenue` (synonym ARR) | simple | sum of `arr_eur` on the **last day** of the period (`non_additive_dimension`: `event_date`, `max`) |
+
+It is the only level among the metrics: never add up its days or months. Golden values on the revenue fixture (`tests/test_subscriptions.py`): EUR 7,545.87 / 7,569.39 / 7,626.26 on 11-01 / 11-02 / 11-03, so 7,626.26 for November.
 
 ### How a semantic model is written (`_daily_revenue.yml`)
 

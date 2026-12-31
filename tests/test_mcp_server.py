@@ -81,6 +81,7 @@ def test_list_metrics_says_when_no_metric_matches(server):
     assert content["metrics"] == []
     assert content["message"].startswith("No matching metric")
     assert content["available"] == [
+        "annual_recurring_revenue",
         "card_payments",
         "chargeback_fees",
         "chargeback_rate",
@@ -125,6 +126,7 @@ def test_unknown_metric_is_a_structured_tool_error(server):
     error = error_of(call(server, "describe_metric", name="churn_rate"))
     assert error["code"] == "unknown_metric"
     assert error["available"] == [
+        "annual_recurring_revenue",
         "card_payments",
         "chargeback_fees",
         "chargeback_rate",

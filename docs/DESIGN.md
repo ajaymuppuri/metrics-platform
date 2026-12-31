@@ -156,6 +156,8 @@ dbt needs unique model names, so model files are prefixed with their layer (`bas
 
 **Product tables (ADR-0014):** `core_metrics.product_events`, one row per page view or click, microbatch on `event_date`, and `core_metrics.product_changes`, one row per release, a whole table.
 
+**Subscriptions per day (ADR-0015):** `core_metrics.subscription_days`, one row per subscription and day with its yearly list price in EUR, a whole table.
+
 **Experiment tables (epic #61, ADR-0009):** `raw.exposures` and `raw.conversions` as landed; `base.exposures` and `base.conversions`, microbatch on `event_date`, one row per `event_id`, `event_time` parsed into a plain UTC timestamp; `core_metrics.experiment_visitors`, a **whole table** (not microbatch), one row per experiment and visitor with `variant` (NULL if the visitor saw two variants), `excluded`, `first_exposure_time`, `first_exposure_date`, `converted` and `converted_time`. First exposure and the 7-day attribution window cross days, so it can't be daily; each rebuild starts from scratch, and it gets no ClickHouse copy. A visitor converted if a `trial_started` falls in `first_exposure_time <= trial_time < first_exposure_time + 168 hours`.
 
 ### Partition contract
@@ -188,6 +190,7 @@ Semantic models sit on the rollup in the **core metrics layer** (`core_metrics.d
 | `net_revenue` | derived | gross_billed_revenue + purchases_revenue − discounts − credits − refunds − lost_chargebacks |
 | `chargeback_rate` | ratio | per payment day: disputes (one per `chargeback_id`, whatever the latest status) on card payments made that day / card payments that day; recent days rise as disputes open, up to 56 days later; needs two simple metrics for its numerator (chargebacks opened) and denominator (card payments) |
 | `product_page_views`, `product_clicks` | simple | number of page views and of clicks in `core_metrics.product_events` (ADR-0014) |
+| `annual_recurring_revenue` | simple, a level | yearly list price of the subscriptions active on the last day of the period (`core_metrics.subscription_days`, ADR-0015) |
 
 Open and won chargebacks, and chargeback fees, don't reduce `net_revenue`. Amounts are converted to EUR at the rate of their own event date (§3).
 
@@ -439,3 +442,4 @@ GitHub Actions on every PR, running the same Makefile targets:
 - [ADR-0012](adr/0012-net-revenue-second-calculation.md) — Net revenue is calculated a second time from raw, on every load
 - [ADR-0013](adr/0013-record-test-results.md) — The result of every data test is kept in the lake, in `checks.test_results`
 - [ADR-0014](adr/0014-product-events.md) — Page views, clicks and releases of the product
+- [ADR-0015](adr/0015-annual-recurring-revenue.md) — ARR is a level per day, at list price
