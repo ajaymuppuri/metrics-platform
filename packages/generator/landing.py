@@ -312,11 +312,11 @@ def write_event_rows(
 def story_names(text: str) -> str:
     """`all`, or some of saas.STORIES with commas, in a fixed order (so two spellings match)."""
     names = {name.strip() for name in text.split(",")}
-    if names == {"all"}:
+    if names in ({"all"}, set(saas.STORIES)):
         return "all"
     if unknown := names - set(saas.STORIES):
         raise argparse.ArgumentTypeError(
-            f"{', '.join(sorted(unknown))} isn't a story: use all, or {', '.join(saas.STORIES)}"
+            f"{', '.join(sorted(unknown))} isn't a story: use all, or names from saas.py"
         )
     return ",".join(sorted(names))
 
@@ -546,7 +546,9 @@ def main() -> None:
             )
         if args.story and saved.get("story") != args.story:
             sys.exit(
-                f"{landing_root()} already has a history without STORY={args.story}. "
+                f"{landing_root()} already has a history made with "
+                f"{'STORY=' + saved['story'] if saved.get('story') else 'no STORY'}, "
+                f"not with STORY={args.story}. "
                 "To start over: make lake-reset"
             )
         print(f"{landing_root()} already has the generator's history; not generating")

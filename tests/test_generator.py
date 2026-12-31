@@ -712,3 +712,4 @@ def test_make_lake_refuses_the_story_on_a_history_without_it(tmp_path):
         [*again, "--story", "add_ons"], env=env, capture_output=True, text=True, check=False
     )
     assert refused.returncode != 0 and "make lake-reset" in refused.stderr
+    assert "made with no STORY, not with STORY=add_ons" in refused.stderr

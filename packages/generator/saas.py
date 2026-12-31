@@ -55,7 +55,8 @@ them and one with all but it.
   does nothing.
 - "layout": the same at org_b (Acme Americas) from 3 August, but slowly: 1 in 10 in the first
   week, 2 in 10 in the second, up to 6 in 10. On 5 October the page is changed back, and all is
-  as before. With 7 in 10, its few purchases would leave three days empty, like a gap.
+  as before. With 7 in 10, its few purchases would leave three days empty, like a gap. With
+  6 that doesn't happen for ends until 27 March 2027; from April on it does, on 23 to 25 September.
 - "tracking_gap": the page views and clicks of 13 to 15 October never arrive. Purchases do.
 - "purchases_gap": org_a's purchases of 28 to 30 September never arrive. Their clicks, payments
   and refunds do.

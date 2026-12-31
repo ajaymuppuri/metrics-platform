@@ -3,6 +3,7 @@
 but it.
 """
 
+import csv
 import os
 import subprocess
 import sys
@@ -53,6 +54,9 @@ def test_all_means_every_story_and_the_order_of_names_does_not_matter(tmp_path):
         text=True,
         check=False,
     )
+    names = ", ".join(reversed(saas.STORIES))  # the same as all
+    generator(tmp_path / "all", "generate", *args, names)
+    assert "not generating" in generator(tmp_path / "all", "generate", "--if-empty", *args, "all")
     assert unknown.returncode != 0 and "nope isn't a story" in unknown.stderr
 
 
@@ -151,6 +155,27 @@ def test_a_drop_into_a_gap_brings_nothing_and_later_drops_do(tmp_path):
         for day in ("2026-10-14", "2026-10-15", "2026-10-16")
     }
     assert rows["2026-10-14"] == rows["2026-10-15"] == 0 < rows["2026-10-16"], rows
+
+
+def test_drops_bring_no_purchases_of_one_unit_until_its_gap_is_over(tmp_path):
+    args = ["--accounts", "300", "--story", "all", "--as-of", "2026-09-28"]
+    generator(tmp_path, "generate", *args)
+    generator(tmp_path, "drop", "--days", "4")
+
+    def rows(table: str, day: str) -> list[dict]:
+        found = []
+        for path in (tmp_path / "landing" / table).glob(f"event_date={day}/*.csv"):
+            with path.open() as file:
+                found += csv.DictReader(file)
+        return found
+
+    orgs = {r["account_id"]: r["org_id"] for r in rows("accounts", "*")}
+    bought = {
+        day: {orgs[r["account_id"]] for r in rows("purchases", day)}
+        for day in ("2026-09-28", "2026-09-29", "2026-09-30", "2026-10-0[12]")
+    }
+    assert [day for day, units in bought.items() if "org_a" in units] == ["2026-10-0[12]"], bought
+    assert set().union(*list(bought.values())[:3]) >= {"org_b"}, bought
 
 
 def test_the_next_day_with_every_story():

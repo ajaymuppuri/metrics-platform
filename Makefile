@@ -233,7 +233,7 @@ lake-build:
 
 generate: ## Write a synthetic history into data/landing, from lake_start_date to today (ACCOUNTS=1000, DAYS=, AS_OF=, SEED=42, STORY=all)
 	@mkdir -p $(DATA)
-	@$(UV) run --frozen python $(GENERATOR) generate $(if $(ACCOUNTS),--accounts $(ACCOUNTS)) $(if $(DAYS),--days $(DAYS)) $(if $(AS_OF),--as-of $(AS_OF)) $(if $(SEED),--seed $(SEED)) $(if $(STORY),--story $(STORY)) $(if $(filter 1,$(IF_EMPTY)),--if-empty)
+	@$(UV) run --frozen python $(GENERATOR) generate $(if $(ACCOUNTS),--accounts $(ACCOUNTS)) $(if $(DAYS),--days $(DAYS)) $(if $(AS_OF),--as-of $(AS_OF)) $(if $(SEED),--seed $(SEED)) $(if $(STORY),--story "$(STORY)") $(if $(filter 1,$(IF_EMPTY)),--if-empty)
 
 drop: ## Drop the next batch into data/landing (DAYS=n)
 	@$(UV) run --frozen python $(GENERATOR) drop $(if $(DAYS),--days $(DAYS))
