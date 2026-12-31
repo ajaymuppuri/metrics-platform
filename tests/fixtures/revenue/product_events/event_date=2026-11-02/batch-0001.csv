@@ -1,0 +1,6 @@
+event_id,event_time,account_id,event_type,page,element
+pe_2,2026-11-02T10:00:00Z,a1,page_view,add_ons,
+pe_3,2026-11-02T10:00:30Z,a1,click, Add_ons,Buy
+pe_4,2026-11-02T18:00:00Z,a3,page_view,add_ons,
+pe_5,2026-11-02T18:01:00Z,a3,click,add_ons,buy
+pe_6,2026-11-02T23:59:59Z,a4,page_view,dashboard,

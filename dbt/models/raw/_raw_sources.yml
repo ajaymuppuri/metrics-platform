@@ -56,6 +56,16 @@ sources:
       - name: plans
         description: >
           Plan tier, billing interval, currency and list price. Delivered whole: the latest batch is the table. Every landed column as text, as delivered.
+      - name: product_changes
+        description: >
+          Releases of the product, by release day; most days have none. Every landed column as text, as delivered.
+        config:
+          event_time: event_date
+      - name: product_events
+        description: >
+          Page views and clicks in the product, by the UTC day of event_time. Every landed column as text, as delivered.
+        config:
+          event_time: event_date
       - name: purchases
         description: >
           One-off purchases, by purchase day. Every landed column as text, as delivered.

@@ -34,11 +34,29 @@ Each status change is a row that arrives on its `status_date` but carries the or
 payment's date as `payment_date` (its event date, so it lands in that day's folder): a drop can
 deliver the resolution of an old dispute into an earlier day. Disputes resolved after the
 window stay open.
+
+Product use (product_events, ADR-0014): page views and clicks of the active accounts, drawn per
+day and account. Whoever buys has viewed the add-ons page and clicked "buy" that day; a few click
+and don't buy.
+
+`Config.story` "add_ons" adds two releases in the week of 2026-12-07 (product_changes):
+- the add-ons page of org_a (Acme Europe) is changed on 7 December. From then on 7 in 10 of its
+  purchases are gone, counted through each week from Monday, so every week loses the same share,
+  and 7 in 10 of its clicks without a purchase. The views stay as they were, and so does
+  everything at the other units.
+- the dashboard is changed for everyone on 8 December. That does nothing.
+How clear that is depends on the end of the history, which also sets how many accounts there are
+at each point: in the three weeks from 7 December, purchases and clicks lie below each of the four
+weeks before for every end tried until 12 March 2027, their amount in EUR until 4 January.
+Purchases are drawn first and then left out, so the history before 7 December and every other
+draw are the same with and without the story. Only this file says what a release did: the lake
+and its docs hold only what was released.
 """
 
 import random
+from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from faker import Faker
@@ -68,6 +86,17 @@ CHARGEBACK_OPEN_DAYS = (7, 56)  # from the payment to the dispute opening
 CHARGEBACK_RESOLVE_DAYS = (14, 42)  # from opening to won / lost
 CHARGEBACK_LOST_SHARE = 0.6
 CHARGEBACK_FEE = {"EUR": 15, "USD": 15, "INR": 1200}  # per dispute, on the opened row
+DASHBOARD_VIEW = 0.3  # share of active accounts that view the dashboard on a day
+ADD_ONS_VIEW = 0.15  # and the add-ons page, besides those that buy
+CLICK_WITHOUT_PURCHASE = 0.1  # of those views
+STORIES = ["add_ons"]
+STORY_START = date(2026, 12, 7)  # a Monday
+STORY_UNIT = "org_a"
+PRODUCT_CHANGES = [
+    # change_id, change_date, page, org_id (None: every unit), description
+    ("chg_add_ons_1", STORY_START, "add_ons", STORY_UNIT, "Buy button moved below the price table"),
+    ("chg_dashboard_1", date(2026, 12, 8), "dashboard", None, "Dark mode"),
+]
 CREDIT_REASONS = ["goodwill", "service_outage", "billing_error"]
 
 ORGANIZATIONS = [
@@ -116,6 +145,7 @@ class Config:
     days: int = 180
     as_of: date = field(default_factory=date.today)
     start: date | None = None  # history start; default: `days` days ending at as_of
+    story: str | None = None  # one of STORIES
 
     def __post_init__(self):
         if self.start is None:
@@ -164,8 +194,64 @@ def _arrival(rng: random.Random, table: str, event: date) -> date:
     return event + timedelta(days=rng.randint(1, MAX_LATE[table]) if late else 0)
 
 
-def _money_on(cfg: Config, day: date, active: dict, accounts: dict, out: dict) -> None:
-    """Invoices, purchases, payments, refunds and credits that happen on `day`."""
+def _lost(cfg: Config, day: date, org_id: str, seen: Counter, kind: str) -> bool:
+    """Whether the story takes this purchase or click away: 7 in 10, counted through the week.
+
+    Counting only looks back, so a later day never changes an earlier one."""
+    if cfg.story != "add_ons" or org_id != STORY_UNIT or day < STORY_START:
+        return False
+    week = (day - STORY_START).days // 7
+    seen[kind, week] += 1
+    return seen[kind, week] * 7 // 10 > (seen[kind, week] - 1) * 7 // 10
+
+
+def _product_events_on(
+    cfg: Config, day: date, active: dict, accounts: dict, drawn: dict, seen: Counter
+) -> list[dict]:
+    """Page views and clicks on `day`. `drawn` has the accounts whose purchase was drawn, and
+    whether it was made."""
+    rows = []
+
+    def add(account_id: str, page: str, second: int, element: str = "") -> None:
+        moment = datetime.combine(day, time()) + timedelta(seconds=second)
+        rows.append(
+            {
+                "event_id": f"pe_{account_id[4:]}_{day:%Y%m%d}_{page}_{element or 'view'}",
+                "event_time": f"{moment:%Y-%m-%dT%H:%M:%SZ}",
+                "event_date": day,
+                "account_id": account_id,
+                "event_type": "click" if element else "page_view",
+                "page": page,
+                "element": element,
+            }
+        )
+
+    for account_id in sorted(sub["account_id"] for sub in active.values()):
+        rng = random.Random(f"{cfg.seed}:product_events:{day}:{account_id}")
+        dashboard, add_ons, click = rng.random(), rng.random(), rng.random()
+        second, pause = rng.randrange(6 * 3600, 22 * 3600), rng.randint(5, 300)
+        if dashboard < DASHBOARD_VIEW:
+            add(account_id, "dashboard", second - rng.randint(5, 300))
+        if account_id in drawn:
+            clicked = drawn[account_id]
+        elif add_ons < ADD_ONS_VIEW:
+            org_id = accounts[account_id]["org_id"]
+            clicked = click < CLICK_WITHOUT_PURCHASE and not _lost(cfg, day, org_id, seen, "click")
+        else:
+            continue
+        add(account_id, "add_ons", second)
+        if clicked:
+            add(account_id, "add_ons", second + pause, "buy")
+    return rows
+
+
+def _money_on(
+    cfg: Config, day: date, active: dict, accounts: dict, out: dict, seen: Counter
+) -> dict[str, bool]:
+    """Invoices, purchases, payments, refunds and credits that happen on `day`.
+
+    Returns the accounts whose purchase was drawn, and whether it was made (see `_lost`)."""
+    drawn = {}
     sources = []  # (type, id, account_id, currency, paid, row date)
     for sub_id in sorted(active):
         sub = active[sub_id]
@@ -194,21 +280,24 @@ def _money_on(cfg: Config, day: date, active: dict, accounts: dict, out: dict) -
             sources.append(("invoice", inv, acc, currency, price - discount))
         rng = random.Random(f"{cfg.seed}:purchases:{day}:{acc['account_id']}")
         if rng.random() < PURCHASES_PER_MONTH[sub["_tier"]] / 30:
-            product = rng.choice(list(PRODUCTS))
-            pid = f"pur_{acc['account_id'][4:]}_{day:%Y%m%d}"
-            amount = money(PRODUCTS[product][currency])
-            out["purchases"].append(
-                {
-                    "purchase_id": pid,
-                    "account_id": acc["account_id"],
-                    "purchase_date": day,
-                    "product": product,
-                    "currency": currency,
-                    "amount": amount,
-                    "arrival_date": day,
-                }
-            )
-            sources.append(("purchase", pid, acc, currency, amount))
+            made = not _lost(cfg, day, acc["org_id"], seen, "purchase")
+            drawn[acc["account_id"]] = made
+            if made:
+                product = rng.choice(list(PRODUCTS))
+                pid = f"pur_{acc['account_id'][4:]}_{day:%Y%m%d}"
+                amount = money(PRODUCTS[product][currency])
+                out["purchases"].append(
+                    {
+                        "purchase_id": pid,
+                        "account_id": acc["account_id"],
+                        "purchase_date": day,
+                        "product": product,
+                        "currency": currency,
+                        "amount": amount,
+                        "arrival_date": day,
+                    }
+                )
+                sources.append(("purchase", pid, acc, currency, amount))
         rng = random.Random(f"{cfg.seed}:credits:{day}:{acc['account_id']}")
         if rng.random() < MONTHLY_CREDIT / 30:
             scale = MONTHLY_PRICE[currency]["starter"] / 10
@@ -255,6 +344,7 @@ def _money_on(cfg: Config, day: date, active: dict, accounts: dict, out: dict) -
                     "arrival_date": _arrival(rng, "refunds", refund_date),
                 }
             )
+    return drawn
 
 
 def _chargebacks(seed: int, payments: list[dict]) -> list[dict]:
@@ -398,6 +488,9 @@ def simulate(config: Config, through: date | None = None) -> dict[str, list[dict
         t: [] for t in ["invoice_lines", "purchases", "payments", "refunds", "credits"]
     }
 
+    product_events: list[dict] = []
+    seen: Counter = Counter()  # what the story has counted so far, per kind and week
+
     window = _window_accounts(cfg)
     launch = cfg.accounts - sum(window)  # day 1 takes the rest: at least 1, so N accounts in all
     day = cfg.start
@@ -456,7 +549,8 @@ def simulate(config: Config, through: date | None = None) -> dict[str, list[dict
                 "_interval": interval,
                 "_currency": currency,
             }
-        _money_on(cfg, day, active, by_id, money_rows)
+        drawn = _money_on(cfg, day, active, by_id, money_rows, seen)
+        product_events += _product_events_on(cfg, day, active, by_id, drawn, seen)
         day += timedelta(days=1)
 
     money_rows["chargebacks"] = _chargebacks(cfg.seed, money_rows["payments"])
@@ -478,4 +572,10 @@ def simulate(config: Config, through: date | None = None) -> dict[str, list[dict
         "fx_rates": fx_rates(cfg.seed, cfg.start, through),
         "accounts": accounts,
         "subscriptions": subscriptions,
+        "product_events": product_events,
+        "product_changes": [
+            dict(zip(["change_id", "change_date", "page", "org_id", "description"], row))
+            for row in (PRODUCT_CHANGES if cfg.story else [])
+            if cfg.start <= row[1] <= through
+        ],
     }

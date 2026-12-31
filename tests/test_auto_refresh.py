@@ -123,6 +123,7 @@ def test_several_days_from_one_drop_are_rebuilt_together(lake_state):
         "refunds",
         "credits",
         "chargebacks",
+        "product_events",
     ]:
         for day in days:
             materialized(instance, AssetKey(["raw", table]), day)
@@ -170,6 +171,7 @@ def test_raw_has_no_automation_and_dbt_tables_have_one_by_kind(lake_state):
         "refunds",
         "credits",
         "chargebacks",
+        "product_events",
     ]:
         condition = graph.get(AssetKey(["base", table])).automation_condition
         assert condition.get_label() == "eager_any_day", table

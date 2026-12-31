@@ -43,6 +43,8 @@ RAW_TABLES: dict[str, str] = {
     "refunds": "daily",
     "credits": "daily",
     "chargebacks": "daily",
+    "product_events": "daily",
+    "product_changes": "daily",
     # Landed by the exp-assignments app, not the generator (ADR-0009).
     "exposures": "daily",
     "conversions": "daily",

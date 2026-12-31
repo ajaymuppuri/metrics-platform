@@ -1,0 +1,172 @@
+version: 2
+
+# core_metrics.product_events and core_metrics.product_changes, and the product metrics (ADR-0014).
+
+models:
+  - name: core_metrics_product_changes
+    description: >
+      One row per release of the product: the day, the page, the business unit that got it and what
+      was changed. It doesn't say what a release led to. A whole table, rebuilt from scratch. Table
+      core_metrics.product_changes.
+    config:
+      group: product
+    columns:
+      - name: change_id
+        description: 'Unique id of the release.'
+        data_tests:
+          - unique
+          - not_null
+      - name: description
+        description: 'What was changed, in a few words.'
+        data_tests:
+          - not_null
+      - name: event_date
+        description: 'Day of the release.'
+        data_tests:
+          - not_null
+      - name: org_id
+        description: 'Business unit that got the release, all if every unit did.'
+        data_tests:
+          - not_null
+      - name: org_name
+        description: 'Name of the business unit in org_id (for example Acme Europe GmbH), all if every unit got the release.'
+        data_tests:
+          - not_null
+      - name: page
+        description: 'Page that was changed: add_ons or dashboard. The same names as in product_events.'
+        data_tests:
+          - not_null
+
+  - name: core_metrics_product_events
+    description: >
+      One row per page view or click in the product, with the account's unit, country, region and
+      plan on that day, by the same rules as in revenue_events. Table core_metrics.product_events.
+    config:
+      event_time: event_date
+      group: product
+    columns:
+      - name: account_id
+        description: 'Customer account that viewed or clicked; the same id as in revenue_events.'
+        data_tests:
+          - not_null
+      - name: country_code
+        description: "The account's billing country, two letters (for example DE, US)."
+        data_tests:
+          - not_null
+      - name: element
+        description: 'What was clicked: buy (the buy button of the add-ons page). none for a page view.'
+        data_tests:
+          - not_null
+      - name: event_date
+        description: 'UTC day of event_time.'
+        data_tests:
+          - not_null
+      - name: event_id
+        description: 'Unique id of the event.'
+        data_tests:
+          - unique
+          - not_null
+      - name: event_time
+        description: 'When it happened, UTC.'
+        data_tests:
+          - not_null
+      - name: event_type
+        description: 'page_view or click.'
+        data_tests:
+          - not_null
+      - name: org_id
+        description: "Business unit that serves the account; for a cross-border account this isn't the unit of the account's region."
+        data_tests:
+          - not_null
+      - name: org_name
+        description: 'Name of the business unit in org_id (for example Acme Europe GmbH).'
+        data_tests:
+          - not_null
+      - name: page
+        description: 'Page that was viewed or clicked on: add_ons (one-off purchases are made there) or dashboard.'
+        data_tests:
+          - not_null
+      - name: plan_tier
+        description: "starter, pro, enterprise or none: the tier of the account's subscription active on event_date (the latest started if several), none if there was none."
+        data_tests:
+          - not_null
+      - name: region
+        description: 'Sales region of country_code: DACH, Western Europe, Southern Europe, North America or APAC.'
+        data_tests:
+          - not_null
+
+semantic_models:
+  - name: core_metrics_product_events
+    description: Page views and clicks in the product, one row per event. Table core_metrics.product_events.
+    model: ref('core_metrics_product_events')
+    defaults:
+      agg_time_dimension: event_date
+    entities:
+      - name: product_event
+        type: primary
+        expr: event_id
+    dimensions:
+      - name: country_code
+        type: categorical
+        description: Two-letter country of the account (for example DE, US).
+      - name: element
+        type: categorical
+        description: What was clicked (buy); none for page views.
+      - name: event_date
+        type: time
+        description: UTC day of the page view or click.
+        type_params:
+          time_granularity: day
+      - name: org_id
+        type: categorical
+        description: Business unit (organisation) that serves the account; for a cross-border account this can differ from the region's unit.
+      - name: org_name
+        type: categorical
+        description: Name of the business unit (for example Acme Europe GmbH); one name per org_id.
+      - name: page
+        type: categorical
+        description: Page that was viewed or clicked on (add_ons, dashboard).
+      - name: plan_tier
+        type: categorical
+        description: "Plan tier of the subscription active on the event date: starter, pro, enterprise, or none."
+      - name: region
+        type: categorical
+        description: Sales region of the country.
+    measures:
+      - name: clicks
+        description: Number of clicks.
+        agg: sum
+        expr: case when event_type = 'click' then 1 else 0 end
+      - name: page_views
+        description: Number of page views.
+        agg: sum
+        expr: case when event_type = 'page_view' then 1 else 0 end
+
+metrics:
+  - name: product_clicks
+    label: Product clicks
+    description: >
+      Number of clicks in the product, each one counted, also several by one account. Today only
+      the buy button of the add-ons page is recorded. A click isn't a purchase.
+    type: simple
+    type_params:
+      measure: clicks
+    config:
+      meta:
+        owner: product
+        certified: true
+        synonyms: ["clicks", "button clicks", "buy clicks"]
+
+  - name: product_page_views
+    label: Product page views
+    description: >
+      Number of page views in the product by customer accounts, each one counted, also several by
+      one account. Views of the add-ons page and the dashboard are recorded.
+    type: simple
+    type_params:
+      measure: page_views
+    config:
+      meta:
+        owner: product
+        certified: true
+        synonyms: ["page views", "page visits"]

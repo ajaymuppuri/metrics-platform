@@ -31,6 +31,8 @@ EXPECTED_RAW_TABLES = {  # raw_loader.RAW_TABLES, written out so a change to it 
     "refunds": "daily",
     "credits": "daily",
     "chargebacks": "daily",
+    "product_events": "daily",
+    "product_changes": "daily",
     "exposures": "daily",  # landed by the exp-assignments app (ADR-0009)
     "conversions": "daily",
 }
@@ -47,6 +49,8 @@ DAILY_TABLES = [
             "chargebacks",
         ]
     ),
+    AssetKey(["base", "product_events"]),
+    AssetKey(["core_metrics", "product_events"]),
     AssetKey(["core_metrics", "revenue_events"]),
     AssetKey(["core_metrics", "daily_revenue"]),
     AssetKey(["presentation", "daily_revenue"]),
@@ -100,6 +104,18 @@ def test_assets_mirror_the_lake_layers(defs_module):
         # the exp-assignments app's events (ADR-0009): daily, read by experiment_visitors
         "base/exposures": ("base", True, {"raw/exposures"}),
         "base/conversions": ("base", True, {"raw/conversions"}),
+        "base/product_changes": ("base", False, {"raw/product_changes"}),
+        "base/product_events": ("base", True, {"raw/product_events"}),
+        "core_metrics/product_changes": (
+            "core_metrics",
+            False,
+            {"base/product_changes", "base/organizations"},
+        ),
+        "core_metrics/product_events": (
+            "core_metrics",
+            True,
+            {"base/product_events", *(f"base/{t}" for t in BASE_WHOLE_TABLES)},
+        ),
         "core_metrics/metricflow_time_spine": ("core_metrics", False, set()),
         "core_metrics/revenue_events": (
             "core_metrics",
@@ -190,6 +206,13 @@ def test_dbt_tests_are_asset_checks(defs_module):
             # visitor); variant NULL iff excluded; converted_time set iff converted; not_null
             # experiment, visitor_id, excluded, first_exposure_time and _date, converted
             "core_metrics/experiment_visitors": 9,
+            # Counted from dbt/models/base/_base_product.yml:
+            "base/product_changes": 6,  # change_id 2, description, date, page 2
+            "base/product_events": 11,  # event_id 2, account, date, time, type 2, page 2,
+            # time on its day, element iff click
+            # Counted from dbt/models/core_metrics/_product.yml: one not_null per column, id unique
+            "core_metrics/product_changes": 7,
+            "core_metrics/product_events": 13,
             "presentation/daily_revenue": 5,  # unique (day, org); not_null event_date, org_id, org_name, NR
         }
     )
@@ -197,7 +220,8 @@ def test_dbt_tests_are_asset_checks(defs_module):
 
 EXPERIMENT_VISITORS = AssetKey(["core_metrics", "experiment_visitors"])
 CLICKHOUSE_COPY = AssetKey(["clickhouse", "core_metrics", "daily_revenue"])
-REVENUE_COPIES = {
+COPIES = {
+    AssetKey(["clickhouse", "core_metrics", "product_events"]),
     AssetKey(["clickhouse", "core_metrics", "revenue_events"]),
     CLICKHOUSE_COPY,
 }
@@ -212,7 +236,7 @@ def test_each_daily_core_metrics_table_gets_a_clickhouse_copy(clickhouse_defs):
     graph = clickhouse_defs.defs.get_repository_def().asset_graph
     copies = {k for k in graph.get_all_asset_keys() if k.path[0] == "clickhouse"}
     # not the time spine or experiment_visitors: they aren't daily tables
-    assert copies == REVENUE_COPIES
+    assert copies == COPIES
 
     node = graph.get(CLICKHOUSE_COPY)
     assert node.group_name == "clickhouse"
@@ -230,7 +254,11 @@ def test_every_copied_table_has_clickhouse_ddl(clickhouse_defs):
 
     manifest = json.loads(Path(clickhouse_defs.dbt_project.manifest_path).read_text())
     tables = clickhouse_sink.tables_from_manifest(manifest)
-    assert tables == ["daily_revenue", "revenue_events"]  # not experiment_visitors: not daily
+    assert tables == [
+        "daily_revenue",
+        "product_events",
+        "revenue_events",
+    ]  # not experiment_visitors: not daily
     for table in tables:
         assert clickhouse_sink.ddl_path(table).exists(), table
 

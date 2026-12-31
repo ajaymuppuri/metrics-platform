@@ -130,13 +130,13 @@ def test_rows_in_the_wrong_day_folder_are_rejected(tmp_path, loader):
 
 def test_fixture_copies_the_revenue_files_into_an_empty_landing_folder(tmp_path):
     out = generator(tmp_path, "fixture")
-    assert "17 files" in out and "plus 6 header-only app files" in out
+    assert "21 files" in out and "plus 6 header-only app files" in out
     landed = sorted(
         str(p.relative_to(tmp_path / "landing")) for p in (tmp_path / "landing").glob("*/*/*")
     )
-    # 17 fixture files + a header-only exposures and conversions file on each of its 3 days:
-    # 17 + 2 x 3 = 23
-    assert len(landed) == 23
+    # 21 fixture files + a header-only exposures and conversions file on each of its 3 days:
+    # 21 + 2 x 3 = 27
+    assert len(landed) == 27
     for day in ("2026-11-01", "2026-11-02", "2026-11-03"):
         assert (tmp_path / f"landing/exposures/event_date={day}/batch-0001.csv").read_text() == (
             f"{EXPOSURES_HEADER}\n"

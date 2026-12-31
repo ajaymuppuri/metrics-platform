@@ -33,6 +33,8 @@ METRIC_OWNERS = {
     "experiment_visitors": "growth",
     "discounts": "sales",
     "gross_billed_revenue": "sales",
+    "product_clicks": "product",
+    "product_page_views": "product",
     "purchases_revenue": "sales",
 }
 
@@ -40,6 +42,8 @@ MODEL_OWNERS = {
     "core_metrics_daily_revenue": "finance",
     "core_metrics_experiment_visitors": "growth",
     "core_metrics_metricflow_time_spine": None,  # a calendar, no team's data
+    "core_metrics_product_changes": "product",
+    "core_metrics_product_events": "product",
     "core_metrics_revenue_events": "finance",
     "presentation_daily_revenue": "finance",
 }

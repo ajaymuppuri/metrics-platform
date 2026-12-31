@@ -29,7 +29,7 @@ metrics-platform/
 ├── packages/                 Python code, one folder per component
 │   ├── generator/
 │   │   ├── landing.py        Synthetic source: make lake / generate / drop / undrop / landing, `fixture`, and `sample` (the sample experiment into the app's folders); a day without rows gets a header-only batch
-│   │   └── saas.py           The SaaS simulation (reference data, FX rates, accounts, subscriptions, invoice lines, purchases, payments, refunds, credits, chargebacks); no file writing
+│   │   └── saas.py           The SaaS simulation (reference data, FX rates, accounts, subscriptions, invoice lines, purchases, payments, refunds, credits, chargebacks, page views and clicks, releases); no file writing
 │   ├── metrics_api/          Metrics API (make api)
 │   │   ├── service.py        MetricFlow adapter: definitions, lineage, compile, read-only run, experiment results and their statistics (MCP uses it too)
 │   │   ├── teams.py          `Team` enum, built from dbt/models/_teams.yml when imported
@@ -67,6 +67,7 @@ metrics-platform/
 │   ├── test_experiments.py   core_metrics.experiment_visitors and the four experiment metrics on the experiment fixture: variant, exclusion, the 168-hour window, MetricFlow by variant and day, a rerun
 │   ├── test_sample_experiment.py  make lake EXPERIMENTS=sample: delivery into an empty and a generated landing folder, a rerun, the refusals, an unknown value, and the results after a build
 │   ├── test_experiment_results.py  GET /experiments, /experiments/{key}/results and the MCP tool get_experiment_results on the experiment fixture: whole range, a date range, no_visitors, 404, 422, a key with SQL in it; the statistics' null cases
+│   ├── test_product.py       core_metrics.product_events and product_changes and the two product metrics on the revenue fixture
 │   ├── test_presentation_revenue.py  presentation.daily_revenue on the revenue fixture: NR per org, one row per day and org, components match core_metrics
 │   ├── test_generator.py     SaaS generator: determinism, integrity, FX, cross-border share, money consistency, late refunds and credits, chargeback lifecycle, drop equals a full generation
 │   ├── test_fresh.py         The wipe step of make run (exact paths, dagster.yaml stays); record-build (a late day reaches core_metrics only with it); the Data line without data; the generator's default start; a dropped day with no sparse-table rows still reaches core_metrics
