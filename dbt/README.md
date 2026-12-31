@@ -49,7 +49,7 @@ The dbt `groups` in this file are the teams that can own something, dummies for 
 | `profile` | `metrics_platform` | Which connection in `profiles.yml` to use. | |
 | `model-paths`, `seed-paths`, `macro-paths`, `test-paths` | `models`, `seeds`, `macros`, `tests` | Where dbt looks for each kind of file. | dbt defaults, stated explicitly. |
 | `target-path`, `clean-targets` | `target`; `target`, `dbt_packages`, `logs` | Build output folder, and what `dbt clean` deletes. | All git-ignored. |
-| `vars.lake_start_date` | `"2026-11-01"` | The first day in the lake. | Every microbatch model's `begin`, and the time spine's range. One place to change it. |
+| `vars.lake_start_date` | `"2026-07-01"` | The first day in the lake. | Every microbatch model's `begin`, and the time spine's range. One place to change it. |
 | `flags.send_anonymous_usage_stats` | `false` | Turns off dbt's usage tracking. | Nothing in the platform makes remote calls. |
 | `on-run-end` | `record_test_results(results)` | Runs at the end of every `dbt build` or `dbt test`, also after a failure. | Keeps the results of the data tests in the lake. |
 | `models: +materialized` | `table` | Default for every model. | Event models override it with `incremental` (microbatch); see the layer READMEs. |

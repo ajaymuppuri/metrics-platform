@@ -231,7 +231,7 @@ lake-build:
 	@$(UV) run --frozen python packages/orchestration/raw_loader.py load-all
 	cd $(DBT_PROJECT) && $(UV) run --frozen dbt build --full-refresh
 
-generate: ## Write a synthetic history into data/landing, from lake_start_date to today (ACCOUNTS=500, DAYS=, AS_OF=, SEED=42, STORY=add_ons)
+generate: ## Write a synthetic history into data/landing, from lake_start_date to today (ACCOUNTS=1000, DAYS=, AS_OF=, SEED=42, STORY=add_ons)
 	@mkdir -p $(DATA)
 	@$(UV) run --frozen python $(GENERATOR) generate $(if $(ACCOUNTS),--accounts $(ACCOUNTS)) $(if $(DAYS),--days $(DAYS)) $(if $(AS_OF),--as-of $(AS_OF)) $(if $(SEED),--seed $(SEED)) $(if $(STORY),--story $(STORY)) $(if $(filter 1,$(IF_EMPTY)),--if-empty)
 

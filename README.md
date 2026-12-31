@@ -21,7 +21,7 @@ make install    # once, and again after every git pull
 make run        # build fresh data (about 2 minutes), start everything; Ctrl-C stops it all
 ```
 
-`make run` starts from newly generated data every time: 500 accounts from 2026-11-01 (`lake_start_date`) to today. To keep the data you have, run `make run FRESH=0`.
+`make run` starts from newly generated data every time: 1,000 accounts from 2026-07-01 (`lake_start_date`) to today. To keep the data you have, run `make run FRESH=0`.
 
 Run `make` on its own to list every command.
 
@@ -77,7 +77,7 @@ This table is generated from `uv.lock`. A GitHub Action regenerates it and commi
 
 ## Run
 
-By default (`FRESH=1`) `make run` first replaces the data: it deletes the landing files, the lake and Dagster's run history (installed tools, `.venv` and the DuckDB extensions stay), drops the ClickHouse database, generates a new history, loads `raw`, builds every layer, copies it into ClickHouse, and tells Dagster what was built (so automatic refresh works from the first drop). That takes about 2 minutes with 500 accounts and a month and a half of history. It refuses if services are already running (`make stop` first); with `CLICKHOUSE=0` ClickHouse doesn't count as running, and services under `.claude/worktrees/` are never treated as ours. The landing files it deletes include the exposures and conversions that the exp-assignments app writes into `data/landing/exposures/` and `data/landing/conversions/` (ADR-0009): stop the app, or point its `EVENTS_DIR` elsewhere, before `make run` or `make lake-reset`. `make run FRESH=0` skips all of that and starts on the data in `data/`, untouched. Size the history with `ACCOUNTS=` (default 500), `DAYS=` (default: from 2026-11-01 to today) and `SEED=` (default 42), e.g. `make run ACCOUNTS=100`.
+By default (`FRESH=1`) `make run` first replaces the data: it deletes the landing files, the lake and Dagster's run history (installed tools, `.venv` and the DuckDB extensions stay), drops the ClickHouse database, generates a new history, loads `raw`, builds every layer, copies it into ClickHouse, and tells Dagster what was built (so automatic refresh works from the first drop). That takes about 2 minutes with 500 accounts and a month and a half of history. It refuses if services are already running (`make stop` first); with `CLICKHOUSE=0` ClickHouse doesn't count as running, and services under `.claude/worktrees/` are never treated as ours. The landing files it deletes include the exposures and conversions that the exp-assignments app writes into `data/landing/exposures/` and `data/landing/conversions/` (ADR-0009): stop the app, or point its `EVENTS_DIR` elsewhere, before `make run` or `make lake-reset`. `make run FRESH=0` skips all of that and starts on the data in `data/`, untouched. Size the history with `ACCOUNTS=` (default 1000), `DAYS=` (default: from 2026-07-01 to today, of a business that opened a year earlier, [ADR-0016](docs/adr/0016-history-of-a-running-business.md)) and `SEED=` (default 42), e.g. `make run ACCOUNTS=100`.
 
 Then it starts ClickHouse, Dagster and the Metrics API in the background, waits until each one answers, and ends with a summary:
 
