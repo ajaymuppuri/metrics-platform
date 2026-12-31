@@ -208,10 +208,10 @@ GENERATOR := packages/generator/landing.py
 # EXPERIMENTS=sample (off by default) also lands the hand-worked experiment in the app's
 # exposures and conversions, unless the app has written there (ADR-0009).
 EXPERIMENTS ?=
-# STORY=add_ons (off by default) adds product releases to a new history (ADR-0014).
+# STORY=all, or some stories with commas (off by default), adds to a new history (ADR-0014).
 STORY ?=
 
-lake: ## Build the lake: generate the history into data/landing (if empty), load raw, build every layer (EXPERIMENTS=sample, STORY=add_ons)
+lake: ## Build the lake: generate the history into data/landing (if empty), load raw, build every layer (EXPERIMENTS=sample, STORY=all)
 	$(require_stopped)
 	@$(MAKE) --no-print-directory lake-build
 
@@ -231,9 +231,9 @@ lake-build:
 	@$(UV) run --frozen python packages/orchestration/raw_loader.py load-all
 	cd $(DBT_PROJECT) && $(UV) run --frozen dbt build --full-refresh
 
-generate: ## Write a synthetic history into data/landing, from lake_start_date to today (ACCOUNTS=500, DAYS=, AS_OF=, SEED=42, STORY=add_ons)
+generate: ## Write a synthetic history into data/landing, from lake_start_date to today (ACCOUNTS=1000, DAYS=, AS_OF=, SEED=42, STORY=all)
 	@mkdir -p $(DATA)
-	@$(UV) run --frozen python $(GENERATOR) generate $(if $(ACCOUNTS),--accounts $(ACCOUNTS)) $(if $(DAYS),--days $(DAYS)) $(if $(AS_OF),--as-of $(AS_OF)) $(if $(SEED),--seed $(SEED)) $(if $(STORY),--story $(STORY)) $(if $(filter 1,$(IF_EMPTY)),--if-empty)
+	@$(UV) run --frozen python $(GENERATOR) generate $(if $(ACCOUNTS),--accounts $(ACCOUNTS)) $(if $(DAYS),--days $(DAYS)) $(if $(AS_OF),--as-of $(AS_OF)) $(if $(SEED),--seed $(SEED)) $(if $(STORY),--story "$(STORY)") $(if $(filter 1,$(IF_EMPTY)),--if-empty)
 
 drop: ## Drop the next batch into data/landing (DAYS=n)
 	@$(UV) run --frozen python $(GENERATOR) drop $(if $(DAYS),--days $(DAYS))

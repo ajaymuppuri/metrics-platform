@@ -175,7 +175,7 @@ def test_one_raw_asset_per_registry_entry(defs_module):
 
 
 def test_partitions_start_at_lake_start_date(defs_module):
-    assert defs_module.daily_partitions.get_first_partition_key() == "2026-11-01"
+    assert defs_module.daily_partitions.get_first_partition_key() == "2026-07-01"
 
 
 def test_dbt_tests_are_asset_checks(defs_module):

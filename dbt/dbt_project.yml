@@ -12,7 +12,7 @@ clean-targets: ["target", "dbt_packages", "logs"]
 
 vars:
   # First date in the lake. Microbatch models build one batch per day from here.
-  lake_start_date: "2026-11-01"
+  lake_start_date: "2026-07-01"
 
 flags:
   # Don't phone home: keep everything local.

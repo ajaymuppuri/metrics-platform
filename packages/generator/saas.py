@@ -21,6 +21,11 @@ that starts later. `days` only sizes the account volume; `start` and `as_of` set
 Exactly `accounts` accounts assumes `days` is the window length (`as_of - start + 1`): with a
 longer window than `days`, the days past `days` are drawn uncapped, on top of `accounts`.
 
+`Config.opened` starts the business before the history (ADR-0016): its accounts are spread over
+all its days, so on `start` many exist, their invoices and yearly renewals fall on many different
+days, and no launch day stands out. Money and product use are generated from `start` on. So a
+refund or chargeback always has its payment in the history, and none of an earlier payment appears.
+
 Money (invoice lines, purchases, payments, refunds, credits, chargebacks): every row also carries
 `arrival_date`, the day the source delivers it (not a landing column). It is decided by
 seeded draws keyed on the row's own id, never on `as_of`, so a row arrives on the same day
@@ -39,18 +44,31 @@ Product use (product_events, ADR-0014): page views and clicks of the active acco
 day and account. Whoever buys has viewed the add-ons page and clicked "buy" that day; a few click
 and don't buy.
 
-`Config.story` "add_ons" adds two releases in the week of 2026-12-07 (product_changes):
-- the add-ons page of org_a (Acme Europe) is changed on 7 December. From then on 7 in 10 of its
-  purchases are gone, counted through each week from Monday, so every week loses the same share,
-  and 7 in 10 of its clicks without a purchase. The views stay as they were, and so does
-  everything at the other units.
-- the dashboard is changed for everyone on 8 December. That does nothing.
-How clear that is depends on the end of the history, which also sets how many accounts there are
-at each point: in the three weeks from 7 December, purchases and clicks lie below each of the four
-weeks before for every end tried until 12 March 2027, their amount in EUR until 4 January.
-Purchases are drawn first and then left out, so the history before 7 December and every other
-draw are the same with and without the story. Only this file says what a release did: the lake
-and its docs hold only what was released.
+`Config.story` names what is planted in the history: some of these, or "all". Only this file and
+its tests say what a story does. The lake and its docs hold only what was released, or how
+something is counted. The true size of a story is the difference between a history with all of
+them and one with all but it.
+- "add_ons": the add-ons page of org_a (Acme Europe) is changed on 7 December. From then on 7 in
+  10 of its purchases are gone, counted through each week from Monday, so every week loses the
+  same share, and 7 in 10 of its clicks without a purchase. The views stay as they were, and so
+  does everything at the other units. The dashboard is changed for everyone on 8 December, which
+  does nothing.
+- "layout": the same at org_b (Acme Americas) from 3 August, but slowly: 1 in 10 in the first
+  week, 2 in 10 in the second, up to 6 in 10. On 5 October the page is changed back, and all is
+  as before. With 7 in 10, its few purchases would leave three days empty, like a gap. With
+  6 that doesn't happen for ends until 27 March 2027; from April on it does, on 23 to 25 September.
+- "tracking_gap": the page views and clicks of 13 to 15 October never arrive. Purchases do.
+- "purchases_gap": org_a's purchases of 28 to 30 September never arrive. Their clicks, payments
+  and refunds do.
+- "reloads": from 1 September a page view is also counted for each automatic reload of the
+  dashboard, 0 to 4 per account and day that has a dashboard view.
+- "releases": four releases that do nothing, two of them on the first day of a gap.
+How clear "add_ons" is depends on the end of the history, which also sets how many accounts there
+are at each point: in the three weeks from 7 December, purchases, clicks and the purchases' amount
+in EUR lie below each of the four weeks before for every end tried until 6 April 2027 in the
+default history.
+Purchases are drawn first and then left out, so every other draw is the same with and without a
+story.
 """
 
 import random
@@ -65,6 +83,7 @@ FX_EPOCH = date(2020, 1, 1)  # every FX walk starts here, whatever the history w
 FX_BASE = {"EUR": 1.0, "USD": 0.92, "INR": 0.011}  # EUR per one unit
 FX_MAX_STEP = 0.005  # daily change stays within +-0.5%
 LAUNCH_SHARE = 0.2  # share of accounts drawn for day 1; day 1 gets the remainder, at least 1
+OPENING_SHARE = 0.03  # the same for a business that opened before the history (Config.opened)
 CROSS_BORDER = 0.10
 MONTHLY_CHANGE = 0.02  # upgrade or downgrade, per subscription and month
 MONTHLY_CANCEL = 0.015
@@ -89,14 +108,38 @@ CHARGEBACK_FEE = {"EUR": 15, "USD": 15, "INR": 1200}  # per dispute, on the open
 DASHBOARD_VIEW = 0.3  # share of active accounts that view the dashboard on a day
 ADD_ONS_VIEW = 0.15  # and the add-ons page, besides those that buy
 CLICK_WITHOUT_PURCHASE = 0.1  # of those views
-STORIES = ["add_ons"]
-STORY_START = date(2026, 12, 7)  # a Monday
-STORY_UNIT = "org_a"
+ADD_ONS_DAY = date(2026, 12, 7)  # the days below that start a fall are Mondays
+LAYOUT_DAY, LAYOUT_BACK = date(2026, 8, 3), date(2026, 10, 5)
+RELOADS_DAY = date(2026, 9, 1)
+PURCHASES_GAP = (date(2026, 9, 28), date(2026, 9, 30))  # first and last day, unit org_a
+TRACKING_GAP = (date(2026, 10, 13), date(2026, 10, 15))
 PRODUCT_CHANGES = [
-    # change_id, change_date, page, org_id (None: every unit), description
-    ("chg_add_ons_1", STORY_START, "add_ons", STORY_UNIT, "Buy button moved below the price table"),
-    ("chg_dashboard_1", date(2026, 12, 8), "dashboard", None, "Dark mode"),
+    # story, change_id, change_date, page, org_id (None: every unit), description
+    ("releases", "chg_dashboard_2", date(2026, 7, 20), "dashboard", None, "New font"),
+    ("layout", "chg_add_ons_2", LAYOUT_DAY, "add_ons", "org_b", "Products in a table, not cards"),
+    ("releases", "chg_dashboard_3", date(2026, 8, 5), "dashboard", "org_b", "Date picker on top"),
+    (
+        "reloads",
+        "chg_dashboard_4",
+        RELOADS_DAY,
+        "dashboard",
+        None,
+        "Page views now also count automatic reloads of the dashboard",
+    ),
+    ("releases", "chg_add_ons_3", date(2026, 9, 28), "add_ons", "org_a", "Prices with VAT shown"),
+    ("layout", "chg_add_ons_4", LAYOUT_BACK, "add_ons", "org_b", "Products in cards again"),
+    ("releases", "chg_dashboard_5", date(2026, 10, 13), "dashboard", None, "New chart colours"),
+    (
+        "add_ons",
+        "chg_add_ons_1",
+        ADD_ONS_DAY,
+        "add_ons",
+        "org_a",
+        "Buy button moved below the price table",
+    ),
+    ("add_ons", "chg_dashboard_1", date(2026, 12, 8), "dashboard", None, "Dark mode"),
 ]
+STORIES = ["add_ons", "layout", "purchases_gap", "releases", "reloads", "tracking_gap"]
 CREDIT_REASONS = ["goodwill", "service_outage", "billing_error"]
 
 ORGANIZATIONS = [
@@ -145,11 +188,22 @@ class Config:
     days: int = 180
     as_of: date = field(default_factory=date.today)
     start: date | None = None  # history start; default: `days` days ending at as_of
-    story: str | None = None  # one of STORIES
+    story: str | None = None  # some of STORIES, with commas, or "all"
+    opened: date | None = None  # the business's first day, before `start`; default: `start`
 
     def __post_init__(self):
         if self.start is None:
             object.__setattr__(self, "start", self.as_of - timedelta(days=self.days - 1))
+        if self.opened is None:
+            object.__setattr__(self, "opened", self.start)
+
+    def has(self, story: str) -> bool:
+        return self.story == "all" or story in (self.story or "").split(",")
+
+    @property
+    def business_days(self) -> int:
+        """How many days the accounts are spread over: `days`, and those before the history."""
+        return self.days + (self.start - self.opened).days
 
 
 def plan_id(tier: str, interval: str, currency: str) -> str:
@@ -194,15 +248,41 @@ def _arrival(rng: random.Random, table: str, event: date) -> date:
     return event + timedelta(days=rng.randint(1, MAX_LATE[table]) if late else 0)
 
 
+def _tenths_lost(cfg: Config, day: date, org_id: str) -> int:
+    """How many in 10 purchases and clicks of a unit the stories take away on a day."""
+    if cfg.has("add_ons") and org_id == "org_a" and day >= ADD_ONS_DAY:
+        return 7
+    if cfg.has("layout") and org_id == "org_b" and LAYOUT_DAY <= day < LAYOUT_BACK:
+        return min((day - LAYOUT_DAY).days // 7 + 1, 6)
+    return 0
+
+
 def _lost(cfg: Config, day: date, org_id: str, seen: Counter, kind: str) -> bool:
-    """Whether the story takes this purchase or click away: 7 in 10, counted through the week.
+    """Whether a story takes this purchase or click away, counted through each week from Monday.
 
     Counting only looks back, so a later day never changes an earlier one."""
-    if cfg.story != "add_ons" or org_id != STORY_UNIT or day < STORY_START:
+    tenths = _tenths_lost(cfg, day, org_id)
+    if not tenths:
         return False
-    week = (day - STORY_START).days // 7
-    seen[kind, week] += 1
-    return seen[kind, week] * 7 // 10 > (seen[kind, week] - 1) * 7 // 10
+    key = (kind, org_id, day - timedelta(days=day.weekday()))
+    seen[key] += 1
+    return seen[key] * tenths // 10 > (seen[key] - 1) * tenths // 10
+
+
+def _delivered(cfg: Config, table: str, rows: list[dict], accounts: dict) -> list[dict]:
+    """The rows without those that never reach the lake because of a story."""
+    if table == "purchases" and cfg.has("purchases_gap"):
+        first, last = PURCHASES_GAP
+        return [
+            r
+            for r in rows
+            if not first <= r["purchase_date"] <= last
+            or accounts[r["account_id"]]["org_id"] != "org_a"
+        ]
+    if table == "product_events" and cfg.has("tracking_gap"):
+        first, last = TRACKING_GAP
+        return [r for r in rows if not first <= r["event_date"] <= last]
+    return rows
 
 
 def _product_events_on(
@@ -212,11 +292,11 @@ def _product_events_on(
     whether it was made."""
     rows = []
 
-    def add(account_id: str, page: str, second: int, element: str = "") -> None:
+    def add(account_id: str, page: str, second: int, element: str = "", nth: str = "") -> None:
         moment = datetime.combine(day, time()) + timedelta(seconds=second)
         rows.append(
             {
-                "event_id": f"pe_{account_id[4:]}_{day:%Y%m%d}_{page}_{element or 'view'}",
+                "event_id": f"pe_{account_id[4:]}_{day:%Y%m%d}_{page}_{element or 'view'}{nth}",
                 "event_time": f"{moment:%Y-%m-%dT%H:%M:%SZ}",
                 "event_date": day,
                 "account_id": account_id,
@@ -231,7 +311,12 @@ def _product_events_on(
         dashboard, add_ons, click = rng.random(), rng.random(), rng.random()
         second, pause = rng.randrange(6 * 3600, 22 * 3600), rng.randint(5, 300)
         if dashboard < DASHBOARD_VIEW:
-            add(account_id, "dashboard", second - rng.randint(5, 300))
+            opened = second - rng.randint(5, 300)
+            add(account_id, "dashboard", opened)
+            if cfg.has("reloads") and day >= RELOADS_DAY:
+                reloads = random.Random(f"{cfg.seed}:reloads:{day}:{account_id}").randint(0, 4)
+                for n in range(1, reloads + 1):  # every quarter of an hour while it is open
+                    add(account_id, "dashboard", opened + n * 900, nth=f"_{n}")
         if account_id in drawn:
             clicked = drawn[account_id]
         elif add_ons < ADD_ONS_VIEW:
@@ -403,22 +488,22 @@ def fx_rates(seed: int, start: date, through: date) -> list[dict]:
 
 def _drawn_accounts_on(cfg: Config, day: date) -> int:
     """The seeded draw of new accounts for an ordinary day, before the total is capped."""
-    launch = round(cfg.accounts * LAUNCH_SHARE)
-    rate = (cfg.accounts - launch) / max(cfg.days - 1, 1)
+    launch = round(cfg.accounts * (OPENING_SHARE if cfg.opened < cfg.start else LAUNCH_SHARE))
+    rate = (cfg.accounts - launch) / max(cfg.business_days - 1, 1)
     rng = random.Random(f"{cfg.seed}:account_count:{day}")
     return int(rate) + (rng.random() < rate - int(rate))
 
 
 def _window_accounts(cfg: Config) -> list[int]:
-    """New accounts on each day after the first, `days - 1` values.
+    """New accounts on each day after the business's first, `business_days - 1` values.
 
     The draws are capped so that together they leave at least one account for day 1:
-    a cap only binds on small lakes (never at 500 accounts), because the draws add up
-    to about 80% of `accounts`, not to all of them.
+    a cap only binds on small lakes, because the draws add up to about 80% of `accounts`
+    (97% for a business that opened before the history), not to all of them.
     """
     counts, left = [], cfg.accounts - 1
-    for k in range(1, cfg.days):
-        count = min(_drawn_accounts_on(cfg, cfg.start + timedelta(days=k)), left)
+    for k in range(1, cfg.business_days):
+        count = min(_drawn_accounts_on(cfg, cfg.opened + timedelta(days=k)), left)
         counts.append(count)
         left -= count
     return counts
@@ -427,8 +512,9 @@ def _window_accounts(cfg: Config) -> list[int]:
 def _new_accounts_on(cfg: Config, day: date) -> int:
     """Accounts created on an ordinary day: the same for any `as_of`, and `through` days past
     the window are drawn without the cap (they come on top of `accounts`)."""
-    k = (day - cfg.start).days
-    return _window_accounts(cfg)[k - 1] if 1 <= k < cfg.days else _drawn_accounts_on(cfg, day)
+    k = (day - cfg.opened).days
+    inside = 1 <= k < cfg.business_days
+    return _window_accounts(cfg)[k - 1] if inside else _drawn_accounts_on(cfg, day)
 
 
 def _pick(rng: random.Random, weights: dict[str, float]) -> str:
@@ -472,9 +558,10 @@ def _subscription(sub_id: str, account_id: str, plan: str, day: date) -> dict:
 
 
 def simulate(config: Config, through: date | None = None) -> dict[str, list[dict]]:
-    """Every table's rows for the history `as_of - days + 1 .. as_of`.
+    """Every table's rows for the history `start .. as_of`.
 
-    `through` extends the same window past `as_of` (that is how `drop` adds a day).
+    `through` extends the same window past `as_of` (that is how `drop` adds a day). From before
+    `start` there are only accounts and subscriptions (see `Config.opened`).
     """
     cfg = config
     through = through or cfg.as_of
@@ -493,7 +580,7 @@ def simulate(config: Config, through: date | None = None) -> dict[str, list[dict
 
     window = _window_accounts(cfg)
     launch = cfg.accounts - sum(window)  # day 1 takes the rest: at least 1, so N accounts in all
-    day = cfg.start
+    day = cfg.opened
     while day <= through:
         # Changes to subscriptions that existed before today.
         for sub_id in sorted(active):
@@ -524,10 +611,11 @@ def simulate(config: Config, through: date | None = None) -> dict[str, list[dict
                 del active[sub_id]
 
         # New accounts, each with its first subscription.
-        k = (day - cfg.start).days
-        count = (
-            launch if k == 0 else window[k - 1] if k < cfg.days else _drawn_accounts_on(cfg, day)
-        )
+        k = (day - cfg.opened).days
+        if k == 0:
+            count = launch
+        else:
+            count = window[k - 1] if k < cfg.business_days else _drawn_accounts_on(cfg, day)
         rng = random.Random(f"{cfg.seed}:accounts:{day}")
         fake.seed_instance(rng.getrandbits(32))
         for n in range(1, count + 1):
@@ -549,15 +637,16 @@ def simulate(config: Config, through: date | None = None) -> dict[str, list[dict
                 "_interval": interval,
                 "_currency": currency,
             }
-        drawn = _money_on(cfg, day, active, by_id, money_rows, seen)
-        product_events += _product_events_on(cfg, day, active, by_id, drawn, seen)
+        if day >= cfg.start:
+            drawn = _money_on(cfg, day, active, by_id, money_rows, seen)
+            product_events += _product_events_on(cfg, day, active, by_id, drawn, seen)
         day += timedelta(days=1)
 
     money_rows["chargebacks"] = _chargebacks(cfg.seed, money_rows["payments"])
     for table, rows in money_rows.items():  # delivered by arrival; stable for any `through`
         id_column = table[:-1] + "_id"
         rows[:] = sorted(
-            (r for r in rows if r["arrival_date"] <= through),
+            (r for r in _delivered(cfg, table, rows, by_id) if r["arrival_date"] <= through),
             key=lambda r: (r["arrival_date"], r[id_column]),
         )
 
@@ -572,10 +661,10 @@ def simulate(config: Config, through: date | None = None) -> dict[str, list[dict
         "fx_rates": fx_rates(cfg.seed, cfg.start, through),
         "accounts": accounts,
         "subscriptions": subscriptions,
-        "product_events": product_events,
+        "product_events": _delivered(cfg, "product_events", product_events, by_id),
         "product_changes": [
             dict(zip(["change_id", "change_date", "page", "org_id", "description"], row))
-            for row in (PRODUCT_CHANGES if cfg.story else [])
-            if cfg.start <= row[1] <= through
+            for story, *row in PRODUCT_CHANGES
+            if cfg.has(story) and cfg.start <= row[1] <= through
         ],
     }

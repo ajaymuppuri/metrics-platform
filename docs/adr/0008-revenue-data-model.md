@@ -77,7 +77,7 @@ Only `fx_rates` and the money tables (`invoice_lines`, `purchases`, `payments`, 
 Both `core_metrics` tables are daily (microbatch) tables, so the ClickHouse sink (ADR-0007) copies both, each with a DDL file. `base` is not copied.
 
 ### Volume and determinism
-Default: **500 accounts, 180 days ending today, seed 42**. Output is reproducible, and a drop of day D writes exactly what a full generation up to D with the same history start would have produced for D. Tests use a small hand-written fixture with hand-worked expected values, not the default volume.
+Default: **500 accounts, 180 days ending today, seed 42** (since [ADR-0016](0016-history-of-a-running-business.md): 1,000 accounts from 1 July 2026). Output is reproducible, and a drop of day D writes exactly what a full generation up to D with the same history start would have produced for D. Tests use a small hand-written fixture with hand-worked expected values, not the default volume.
 
 ### `make run`
 `make run` rebuilds from scratch by default: it wipes landing, the lake, ClickHouse's `core_metrics` database and Dagster's run history, then generates fresh data and builds it. `make run FRESH=0` keeps the current data.

@@ -75,12 +75,14 @@ def test_generate_starts_on_lake_start_date_unless_days_is_given(tmp_path):
         )
         return json.loads((tmp_path / name / "landing" / "saas_config.json").read_text())
 
-    # lake_start_date in dbt/dbt_project.yml is 2026-11-01: 2026-11-01 .. 2026-11-10 is 10 days.
-    default = generate("default", "--as-of", "2026-11-10")
-    assert (default["start"], default["days"]) == ("2026-11-01", 10)
+    # lake_start_date in dbt/dbt_project.yml is 2026-07-01: 2026-07-01 .. 2026-07-10 is 10 days.
+    default = generate("default", "--as-of", "2026-07-10")
+    assert (default["start"], default["days"]) == ("2026-07-01", 10)
+    assert default["opened"] == "2025-07-01"  # a business that is already running (ADR-0016)
     # An explicit --days wins: 3 days ending 2026-11-10 start on 2026-11-08.
     short = generate("short", "--as-of", "2026-11-10", "--days", "3")
     assert (short["start"], short["days"]) == ("2026-11-08", 3)
+    assert short["opened"] == short["start"]
 
 
 def test_summary_without_generated_data_exits_with_a_message(tmp_path):

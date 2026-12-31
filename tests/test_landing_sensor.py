@@ -163,7 +163,7 @@ def test_days_before_the_lake_start_are_ignored(sensor_env):
     module, instance, data = sensor_env
     generator(data, "fixture")
     _, _, cursor = tick(module, instance, None)
-    touch_batch(data, "refunds", "2026-10-31", 3, "refund_id,account_id,refund_date")
+    touch_batch(data, "refunds", "2026-06-30", 3, "refund_id,account_id,refund_date")
     ranges, _, cursor = tick(module, instance, cursor)
     assert ranges == {}
     ranges, _, _ = tick(module, instance, cursor)
