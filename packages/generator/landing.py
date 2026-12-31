@@ -309,6 +309,18 @@ def write_event_rows(
     ]
 
 
+def story_names(text: str) -> str:
+    """`all`, or some of saas.STORIES with commas, in a fixed order (so two spellings match)."""
+    names = {name.strip() for name in text.split(",")}
+    if names == {"all"}:
+        return "all"
+    if unknown := names - set(saas.STORIES):
+        raise argparse.ArgumentTypeError(
+            f"{', '.join(sorted(unknown))} isn't a story: use all, or {', '.join(saas.STORIES)}"
+        )
+    return ",".join(sorted(names))
+
+
 def cmd_generate(cfg: "saas.Config") -> None:
     root = landing_root()
     refuse_unless_empty()
@@ -494,7 +506,9 @@ def main() -> None:
         "--start", type=date.fromisoformat, help="history start (default: --days back)"
     )
     gen.add_argument("--seed", type=int, default=42)
-    gen.add_argument("--story", choices=saas.STORIES, help="add a planted story (see saas.py)")
+    gen.add_argument(
+        "--story", type=story_names, help='planted stories, with commas, or "all" (see saas.py)'
+    )
     gen.add_argument(
         "--if-empty",
         action="store_true",
