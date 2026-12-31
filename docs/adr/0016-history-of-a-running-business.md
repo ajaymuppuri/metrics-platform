@@ -24,6 +24,6 @@ The generated history started on 1 November 2026, so there were no two quarters 
 ## Consequences
 
 - Every generated number changes, also those of November. A lake made before this has to be deleted and built again (`make lake-reset`, then `make lake`), which also deletes the events the exp-assignments app wrote there.
-- Refunds and lost chargebacks are lower in July than in later months, as those of earlier payments are missing.
+- The first two weeks of July have fewer refunds than usual, as those of earlier payments are missing. Chargebacks count on the payment's day, so none are missing.
 - Building the lake takes longer, as it has about three times as many days.
 - The later the history ends, the more accounts exist at first: 1,000 are spread over a longer time.

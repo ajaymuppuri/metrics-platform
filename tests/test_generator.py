@@ -5,6 +5,7 @@ config (20 accounts, 14 days, fixed as_of) and the default one.
 """
 
 import csv
+import json
 import os
 import shutil
 import subprocess
@@ -327,15 +328,20 @@ def test_a_drop_on_a_running_business_equals_a_full_generation(tmp_path):
 
 
 def test_make_lake_refuses_a_default_history_from_another_start(tmp_path):
+    """Whatever this call asks for: it is about how the history there was made."""
     small = ["--accounts", "20", "--days", "3", "--as-of", "2026-11-03"]
     generator(tmp_path, "generate", *small)
-    again = [sys.executable, str(GENERATOR), "generate", "--if-empty"]
+    assert "not generating" in generator(tmp_path, "generate", "--if-empty")  # asked for by --days
+    config = tmp_path / "landing" / "saas_config.json"
+    saved = json.loads(config.read_text())
+    del saved["opened"]  # as before ADR-0016
+    config.write_text(json.dumps(saved))
+    again = [sys.executable, str(GENERATOR), "generate", "--if-empty", "--days", "3"]
     env = {**os.environ, "METRICS_DATA_DIR": str(tmp_path)}
     refused = subprocess.run(again, env=env, capture_output=True, text=True, check=False)
     assert refused.returncode != 0
     assert "from 2026-11-01, but the lake starts on 2026-07-01" in refused.stderr
     assert "make lake-reset" in refused.stderr
-    assert "not generating" in generator(tmp_path, "generate", "--if-empty", *small)
 
 
 def test_money_is_consistent():
@@ -697,7 +703,7 @@ def test_drops_with_the_story_equal_a_full_generation(tmp_path):
 
 def test_make_lake_refuses_the_story_on_a_history_without_it(tmp_path):
     generator(tmp_path, "generate", *SMALL_ARGS, str(AS_OF))
-    again = [sys.executable, str(GENERATOR), "generate", "--if-empty", "--days", "14"]
+    again = [sys.executable, str(GENERATOR), "generate", "--if-empty"]
     env = {**os.environ, "METRICS_DATA_DIR": str(tmp_path)}
     kept = subprocess.run(again, env=env, capture_output=True, text=True, check=True)
     assert "not generating" in kept.stdout

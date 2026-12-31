@@ -522,9 +522,10 @@ def main() -> None:
                 f"{landing_root()} has a history without {' and '.join(missing)}. "
                 "To start over: make lake-reset"
             )
-        # Without --start or --days, the history has to start where dbt's tables do.
-        default_start = args.start is None and args.days is None
-        if saved and default_start and saved["start"] != str(lake_start_date()):
+        # A default history (made without --days or --start) has to start where dbt's tables do.
+        # One without "opened" is from before ADR-0016.
+        default = saved and saved.get("opened", "") < saved["start"]
+        if default and saved["start"] != str(lake_start_date()):
             sys.exit(
                 f"{landing_root()} has a history from {saved['start']}, but the lake starts on "
                 f"{lake_start_date()}. To start over: make lake-reset"

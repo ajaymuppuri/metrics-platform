@@ -25,7 +25,7 @@ The lake knows what customers paid, not what they did in the product before. So 
 ## Consequences
 
 - Without `STORY`, every other table's files are the same as before.
-- The default history has about 145 more rows a day, and a build has two more daily models.
+- The default history has about 145 more rows a day (about 370 since [ADR-0016](0016-history-of-a-running-business.md)), and a build has two more daily models.
 - `core_metrics.product_events` gets a ClickHouse copy, like every daily `core_metrics` table. `product_changes` doesn't.
 - A history made before this has no product events, so `make lake` refuses it: start over with `make lake-reset`.
 - A new page or button needs a change in the generator and in the accepted values in `base`.

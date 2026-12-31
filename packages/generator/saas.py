@@ -51,8 +51,9 @@ and don't buy.
   everything at the other units.
 - the dashboard is changed for everyone on 8 December. That does nothing.
 How clear that is depends on the end of the history, which also sets how many accounts there are
-at each point: in the three weeks from 7 December, purchases and clicks lie below each of the four
-weeks before as is their amount in EUR, for every end tried until 6 April 2027 in the default history.
+at each point: in the three weeks from 7 December, purchases, clicks and the purchases' amount in
+EUR lie below each of the four weeks before, for every end tried until 6 April 2027 in the default
+history.
 Purchases are drawn first and then left out, so the history before 7 December and every other
 draw are the same with and without the story. Only this file says what a release did: the lake
 and its docs hold only what was released.
