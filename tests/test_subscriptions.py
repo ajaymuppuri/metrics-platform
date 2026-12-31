@@ -101,3 +101,25 @@ def test_a_plan_change_and_a_cancellation(tmp_path):
     # The only starter plan has ended: 0, not the 100.67 of the day before.
     where = "{{ Dimension('subscription_day__plan_tier') }} = 'starter'"
     assert arr(tmp_path, tmp_path, "--where", where) == {(): D(0)}
+
+
+def test_a_missing_rate_fails_the_build(tmp_path):
+    """Without the dollar's rate of 11-03, a3 and a4 have no ARR that day. Leaving them out would
+    give a total that is too low without anyone noticing."""
+    write_landing_and_load_raw(tmp_path)
+    with connect(tmp_path, read_only=False) as con:
+        con.sql(
+            "DELETE FROM lake.raw.fx_rates "
+            "WHERE event_date = DATE '2026-11-03' AND upper(trim(currency)) = 'USD'"
+        )
+    build = run("dbt", "build", "--select", "+core_metrics_subscription_days",
+                "--indirect-selection", "cautious", *HISTORY_WINDOW, data_dir=tmp_path,
+                check=False)  # fmt: skip
+    assert build.returncode != 0
+    assert "not_null_core_metrics_subscription_days_arr_eur" in build.stdout
+    with connect(tmp_path) as con:
+        missing = con.sql(
+            "SELECT subscription_id, event_date FROM lake.core_metrics.subscription_days "
+            "WHERE arr_eur IS NULL ORDER BY 1"
+        ).fetchall()
+    assert missing == [("sub_a3", D3), ("sub_a4", D3)]

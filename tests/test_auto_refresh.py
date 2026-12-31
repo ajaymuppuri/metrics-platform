@@ -215,6 +215,14 @@ def test_a_whole_table_is_rebuilt_when_its_raw_source_changes(lake_state):
     assert result.get_num_requested(SUBSCRIPTION_DAYS) == 1  # reads base.plans
 
 
+def test_a_new_day_of_rates_rebuilds_the_subscription_days(lake_state):
+    """base.fx_rates has every day of the lake, so its new day adds that day's rows."""
+    defs, instance, cursor = lake_state
+    materialized(instance, AssetKey(["base", "fx_rates"]), "2026-11-04")
+    result = evaluate_automation_conditions(defs, instance, cursor=cursor)
+    assert result.get_num_requested(SUBSCRIPTION_DAYS) == 1
+
+
 # -- Daily tables downstream of a whole table (a synthetic graph) --------------------
 # The rule behind core_metrics.revenue_events (daily, reads whole tables too), tested on
 # a small graph of the same shape: raw days -> whole table -> daily table (also reading raw days).

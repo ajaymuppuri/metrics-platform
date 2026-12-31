@@ -6,7 +6,8 @@
   - arr_eur: the plan's list price for a year (a monthly price x 12) at that day's rate; 0 once the
     subscription has ended. Those rows stay, so that the last day of a period is there for every
     breakdown, also for one whose subscriptions have all ended.
-  The days come from base.fx_rates, which has every day of the lake.
+  The days come from base.fx_rates, which has every day of the lake. A subscription without a
+  rate or a plan has no arr_eur, which fails the build.
   A whole table, not microbatch: a subscription's row in base is its latest state, so every build
   gives all days as they are known now.
 #}
@@ -32,13 +33,15 @@ with priced as (
 days as (
     select
         priced.*,
-        f.event_date,
+        lake_days.event_date,
         f.eur_per_unit,
-        priced.cancelled_date is null or f.event_date < priced.cancelled_date as active
+        priced.cancelled_date is null or lake_days.event_date < priced.cancelled_date as active
     from priced
-    inner join {{ ref('base_fx_rates') }} as f
-        on f.currency = priced.currency
-        and f.event_date >= priced.started_date
+    inner join (select distinct event_date from {{ ref('base_fx_rates') }}) as lake_days
+        on lake_days.event_date >= priced.started_date
+    left join {{ ref('base_fx_rates') }} as f
+        on f.event_date = lake_days.event_date
+        and f.currency = priced.currency
 )
 
 select
