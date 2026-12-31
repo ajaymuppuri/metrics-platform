@@ -661,9 +661,10 @@ def test_the_story_changes_nothing_else():
     for table in off:
         if table == "product_changes":
             continue
-        kept = [r for r in off[table] if r in on[table]] if table == "purchases" else on[table]
-        assert on[table] == kept, table
-        gone = [r for r in off[table] if r not in on[table]]
+        there = {repr(r) for r in on[table]}
+        gone = [r for r in off[table] if repr(r) not in there]
+        if table == "purchases":  # and in the same order
+            assert on[table] == [r for r in off[table] if repr(r) in there]
         for row in gone:
             assert orgs[row["account_id"]] == "org_a", table
             if table in follows:
@@ -711,3 +712,4 @@ def test_make_lake_refuses_the_story_on_a_history_without_it(tmp_path):
         [*again, "--story", "add_ons"], env=env, capture_output=True, text=True, check=False
     )
     assert refused.returncode != 0 and "make lake-reset" in refused.stderr
+    assert "made with no STORY, not with STORY=add_ons" in refused.stderr
