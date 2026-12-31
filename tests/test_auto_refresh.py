@@ -30,6 +30,7 @@ CORE = AssetKey(["core_metrics", "daily_revenue"])
 PRESENTATION = AssetKey(["presentation", "daily_revenue"])
 SPINE = AssetKey(["core_metrics", "metricflow_time_spine"])
 DAYS = ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05"]
+SUBSCRIPTION_DAYS = AssetKey(["core_metrics", "subscription_days"])
 
 
 CLICKHOUSE_EVENTS = AssetKey(["clickhouse", "core_metrics", "revenue_events"])
@@ -182,7 +183,7 @@ def test_raw_has_no_automation_and_dbt_tables_have_one_by_kind(lake_state):
 
 def test_a_new_account_rebuilds_base_accounts_and_no_day_of_any_daily_table(lake_state):
     """A drop of day D with a new account: raw.accounts for D is reloaded. The whole table
-    base.accounts is refreshed; the daily tables are not asked for any day because of it."""
+    base.accounts is refreshed, and subscription_days, a whole table that reads it; the daily tables are not asked for any day because of it."""
     defs, instance, _ = lake_state
     raw_accounts = AssetKey(["raw", "accounts"])
     base_accounts = AssetKey(["base", "accounts"])
@@ -194,10 +195,12 @@ def test_a_new_account_rebuilds_base_accounts_and_no_day_of_any_daily_table(lake
 
     materialized(instance, raw_accounts, "2026-11-04")
     result = evaluate_automation_conditions(defs, instance, cursor=result.cursor)
-    assert result.total_requested == 1
+    assert result.total_requested == 2
     assert result.get_num_requested(base_accounts) == 1  # one table, not one per day
+    assert result.get_num_requested(SUBSCRIPTION_DAYS) == 1
 
     materialized(instance, base_accounts)  # the rebuild finished
+    materialized(instance, SUBSCRIPTION_DAYS)
     result = evaluate_automation_conditions(defs, instance, cursor=result.cursor)
     assert result.total_requested == 0  # and nothing else follows
 
@@ -207,8 +210,17 @@ def test_a_whole_table_is_rebuilt_when_its_raw_source_changes(lake_state):
     raw_plans, base_plans = AssetKey(["raw", "plans"]), AssetKey(["base", "plans"])
     materialized(instance, raw_plans)  # the landing sensor reloaded the whole table
     result = evaluate_automation_conditions(defs, instance, cursor=cursor)
-    assert result.total_requested == 1
+    assert result.total_requested == 2
     assert result.get_num_requested(base_plans) == 1
+    assert result.get_num_requested(SUBSCRIPTION_DAYS) == 1  # reads base.plans
+
+
+def test_a_new_day_of_rates_rebuilds_the_subscription_days(lake_state):
+    """base.fx_rates has every day of the lake, so its new day adds that day's rows."""
+    defs, instance, cursor = lake_state
+    materialized(instance, AssetKey(["base", "fx_rates"]), "2026-11-04")
+    result = evaluate_automation_conditions(defs, instance, cursor=cursor)
+    assert result.get_num_requested(SUBSCRIPTION_DAYS) == 1
 
 
 # -- Daily tables downstream of a whole table (a synthetic graph) --------------------

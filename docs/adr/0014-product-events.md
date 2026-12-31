@@ -1,6 +1,6 @@
 # ADR-0014: Page views, clicks and releases of the product
 
-Status: Proposed (2026-12-31)
+Status: Accepted (2026-12-31)
 
 ## Context
 

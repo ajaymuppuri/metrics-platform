@@ -116,6 +116,12 @@ def test_assets_mirror_the_lake_layers(defs_module):
             True,
             {"base/product_events", *(f"base/{t}" for t in BASE_WHOLE_TABLES)},
         ),
+        # a whole table: a subscription's latest state gives all its days (ADR-0015)
+        "core_metrics/subscription_days": (
+            "core_metrics",
+            False,
+            {"base/fx_rates", *(f"base/{t}" for t in BASE_WHOLE_TABLES)},
+        ),
         "core_metrics/metricflow_time_spine": ("core_metrics", False, set()),
         "core_metrics/revenue_events": (
             "core_metrics",
@@ -213,12 +219,15 @@ def test_dbt_tests_are_asset_checks(defs_module):
             # Counted from dbt/models/core_metrics/_product.yml: one not_null per column, id unique
             "core_metrics/product_changes": 7,
             "core_metrics/product_events": 13,
+            # _subscriptions.yml: one not_null per column (13), unique (day, subscription)
+            "core_metrics/subscription_days": 14,
             "presentation/daily_revenue": 5,  # unique (day, org); not_null event_date, org_id, org_name, NR
         }
     )
 
 
 EXPERIMENT_VISITORS = AssetKey(["core_metrics", "experiment_visitors"])
+SUBSCRIPTION_DAYS = AssetKey(["core_metrics", "subscription_days"])
 CLICKHOUSE_COPY = AssetKey(["clickhouse", "core_metrics", "daily_revenue"])
 COPIES = {
     AssetKey(["clickhouse", "core_metrics", "product_events"]),
@@ -280,10 +289,15 @@ def test_materialize_one_day_then_a_range(defs_module, tmp_path, monkeypatch):
     with DagsterInstance.ephemeral() as instance:
         write_landing_and_load_raw(tmp_path)  # landing files for the revenue fixture
         # The whole tables that read only whole tables or raw: experiment_visitors reads the
-        # daily base.exposures and base.conversions, which this test never builds.
+        # daily base.exposures and base.conversions, which this test never builds, and
+        # subscription_days the daily base.fx_rates, which isn't built yet.
         whole = materialize(
             [d.dbt_whole_tables],
-            selection=[k for k in d.dbt_whole_tables.keys if k != EXPERIMENT_VISITORS],
+            selection=[
+                k
+                for k in d.dbt_whole_tables.keys
+                if k not in (EXPERIMENT_VISITORS, SUBSCRIPTION_DAYS)
+            ],
             resources=d.defs.resources,
             instance=instance,
         )

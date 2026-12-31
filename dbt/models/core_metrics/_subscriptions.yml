@@ -1,0 +1,135 @@
+version: 2
+
+# core_metrics.subscription_days, its semantic model and ARR (ADR-0015).
+
+models:
+  - name: core_metrics_subscription_days
+    description: >
+      One row per subscription and day, from the day it started to the latest day, with its yearly
+      list price in EUR that day, 0 once it has ended. A level per day, so never add up days. A
+      whole table, rebuilt from scratch. Table core_metrics.subscription_days.
+    config:
+      group: sales
+    data_tests:
+      - unique:
+          column_name: "event_date || ':' || subscription_id"
+    columns:
+      - name: account_id
+        description: 'Customer account of the subscription; the same id as in revenue_events.'
+        data_tests:
+          - not_null
+      - name: active
+        description: 'True from the day the subscription started up to the day before it was cancelled. A plan change ends one subscription and starts another on the same day.'
+        data_tests:
+          - not_null
+      - name: arr_eur
+        description: "The plan's list price for a year, before discounts, in EUR at event_date's rate: a monthly price x 12, a yearly price as it is. 0 once the subscription has ended."
+        data_tests:
+          - not_null
+      - name: billing_interval
+        description: "monthly or annual: how often the subscription is billed."
+        data_tests:
+          - not_null
+      - name: country_code
+        description: "The account's billing country, two letters (for example DE, US)."
+        data_tests:
+          - not_null
+      - name: currency
+        description: "Currency of the plan's list price: EUR, USD or INR."
+        data_tests:
+          - not_null
+      - name: event_date
+        description: 'The day the row describes, as it was at the end of that day.'
+        data_tests:
+          - not_null
+      - name: org_id
+        description: "Business unit that serves the account; for a cross-border account this isn't the unit of the account's region."
+        data_tests:
+          - not_null
+      - name: org_name
+        description: 'Name of the business unit in org_id (for example Acme Europe GmbH).'
+        data_tests:
+          - not_null
+      - name: parent_org_id
+        description: 'Parent organisation the business unit belongs to.'
+        data_tests:
+          - not_null
+      - name: plan_tier
+        description: "starter, pro or enterprise: the tier of the subscription's plan."
+        data_tests:
+          - not_null
+      - name: region
+        description: 'Sales region of country_code: DACH, Western Europe, Southern Europe, North America or APAC.'
+        data_tests:
+          - not_null
+      - name: subscription_id
+        description: 'The subscription; an account gets a new one with each plan change.'
+        data_tests:
+          - not_null
+
+semantic_models:
+  - name: core_metrics_subscription_days
+    description: Subscriptions per day with their yearly list price. Table core_metrics.subscription_days.
+    model: ref('core_metrics_subscription_days')
+    defaults:
+      agg_time_dimension: event_date
+    entities:
+      - name: subscription_day
+        type: primary
+        expr: "event_date || ':' || subscription_id"
+    dimensions:
+      - name: billing_interval
+        type: categorical
+        description: "How often the subscription is billed: monthly or annual."
+      - name: country_code
+        type: categorical
+        description: Two-letter country of the account (for example DE, US).
+      - name: currency
+        type: categorical
+        description: Currency of the plan's list price (EUR, USD, INR); the metric is in EUR.
+      - name: event_date
+        type: time
+        description: The day the level is of.
+        type_params:
+          time_granularity: day
+      - name: org_id
+        type: categorical
+        description: Business unit (organisation) that serves the account; for a cross-border account this can differ from the region's unit.
+      - name: org_name
+        type: categorical
+        description: Name of the business unit (for example Acme Europe GmbH); one name per org_id.
+      - name: parent_org_id
+        type: categorical
+        description: Parent organisation the business unit belongs to.
+      - name: plan_tier
+        type: categorical
+        description: "Plan tier of the subscription: starter, pro or enterprise."
+      - name: region
+        type: categorical
+        description: Sales region of the country.
+    measures:
+      - name: arr_eur
+        description: Yearly list price of the active subscriptions on the last day of the period, in EUR.
+        agg: sum
+        expr: arr_eur
+        non_additive_dimension:
+          name: event_date
+          window_choice: max
+
+metrics:
+  - name: annual_recurring_revenue
+    label: Annual recurring revenue (ARR)
+    description: >
+      What all active subscriptions cost in a year at list price, before discounts, in EUR at that
+      day's rate: a monthly price x 12, a yearly price as it is. One-off purchases aren't part of
+      it. It is a level, not a sum: a day gives that day's ARR, a longer period the ARR on its last
+      day with data. A subscription counts from its first day up to the day before it was cancelled.
+    type: simple
+    type_params:
+      measure: arr_eur
+    config:
+      meta:
+        owner: sales
+        certified: true
+        currency: EUR
+        synonyms: ["ARR", "annual recurring revenue", "annualised recurring revenue", "annualized recurring revenue"]

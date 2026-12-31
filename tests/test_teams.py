@@ -31,6 +31,7 @@ METRIC_OWNERS = {
     "experiment_conversions": "growth",
     "experiment_excluded_visitors": "growth",
     "experiment_visitors": "growth",
+    "annual_recurring_revenue": "sales",
     "discounts": "sales",
     "gross_billed_revenue": "sales",
     "product_clicks": "product",
@@ -45,6 +46,7 @@ MODEL_OWNERS = {
     "core_metrics_product_changes": "product",
     "core_metrics_product_events": "product",
     "core_metrics_revenue_events": "finance",
+    "core_metrics_subscription_days": "sales",
     "presentation_daily_revenue": "finance",
 }
 

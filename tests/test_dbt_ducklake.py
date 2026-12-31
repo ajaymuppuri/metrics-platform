@@ -69,6 +69,7 @@ def test_each_layer_builds_its_table(starting_history: Path):
         "core_metrics.revenue_events",
         "core_metrics.daily_revenue",
         "core_metrics.metricflow_time_spine",
+        "core_metrics.subscription_days",
         "core_metrics.experiment_visitors",  # from the empty base tables: empty too
         "presentation.daily_revenue",
         "checks.test_results",  # not a layer: the results of the data tests (ADR-0013)
@@ -91,6 +92,7 @@ def test_the_yaml_describes_every_column_of_the_core_metrics_tables(starting_his
             "product_changes",
             "product_events",
             "revenue_events",
+            "subscription_days",
         ]:
             declared = nodes[f"core_metrics_{table}"]["columns"]
             built = {row[0] for row in con.sql(f"DESCRIBE lake.core_metrics.{table}").fetchall()}
