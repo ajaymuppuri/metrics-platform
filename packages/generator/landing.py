@@ -505,16 +505,18 @@ def main() -> None:
     elif args.command == "sample":
         cmd_sample()
     elif args.command == "generate" and args.if_empty and generator_landed():
-        missing = [t for t in GENERATOR_TABLES if not (landing_root() / t).exists()]
+        path = landing_root() / CONFIG_FILE
+        saved = json.loads(path.read_text()) if path.exists() else {}
+        # A generated history has a file per day of every daily table, so its first day shows
+        # whether it was made before a table existed, also after a drop has added that table.
+        first = f"event_date={saved.get('start')}"
+        missing = [t for t in DATE_COLUMN if saved and not (landing_root() / t / first).exists()]
         if missing:
             sys.exit(
                 f"{landing_root()} has a history without {' and '.join(missing)}. "
                 "To start over: make lake-reset"
             )
-        path = landing_root() / CONFIG_FILE
-        if args.story and (
-            not path.exists() or json.loads(path.read_text()).get("story") != args.story
-        ):
+        if args.story and saved.get("story") != args.story:
             sys.exit(
                 f"{landing_root()} already has a history without STORY={args.story}. "
                 "To start over: make lake-reset"

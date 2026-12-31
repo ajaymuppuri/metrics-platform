@@ -514,6 +514,7 @@ def test_make_lake_refuses_a_history_from_before_the_product_tables(tmp_path):
     generator(tmp_path, "generate", *SMALL_ARGS, str(AS_OF))
     for table in ("product_events", "product_changes"):
         shutil.rmtree(tmp_path / "landing" / table)
+    generator(tmp_path, "drop")  # adds both folders again, for its own day
     refused = subprocess.run(
         [sys.executable, str(GENERATOR), "generate", "--if-empty"],
         env={**os.environ, "METRICS_DATA_DIR": str(tmp_path)},
