@@ -212,6 +212,7 @@ DATE_COLUMN = {
 }
 DECIMAL_COLUMNS = ["list_price", "amount", "discount_amount", "fee"]  # some written with a comma
 RESEND_SHARE = 0.01
+YEAR = timedelta(days=365)  # how long the business runs before the default history
 CONFIG_FILE = "saas_config.json"  # next to the tables: drop needs the seed and window
 
 
@@ -289,18 +290,21 @@ def write_table_file(table: str, folder: str, batch: int, rows: list[dict], seed
 
 
 def write_event_rows(
-    table: str, batch: int, rows: list[dict], seed: int, days: list[date] = ()
+    table: str, batch: int, rows: list[dict], cfg: "saas.Config", days: list[date] = ()
 ) -> list[Path]:
     """One file per day with rows, and a header-only file for each of `days` without rows.
+
+    Accounts and subscriptions from before the history's first day are in that day's folder, with
+    their own dates: Dagster has no partition before it.
 
     A day with no file would leave raw/base for that day missing in Dagster, and the automation
     never builds the core_metrics day above it; a header-only batch loads as an empty day."""
     column = DATE_COLUMN[table]
     by_day: dict[date, list[dict]] = {day: [] for day in days}
     for row in rows:
-        by_day.setdefault(row[column], []).append(row)
+        by_day.setdefault(max(row[column], cfg.start), []).append(row)
     return [
-        write_table_file(table, f"event_date={day}", batch, day_rows, seed)
+        write_table_file(table, f"event_date={day}", batch, day_rows, cfg.seed)
         for day, day_rows in sorted(by_day.items())
     ]
 
@@ -314,7 +318,7 @@ def cmd_generate(cfg: "saas.Config") -> None:
         write_table_file(table, "full", 1, tables[table], cfg.seed)
     window = [cfg.start + timedelta(days=i) for i in range((cfg.as_of - cfg.start).days + 1)]
     for table in DATE_COLUMN:
-        write_event_rows(table, 1, tables[table], cfg.seed, window)
+        write_event_rows(table, 1, tables[table], cfg, window)
     write_app_placeholders(window)
     config = {
         "seed": cfg.seed,
@@ -323,6 +327,7 @@ def cmd_generate(cfg: "saas.Config") -> None:
         "as_of": str(cfg.as_of),
         "start": str(cfg.start),
         "story": cfg.story,
+        "opened": str(cfg.opened),
     }
     (root / f".{CONFIG_FILE}.tmp").write_text(json.dumps(config))
     os.replace(root / f".{CONFIG_FILE}.tmp", root / CONFIG_FILE)
@@ -413,6 +418,7 @@ def cmd_drop_saas() -> None:
         date.fromisoformat(saved["as_of"]),
         date.fromisoformat(saved["start"]),
         saved.get("story"),
+        date.fromisoformat(saved.get("opened", saved["start"])),
     )
     day = last_landed_day() + timedelta(days=1)
     if day > date.today():
@@ -430,7 +436,7 @@ def cmd_drop_saas() -> None:
             for r in tables[table]
             if r.get("arrival_date", r[column]) < day and rng.random() < RESEND_SHARE
         ]
-        changed += write_event_rows(table, batch, rows, cfg.seed, [day])
+        changed += write_event_rows(table, batch, rows, cfg, [day])
     print(f"Dropped batch {batch:04d} ({len(changed)} files) for {day}")
     for path in changed:
         print(f"  + {path.relative_to(landing_root())}")
@@ -477,7 +483,7 @@ def main() -> None:
     gen.add_argument(
         "--accounts",
         type=int,
-        default=500,
+        default=1000,
         help="accounts created; exact when --days matches the window (--start .. --as-of)",
     )
     gen.add_argument(
@@ -516,6 +522,14 @@ def main() -> None:
                 f"{landing_root()} has a history without {' and '.join(missing)}. "
                 "To start over: make lake-reset"
             )
+        # A default history (made without --days or --start) has to start where dbt's tables do.
+        # One without "opened" is from before ADR-0016.
+        default = saved and saved.get("opened", "") < saved["start"]
+        if default and saved["start"] != str(lake_start_date()):
+            sys.exit(
+                f"{landing_root()} has a history from {saved['start']}, but the lake starts on "
+                f"{lake_start_date()}. To start over: make lake-reset"
+            )
         if args.story and saved.get("story") != args.story:
             sys.exit(
                 f"{landing_root()} already has a history without STORY={args.story}. "
@@ -523,13 +537,15 @@ def main() -> None:
             )
         print(f"{landing_root()} already has the generator's history; not generating")
     elif args.command == "generate":
-        start = args.start
+        start, opened = args.start, None
         if start is None and args.days is None:
             start = lake_start_date()  # base tables keep every generated day
+            opened = start - YEAR
         days = args.days if args.days is not None else (args.as_of - start).days + 1
         if days < 1:
             sys.exit(f"--as-of {args.as_of} is before the history start {start}")
-        cmd_generate(saas.Config(args.seed, args.accounts, days, args.as_of, start, args.story))
+        cfg = saas.Config(args.seed, args.accounts, days, args.as_of, start, args.story, opened)
+        cmd_generate(cfg)
     elif not saas_present():
         message = "The landing folder is empty. Start with: make lake"
         if args.command == "status":

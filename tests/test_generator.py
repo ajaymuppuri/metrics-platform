@@ -4,10 +4,13 @@ Generated data can't have hand-worked totals, so these check invariants on a sma
 config (20 accounts, 14 days, fixed as_of) and the default one.
 """
 
+import csv
+import json
 import os
 import shutil
 import subprocess
 import sys
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 from functools import cache
@@ -23,6 +26,14 @@ import saas
 
 AS_OF = date(2026, 3, 31)
 SMALL = saas.Config(seed=42, accounts=20, days=14, as_of=AS_OF)
+# What `make lake` generates on 27 December 2026 (ADR-0016), without a story.
+RUNNING = saas.Config(
+    accounts=1000,
+    days=180,
+    as_of=date(2026, 12, 27),
+    start=date(2026, 7, 1),
+    opened=date(2025, 7, 1),
+)
 SMALL_ARGS = ["--accounts", "20", "--days", "14", "--as-of"]
 SMALL_ARGS_100 = ["--accounts", "100", "--days", "60", "--as-of"]
 
@@ -224,7 +235,7 @@ def check_next_day(cfg: saas.Config) -> None:
     day = cfg.as_of + timedelta(days=1)
     landed = saas.simulate(cfg)
     dropped = saas.simulate(cfg, through=day)
-    full = saas.simulate(saas.Config(cfg.seed, cfg.accounts, cfg.days, day, cfg.start))
+    full = saas.simulate(replace(cfg, as_of=day))
     assert dropped == full
     for table, rows in landed.items():  # drop leaves what is already landed unchanged
         assert dropped[table][: len(rows)] == rows
@@ -249,6 +260,88 @@ def test_next_day_with_the_default_number_of_accounts():
     # The default 500 accounts over 60 of the default 180 days: the property doesn't depend on
     # the history length, and this is about 3 times cheaper than the whole default size.
     check_next_day(saas.Config(accounts=500, days=60, as_of=AS_OF))
+
+
+def test_next_day_of_a_business_that_opened_before_the_history():
+    check_next_day(replace(RUNNING, accounts=200, days=60, as_of=date(2026, 8, 29)))
+
+
+def test_a_running_business_has_no_launch_day():
+    tables = december(None)
+    start = RUNNING.start
+    created = [a["created_date"] for a in tables["accounts"]]
+    assert len(created) == 1000
+    assert min(created) == RUNNING.opened
+    assert 600 < sum(d < start for d in created) < 700
+    rate = {(r["rate_date"], r["currency"]): r["eur_per_unit"] for r in tables["fx_rates"]}
+    billed: dict[date, Decimal] = {}
+    for line in tables["invoice_lines"]:
+        day = line["invoice_date"]
+        eur = (line["amount"] - line["discount_amount"]) * rate[day, line["currency"]]
+        billed[day] = billed.get(day, Decimal(0)) + eur
+    for month in range(7, 12):
+        of_month = [v for d, v in billed.items() if d.month == month]
+        assert max(of_month) < sum(of_month) / 5, month
+
+
+def test_no_money_or_product_use_from_before_the_history():
+    tables = december(None)
+    for table, column in [
+        ("invoice_lines", "invoice_date"),
+        ("purchases", "purchase_date"),
+        ("payments", "payment_date"),
+        ("refunds", "refund_date"),
+        ("credits", "credit_date"),
+        ("chargebacks", "payment_date"),
+        ("product_events", "event_date"),
+    ]:
+        assert min(r[column] for r in tables[table]) >= RUNNING.start, table
+    payments = {p["payment_id"] for p in tables["payments"]}
+    assert {c["payment_id"] for c in tables["chargebacks"]} <= payments
+
+
+def test_earlier_accounts_and_subscriptions_are_in_the_first_days_files(tmp_path):
+    generator(tmp_path, "generate", "--accounts", "60", "--as-of", "2026-07-03")
+    for table, column in (("accounts", "created_date"), ("subscriptions", "started_date")):
+        folders = sorted((tmp_path / "landing" / table).iterdir())
+        assert [f.name for f in folders] == [f"event_date=2026-07-0{n}" for n in (1, 2, 3)]
+        with (folders[0] / "batch-0001.csv").open() as file:
+            dates = [row[column] for row in csv.DictReader(file)]
+        assert min(dates) == "2025-07-01" and len(dates) > 30, table  # with their own dates
+
+
+def test_a_drop_on_a_running_business_equals_a_full_generation(tmp_path):
+    args = ["--accounts", "60", "--as-of"]
+    generator(tmp_path / "drop", "generate", *args, "2026-07-10")
+    generator(tmp_path / "drop", "drop")
+    # A full generation of a day later spreads the accounts over one day more, so it is
+    # simulated with the drop's own settings.
+    cfg = replace(RUNNING, accounts=60, days=10, as_of=date(2026, 7, 10))
+    day = date(2026, 7, 11)
+    want = saas.simulate(cfg, through=day)
+    for table, key in (("product_events", "event_id"), ("subscriptions", "subscription_id")):
+        column = "event_date" if table == "product_events" else "changed_date"
+        path = tmp_path / "drop/landing" / table / f"event_date={day}" / "batch-0002.csv"
+        with path.open() as file:
+            landed = [row[key] for row in csv.DictReader(file)]
+        assert landed == [r[key] for r in want[table] if r[column] == day], table
+
+
+def test_make_lake_refuses_a_default_history_from_another_start(tmp_path):
+    """Whatever this call asks for: it is about how the history there was made."""
+    small = ["--accounts", "20", "--days", "3", "--as-of", "2026-11-03"]
+    generator(tmp_path, "generate", *small)
+    assert "not generating" in generator(tmp_path, "generate", "--if-empty")  # asked for by --days
+    config = tmp_path / "landing" / "saas_config.json"
+    saved = json.loads(config.read_text())
+    del saved["opened"]  # as before ADR-0016
+    config.write_text(json.dumps(saved))
+    again = [sys.executable, str(GENERATOR), "generate", "--if-empty", "--days", "3"]
+    env = {**os.environ, "METRICS_DATA_DIR": str(tmp_path)}
+    refused = subprocess.run(again, env=env, capture_output=True, text=True, check=False)
+    assert refused.returncode != 0
+    assert "from 2026-11-01, but the lake starts on 2026-07-01" in refused.stderr
+    assert "make lake-reset" in refused.stderr
 
 
 def test_money_is_consistent():
@@ -479,9 +572,8 @@ NOV_1, DEC_7 = date(2026, 11, 1), date(2026, 12, 7)
 
 @cache
 def december(story: str | None) -> dict[str, list[dict]]:
-    """500 accounts from the lake's first day to Sunday 27 December 2026."""
-    cfg = saas.Config(days=57, as_of=date(2026, 12, 27), start=NOV_1, story=story)
-    return saas.simulate(cfg)
+    """The history of `make lake`, ending on Sunday 27 December 2026."""
+    return saas.simulate(replace(RUNNING, story=story))
 
 
 def per_week(tables: dict, org_id: str, table: str, kind: str = "") -> list[int]:
